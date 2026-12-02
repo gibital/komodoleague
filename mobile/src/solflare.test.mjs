@@ -1,0 +1,52 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import nacl from 'tweetnacl';
+import bs58 from 'bs58';
+import { beginConnection, beginMessageSigning, finishConnection, finishMessageSigning, beginTransactionSubmission, finishTransactionSubmission } from './solflare.ts';
+
+test('connect requests devnet and decrypts a valid wallet response', () => {
+  const state = '0123456789abcdef0123456789abcdef';
+  const { pending, url } = beginConnection(new Uint8Array(32).fill(7), state);
+  assert.equal(new URL(url).searchParams.get('cluster'), 'devnet');
+  const remote = nacl.box.keyPair.fromSecretKey(new Uint8Array(32).fill(9));
+  const shared = nacl.box.before(pending.publicKey, remote.secretKey);
+  const nonce = new Uint8Array(24).fill(3);
+  const publicKey = bs58.encode(new Uint8Array(32).fill(5));
+  const plaintext = new TextEncoder().encode(JSON.stringify({ public_key: publicKey, session: 'session' }));
+  const data = nacl.box.after(plaintext, nonce, shared);
+  const params = new URLSearchParams({ solflare_encryption_public_key: bs58.encode(remote.publicKey), nonce: bs58.encode(nonce), data: bs58.encode(data) });
+  const callback = `komodo://wallet/connect/${state}?${params}`;
+  assert.equal(finishConnection(callback, pending).publicKey, publicKey);
+  assert.throws(() => finishConnection(callback.replace(state, 'ffffffffffffffffffffffffffffffff'), pending));
+  params.set('data', bs58.encode(new Uint8Array(data.length).fill(1)));
+  assert.throws(() => finishConnection(`komodo://wallet/connect/${state}?${params}`, pending));
+});
+test('encrypts transaction submission and authenticates its callback', () => {
+  const key = new Uint8Array(32).fill(4), state = '0123456789abcdef0123456789abcdef';
+  const wallet = { publicKey: bs58.encode(new Uint8Array(32).fill(5)), session: 'abc123', sharedSecret: key, dappPublicKey: new Uint8Array(32).fill(7) };
+  const nonce = new Uint8Array(24).fill(6), transaction = new Uint8Array([1, 2, 3]);
+  const url = new URL(beginTransactionSubmission(wallet, transaction, nonce, state));
+  assert.equal(url.pathname, '/ul/v1/signAndSendTransaction');
+  const plain = nacl.box.open.after(bs58.decode(url.searchParams.get('payload')), nonce, key);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(plain)), { transaction: bs58.encode(transaction), session: wallet.session });
+  const signature = bs58.encode(new Uint8Array(64).fill(8)), responseNonce = new Uint8Array(24).fill(9);
+  const encrypted = nacl.box.after(new TextEncoder().encode(JSON.stringify({ signature })), responseNonce, key);
+  const params = new URLSearchParams({ nonce: bs58.encode(responseNonce), data: bs58.encode(encrypted) });
+  assert.equal(finishTransactionSubmission(`komodo://wallet/transaction/${state}?${params}`, wallet, state), signature);
+  assert.throws(() => finishTransactionSubmission(`komodo://wallet/transaction/wrong?${params}`, wallet, state));
+  assert.throws(() => beginTransactionSubmission(wallet, new Uint8Array(1233), nonce, state));
+});
+test('encrypts signing request and authenticates signing response', () => {
+  const key = new Uint8Array(32).fill(4), state = '0123456789abcdef0123456789abcdef';
+  const wallet = { publicKey: bs58.encode(new Uint8Array(32).fill(5)), session: 'abc123', sharedSecret: key, dappPublicKey: new Uint8Array(32).fill(7) };
+  const nonce = new Uint8Array(24).fill(6);
+  const url = new URL(beginMessageSigning(wallet, 'Komodo wallet sign-in\nNetwork: solana:devnet', nonce, state));
+  const request = nacl.box.open.after(bs58.decode(url.searchParams.get('payload')), nonce, key);
+  assert.equal(JSON.parse(new TextDecoder().decode(request)).session, wallet.session);
+  const signature = bs58.encode(new Uint8Array(64).fill(8));
+  const responseNonce = new Uint8Array(24).fill(9);
+  const encrypted = nacl.box.after(new TextEncoder().encode(JSON.stringify({ signature })), responseNonce, key);
+  const params = new URLSearchParams({ nonce: bs58.encode(responseNonce), data: bs58.encode(encrypted) });
+  assert.equal(finishMessageSigning(`komodo://wallet/sign/${state}?${params}`, wallet, state), signature);
+  assert.throws(() => finishMessageSigning(`komodo://wallet/sign/wrong?${params}`, wallet, state));
+});

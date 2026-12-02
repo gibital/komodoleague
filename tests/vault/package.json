@@ -1,0 +1,14 @@
+{
+  "name": "komodo-vault-tests",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "test": "node --test '*.test.cjs'",
+    "test:time": "node --test vault.time.test.cjs"
+  },
+  "devDependencies": {
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.99.0",
+    "litesvm": "^1.6.3"
+  }
+}
