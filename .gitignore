@@ -10,5 +10,16 @@ target/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+mobile/credentials.json
 .local-keys/
+.komodo-demo.json
 .DS_Store
+
+# Generated builds, local reviews and private demo outputs.
+/artifacts/
+/docs/screenshots/

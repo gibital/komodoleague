@@ -1,0 +1,91 @@
+// Local art pipeline only. No credentials, data URIs or signed URLs in the ledger.
+import {readFileSync,existsSync,writeFileSync,mkdirSync,renameSync,unlinkSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const ids={pumice:'A034',fresco:'A064',mosaic:'A084'};
+const dir='artifacts/trio',ledger=dir+'/jobs.json';
+const costs={plate:9,mesh:35,rig:5};
+const routes={plate:'image-to-image',mesh:'image-to-3d',rig:'rigging'};
+const sha=data=>createHash('sha256').update(data).digest('hex');
+export function requestFor(stage,name,age,previous){
+ if(!Object.hasOwn(ids,name)||!['young','juvenile','adult'].includes(age)||!Object.hasOwn(routes,stage))throw Error('Unknown job');
+ if(stage==='plate'){
+  const uri=(p,mime)=>'data:image/'+mime+';base64,'+readFileSync(p).toString('base64');
+  const refs=[uri('docs/design/hatchlings/'+ids[name]+'-'+name+'.jpg','jpeg')];
+  const adult=age==='adult';
+  if(age==='juvenile'){
+   refs.splice(0,1,...['young','adult'].map(a=>uri(dir+'/'+name+'-'+a+'-plate.png','png')));
+  }
+  if(adult)refs.push(uri('mobile/assets/komodo-arena-concept.png','png'));
+  const subject=age==='juvenile'?'Show ONE subadult Komodo monitor at the midpoint in physical development between the hatchling in reference ONE and the mature monitor in reference TWO. Preserve their exact individual identity, markings, amber eye, dark and gold pattern, long striped tail, pose, foot positions and proportions halfway between both references. A youthful face, slender but growing muscular shoulders, proud lifted neck, athletic legs, sleek waist, modest fine scutes. No extra ornamentation, no horns.':adult?'Show the majestic adult form of the hatchling in image ONE. Preserve its exact distinctive colors, face markings, eye color, scale pattern and tail bands. Use image TWO for adult anatomy and presence only. A massive yet lean athletic adult Komodo monitor with raised proud forequarters, powerful long legs, muscular shoulders, narrow waist, stern intelligent deep-set eyes, broad chiselled skull, and a natural ridge of modest swept overlapping dorsal scutes growing from the nape. No clothing, metal, armor, horns or extraneous spikes.':'Repose the exact baby Komodo monitor in image one. Preserve its distinctive colors, face markings, eye color, scale pattern and tail bands. Freshly hatched, slender, long-legged with delicate toes, slightly oversized head and bright alert eyes. No egg.';
+  return {ai_model:'nano-banana-pro',aspect_ratio:'16:9',reference_image_urls:refs,prompt:subject+' Single exquisite cinematic wildlife creature, photoreal sculptural game character reference for 3D rigging, crisp fine pebbled scales, evenly lit in diffuse neutral studio light. Pure pale grey seamless empty background. NO scenery, floor shadow, base, text, inset or frame. Full body centered with margin. Facing LEFT, mostly side view rotated 25 degrees toward camera, slightly elevated camera. Symmetric neutral standing quadruped bind pose. Head up, mouth shut, spine straight, long tapered tail fully extended straight behind to the right, no curling. All four strong limbs clearly separated from torso and one another, all four feet flat, belly well off ground, each claw separated, tail tip fully visible. One animal, one view.'};
+ }
+ if(!previous?.id||previous.status!=='SUCCEEDED')throw Error('Complete the preceding step first');
+ if(stage==='mesh')return {input_task_id:previous.id,ai_model:'meshy-7.5',geometry_resolution:'4k',should_texture:true,enable_pbr:true,should_remesh:true,target_polycount:100000,target_formats:['glb']};
+ return {input_task_id:previous.id,animation_type:'quadruped'};
+}
+export function reserved(jobs){
+ return Object.values(jobs).reduce((sum,j)=>sum+Math.max(costs[j.stage],j.charge||0),0);
+}
+async function api(route,body){
+ const r=await fetch('https://api.meshy.ai/openapi/v1/'+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+process.env.MESHY_API_KEY,'Content-Type':'application/json'},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(90000),redirect:'error'});
+ const data=await r.json();
+ if(!r.ok)throw Error('Meshy HTTP '+r.status+' '+String(data.message||'').replaceAll(process.env.MESHY_API_KEY,'[redacted]').replace(/(data:|https:).*/g,'[redacted]').slice(0,170));
+ return data;
+}
+async function download(url,path,glb){
+ const u=new URL(url);
+ if(u.protocol!=='https:'||!u.hostname.endsWith('.meshy.ai'))throw Error('Unexpected asset origin');
+ const r=await fetch(u,{redirect:'error',signal:AbortSignal.timeout(120000)});
+ if(!r.ok)throw Error('Asset HTTP '+r.status);
+ const bytes=Buffer.from(await r.arrayBuffer());
+ if(glb?bytes.toString('ascii',0,4)!=='glTF'||bytes.readUInt32LE(8)!==bytes.length:!['89504e47','ffd8ffe0','ffd8ffe1','52494646'].includes(bytes.toString('hex',0,4)))throw Error('Unexpected file format');
+ writeFileSync(path+'.part',bytes,{mode:0o600});renameSync(path+'.part',path);
+ return sha(bytes);
+}
+async function main([stage,...names]){
+ if(!process.env.MESHY_API_KEY||!names.length||!Object.hasOwn(routes,stage))throw Error('Provide MESHY_API_KEY, stage and names');
+ mkdirSync(dir,{recursive:true,mode:0o700});
+ const lock=dir+'/.lock';
+ writeFileSync(lock,String(process.pid),{flag:'wx'});
+ try{
+ const jobs=existsSync(ledger)?JSON.parse(readFileSync(ledger)): {};
+ function save(){writeFileSync(ledger+'.tmp',JSON.stringify(jobs,null,2)+'\n',{mode:0o600});renameSync(ledger+'.tmp',ledger)}
+ for(const label of new Set(names)){
+  if(!/^(pumice|fresco|mosaic)-(young|juvenile|adult)$/.test(label))throw Error('Invalid label');
+  const [name,age]=label.split('-'),key=label+'-'+stage;
+  const payload=requestFor(stage,name,age,jobs[label+(stage==='mesh'?'-plate':'-mesh')]);
+  const digest=sha(JSON.stringify(payload));
+  if(!jobs[key]){
+   const {balance}=await api('balance');
+   if(!Number.isInteger(balance)||balance<costs[stage]||reserved(jobs)+costs[stage]>1200)throw Error('Budget exceeded');
+   jobs[key]={stage,digest,status:'SUBMITTING',balanceBefore:balance};save();
+   const {result}=await api(routes[stage],payload);
+   if(!/^[a-f0-9-]{36}$/i.test(result))throw Error('Missing task ID');
+   Object.assign(jobs[key],{id:result,status:'PENDING'});save();
+   console.log(key,'submitted',costs[stage]);
+  }
+  if(!jobs[key].id||jobs[key].digest!==digest)throw Error('Reconcile previous submission before retrying '+key);
+ }
+ const pending=new Set(names);
+ for(let i=0;i<180&&pending.size;i++){
+  for(const label of pending){
+   const key=label+'-'+stage,j=jobs[key],file=dir+'/'+key+(stage==='plate'?'.png':'.glb');
+   if(j.sha256&&existsSync(file)&&sha(readFileSync(file))===j.sha256){pending.delete(label);continue}
+   const data=await api(routes[stage]+'/'+j.id);
+   if(j.status!==data.status||i%5===0)console.log(key,data.status,data.progress);
+   j.status=data.status;if(Number.isInteger(data.consumed_credits))j.charge=data.consumed_credits;save();
+   if(j.status==='SUCCEEDED'){
+    const url=stage==='plate'?data.image_urls[0]:stage==='mesh'?data.model_urls.glb:data.result.rigged_character_glb_url;
+    j.sha256=await download(url,file,stage!=='plate');save();pending.delete(label);
+   }else if(['FAILED','CANCELED','EXPIRED'].includes(j.status)){pending.delete(label);process.exitCode=1}
+  }
+  if(pending.size)await sleep(8000);
+ }
+ if(pending.size)throw Error('Polling timeout, rerun the same command to resume');
+ console.log('Reserved',reserved(jobs),'balance',(await api('balance')).balance);
+ }finally{unlinkSync(lock)}
+}
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message.split('https://')[0].slice(0,210));process.exitCode=1});
