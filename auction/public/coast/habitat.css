@@ -242,6 +242,10 @@
     font-size: 12px;
     padding: 14px 0;
   }
+  [data-coast='true'] .motion-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .motion-bar button {
     flex-basis: 21%;
     padding: 6px 5px;

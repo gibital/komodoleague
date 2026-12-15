@@ -50,12 +50,56 @@ test('scent, blink and a 25% higher jump with a ballistic landing across ages', 
     // A higher takeoff should extend the time in the air under gravity.
     assert.ok(Math.abs(flight.length / 60 - 2 * Math.sqrt((2 * peak * scale) / 9.81)) < 0.02);
     assert.ok(flight[0].tilt > 0 && flight.at(-1).tilt < 0);
-    assert.ok(flight.at(-1).reach > 0 && flight[0].reach < 0);
+    assert.ok(flight[0].pushDistance > 0 && flight.at(-1).catchDistance < 0);
     assert.ok(frames.at(-1).angle * radius > 0.34 * scale);
     assert.equal(frames.at(-1).bound, 0);
     assert.equal(heights.at(-1), 0);
     assert.equal(brain.active, 'Roam');
   }
+});
+
+test('Canter holds 85% of Run speed across growth and resumes after pausing and jumping', () => {
+  for (const age of [0, 25, 50, 75, 100, maxPercent]) {
+    const brain = behaviour();
+    const speed = (name) => {
+      brain.choose(name);
+      const start = advance(brain, age, 180);
+      return (advance(brain, age, 60).angle - start.angle) * radius;
+    };
+    const walk = speed('Walk'),
+      run = speed('Run'),
+      canter = speed('Canter');
+    assert.ok(canter > walk && Math.abs(canter / run - 0.85) < 0.0001);
+    brain.choose('Pause');
+    assert.deepEqual(advance(brain, age, 1), advance(brain, age, 60));
+    brain.resume();
+    assert.equal(brain.active, 'Canter');
+    brain.choose('Jump');
+    const frames = Array.from({ length: 120 }, () => advance(brain, age, 1));
+    assert.ok(frames.some((frame) => frame.jumpHeight > 0));
+    assert.equal(frames.at(-1).jumpHeight, 0);
+    assert.equal(brain.active, 'Canter');
+    assert.ok(frames.at(-1).canter > 0.99);
+    const resumed = (advance(brain, age, 60).angle - frames.at(-1).angle) * radius;
+    assert.ok(Math.abs(resumed / run - 0.85) < 0.0001);
+  }
+});
+
+test('jumping during a gallop leaves on the hind push and resumes with the forefeet', () => {
+  for (const age of [0, 50, 100, maxPercent])
+    for (const offset of [0, 5, 12, 17]) {
+      const brain = behaviour();
+      brain.choose('Run');
+      advance(brain, age, 180 + offset);
+      brain.choose('Jump');
+      const flight = Array.from({ length: 100 }, () => advance(brain, age, 1)).filter(
+        (f) => f.jumpHeight > 0,
+      );
+      assert.ok(flight.length > 0);
+      assert.ok(Math.abs((flight[0].cycles % 1) - 0.29) < 0.04);
+      assert.ok(Math.abs((flight.at(-1).cycles % 1) - 0.54) < 0.04);
+      assert.equal(brain.active, 'Run');
+    }
 });
 
 test('the camera orbits in metres without moving the cliffs, even on a narrow display', () => {
@@ -141,6 +185,10 @@ test(
       brain.choose('Run');
       const running = advance(brain, age, 180);
       const contacts = [];
+      const spine = shared.mesh.skeleton.bones.filter((b) => b.name.startsWith('spine'));
+      const flex = [],
+        sweep = [];
+      const axes = spine.map(() => new T.Vector3());
       // Sample one complete stride, independent of age-dependent cadence.
       for (let step = 0; step < 32; step++) {
         const phase = step / 32;
@@ -148,6 +196,9 @@ test(
         actor.pose(age, f);
         checkJoints();
         shared.mesh.getVertexPosition(tip, p);
+        sweep.push(p.z);
+        for (const [i, bone] of spine.entries()) axes[i].set(1, 0, 0).transformDirection(bone.matrix);
+        flex.push(axes[0].z - axes[1].z);
         assert.ok(p.x < -0.74 && Math.abs(p.z) < 0.18, 'running tail should straighten');
         let planted = 0;
         for (const foot of actor.feet) {
@@ -166,6 +217,55 @@ test(
       assert.equal(contacts[22], 1, 'foreleg catch');
       assert.equal(contacts[30], 0, 'gathered suspension');
       assert.ok(!contacts.includes(3), 'front and rear pairs should land separately');
+      assert.ok(
+        Math.max(...flex) - Math.min(...flex) > 0.25,
+        'pelvis and chest should rotate relative to each other',
+      );
+      assert.ok(Math.max(...sweep) - Math.min(...sweep) > 0.1, 'tail should follow the pelvis');
+      const scale = growthAt(age).scale;
+      brain.choose('Canter');
+      const canter = advance(brain, age, 180);
+      // Verify actual skinned sole contacts. The diagonal pair shares
+      // the middle beat, with a distinct trailing hind and leading fore.
+      for (const [phase, expected] of [
+        [0.13, [2]],
+        [0.43, [0, 3]],
+        [0.73, [1]],
+        [0.92, []],
+      ]) {
+        actor.pose(age, { ...canter, cycles: phase, ...route(phase * canter.stride * scale) });
+        checkJoints();
+        const grounded = [];
+        for (const [i, foot] of actor.feet.entries()) {
+          let gap = Infinity;
+          for (const k of foot.sole) {
+            shared.mesh.getVertexPosition(k, p).applyMatrix4(shared.scene.matrixWorld);
+            gap = Math.min(gap, (p.y - bed(p.x, p.z)) / scale);
+          }
+          assert.ok(gap > -0.012, 'foot below ground at the canter');
+          if (gap < 0.007) grounded.push(i);
+        }
+        assert.deepEqual(grounded, expected, 'Canter at ' + age + '%, phase ' + phase);
+      }
+      const standing = behaviour();
+      standing.choose('Jump');
+      const support = [];
+      for (let i = 0; i < 43; i++) {
+        const frame = standing.tick(1 / 40, scale);
+        actor.pose(age, frame);
+        let contact = 0;
+        for (const foot of actor.feet) {
+          let gap = Infinity;
+          for (const k of foot.sole) {
+            shared.mesh.getVertexPosition(k, p).applyMatrix4(shared.scene.matrixWorld);
+            gap = Math.min(gap, (p.y - bed(p.x, p.z)) / scale);
+          }
+          assert.ok(gap > -0.012, 'foot below ground on jump');
+          if (gap < 0.009) contact |= foot.front ? 1 : 2;
+        }
+        if (contact !== support.at(-1)) support.push(contact);
+      }
+      assert.deepEqual(support, [3, 2, 0, 1, 3], 'push through hind feet, catch with front feet');
       brain.choose('Scent');
       actor.pose(age, advance(brain, age, 18));
       assert.ok(

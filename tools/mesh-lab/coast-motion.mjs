@@ -19,7 +19,19 @@ export function route(distance) {
     z = radius * (1 - cos(angle));
   return { x, z, y: bed(x, z), angle };
 }
-export const commands = ['Roam', 'Walk', 'Run', 'Jump', 'Crouch', 'Lie down', 'Scent', 'Pause'];
+export const commands = ['Roam', 'Walk', 'Canter', 'Run', 'Jump', 'Crouch', 'Lie down', 'Scent', 'Pause'];
+// In limb order FL, FR, RL, RR. The right forefoot leads on the inside
+// of the circuit. The middle beat is shared by the opposite diagonal.
+const canterContact = [0.245, 0.49, 0, 0.245];
+const canterStance = [0.36, 0.35, 0.37, 0.36];
+// Ground speed = stride length × cadence. Keep the three-beat timing and
+// lengthen the stride a little so Canter doesn't have to outstep Run.
+const runStride = 0.965;
+const runCadence = 2.1;
+const canterStride = 0.88;
+const canterCadence = (0.85 * runStride * runCadence) / canterStride;
+const cadence = (fast, canter) => mix(0.92, mix(runCadence, canterCadence, canter), fast);
+
 export function behaviour() {
   let time = 0,
     active = 'Roam',
@@ -29,10 +41,12 @@ export function behaviour() {
     cycles = 0,
     move = 0,
     fast = 0,
+    canter = 0,
     low = 0,
     rest = 0;
   let jump = 0,
     duration = 0,
+    takeoff = 0.38,
     apex = 0,
     push = 0,
     tongue = 0;
@@ -70,17 +84,23 @@ export function behaviour() {
                     ? 'Lie down'
                     : 'Idle'
         : active;
-    const moving = action === 'Walk' || action === 'Run';
+    const running = action === 'Run' || action === 'Canter';
+    const moving = action === 'Walk' || running;
 
+    const cadenceScale = Math.pow(1 / scale, 0.19);
     // Young animals clear more of their body length. A heavy adult drives
     // forward in a low bound, with the forefeet releasing before the hips.
     if (jump && !duration) {
+      // During a gallop leave the ground off the next hind-foot push.
+      // A standing jump has a longer, deliberate wind-up.
+      const pace = cadence(fast, canter) * cadenceScale;
+      takeoff = fast > 0.92 ? 0.155 + ((1.29 - ((cycles + 0.155 * pace) % 1)) % 1) / pace : 0.38;
       const adult = smooth(0.22, 1.32, scale);
       apex = 1.25 * scale * mix(0.23, 0.066, adult);
       duration = 2 * Math.sqrt((2 * apex) / 9.81);
       push = scale * mix(0.49, 0.36, adult) * (1 - 0.83 * fast);
     }
-    const takeoff = 0.38;
+    const preparation = Math.min(0.2, takeoff * 0.5);
     const previousJump = jump;
     if (jump) {
       jump += dt;
@@ -91,12 +111,13 @@ export function behaviour() {
     }
     const flight = duration ? T.MathUtils.clamp((jump - takeoff) / duration, 0, 1) : 0;
     const airborne = sin(PI * flight);
-    const launch = smooth(takeoff - 0.16, takeoff, jump);
+    const launch = smooth(takeoff - preparation, takeoff, jump);
     const landed = jump - takeoff - duration;
-    const bound = launch * (1 - smooth(0, 0.23, landed));
-    const compress =
-      smooth(0, 0.2, jump) * (1 - launch) +
-      0.82 * smooth(-0.03, 0.115, landed) * (1 - smooth(0.115, 0.43, landed));
+    const bound = launch * (1 - smooth(0.04, 0.27, landed));
+    const load = smooth(takeoff - 2 * preparation, takeoff - preparation, jump) * (1 - launch);
+    const catchFront = smooth(-0.025, 0.085, landed) * (1 - smooth(0.085, 0.36, landed));
+    const catchRear = smooth(0.035, 0.15, landed) * (1 - smooth(0.15, 0.42, landed));
+    const compress = load + 0.46 * (catchFront + catchRear);
 
     // Integrate a trapezoidal speed profile. Forward velocity stays constant
     // in flight, including when rendering at a low frame rate.
@@ -117,11 +138,20 @@ export function behaviour() {
     );
     low = relax(low, Number(action === 'Crouch' && !jump), jump ? 13 : 6);
     move = relax(move, Number(moving && rest < 0.35), 7);
-    fast = relax(fast, Number(action === 'Run' && move > 0.45), 5);
-    const stride = 0.16 + 0.205 * move + 0.6 * fast;
-    const pace = (0.92 + 1.18 * fast) * Math.pow(1 / scale, 0.19);
+    // Keep the current footfall pattern through deceleration. Only blend
+    // leads when switching between the two running gaits.
+    if (running) canter = relax(canter, Number(action === 'Canter'), 7);
+    fast = relax(fast, Number(running && move > 0.45), 5);
+    const stride = mix(0.16, 0.365, move) + (mix(runStride, canterStride, canter) - 0.365) * fast;
+    const pace = cadence(fast, canter) * cadenceScale;
     const step = dt * pace * move;
-    cycles += step;
+    // Advance from rear drive to front catch in flight. Keep forward speed
+    // independent of the leg clock so neither pair runs in midair.
+    const inAir = duration
+      ? T.MathUtils.clamp(jump - takeoff, 0, duration) -
+        T.MathUtils.clamp(previousJump - takeoff, 0, duration)
+      : 0;
+    cycles += step + (duration ? inAir * (0.25 / duration - pace) * fast : 0);
     travel += scale * step * stride + (duration ? displacement(jump) - displacement(previousJump) : 0);
     const jumpHeight = 4 * flight * (1 - flight) * apex;
     const blinkTime = time % 8.27;
@@ -139,6 +169,7 @@ export function behaviour() {
       cycles,
       move,
       fast,
+      canter,
       low,
       rest,
       stride,
@@ -146,8 +177,19 @@ export function behaviour() {
       compress,
       jumpHeight,
       bound,
-      reach: bound * (2 * smooth(0, 0.68, flight) - 1),
-      tilt: bound * (0.16 - 0.31 * smooth(0, 1, flight)),
+      load,
+      catchFront,
+      catchRear,
+      flight,
+      launch,
+      // Relative to the hind push and the first forefoot contact.
+      sincePush: jump ? jump - takeoff : -1,
+      sinceCatch: jump ? landed : -1,
+      // The front feet land ahead of the chest and hold their ground while
+      // the body travels over them. The rear feet anchor through propulsion.
+      pushDistance: duration ? displacement(Math.min(jump, takeoff)) / scale : 0,
+      catchDistance: duration ? (displacement(jump) - push) / scale : 0,
+      tilt: bound * (0.18 - 0.33 * smooth(0, 1, flight)),
       blink: Math.max(blink, smooth(0.78, 0.98, rest)),
       scent,
     };
@@ -261,6 +303,23 @@ export function performer(rigs, shared, texture) {
       i + 1 < pivots.length ? pivots[i + 1].clone().sub(pivot) : pivot.clone().sub(pivots[i - 1]);
     return Math.atan2(direction.z, -direction.x);
   });
+  // The younger tails arc farther to one side than the adult bind pose.
+  // Follow that centerline at the same stations as the tail joints.
+  const stations = [...pivots.map((p) => p.x), Math.min(...tailSamples.at(-1).map((i) => position.getX(i)))];
+  const sections = stations.map((x) =>
+    tailSamples.flat().filter((i) => Math.abs(position.getX(i) - x) < 0.024),
+  );
+  const centersAtAge = stations.map(() => new V());
+  let tailVersion;
+  function fitTail() {
+    if (tailVersion === position.version) return;
+    for (const [i, indices] of sections.entries()) {
+      const center = centersAtAge[i].set(0, 0, 0);
+      for (const k of indices) center.add(temp.fromBufferAttribute(position, k));
+      center.divideScalar(indices.length);
+    }
+    tailVersion = position.version;
+  }
   // The five rigid tail sections have narrow weight seams. Broaden these
   // only during a curl. Leave the hip transition and ordinary gait intact.
   const weights = mesh.geometry.attributes.skinWeight;
@@ -320,7 +379,60 @@ export function performer(rigs, shared, texture) {
     b.matrix.premultiply(m);
     if (b.matrixAutoUpdate) b.matrix.decompose(b.position, b.quaternion, b.scale);
   }
-  function tailPose(curl, run, bound) {
+  // Express the motion as a chain of rigid transforms in the same frame
+  // as the shared skin. Adjacent links always pass through the same joint.
+  // The limb solver below also uses these matrices for its attachment points.
+  const trunk = [0, 1, 2, 3].map(() => new T.Matrix4());
+  const axes = new T.Euler(),
+    origin = new V(),
+    dest = new V();
+  function connect(out, parent, pivot, pitch, yaw, roll) {
+    dest.copy(pivot).applyMatrix4(parent);
+    out.makeRotationFromEuler(axes.set(roll, yaw, pitch, 'YZX'));
+    out.setPosition(dest.sub(temp.copy(pivot).applyMatrix4(out)));
+  }
+  function apply(b, transform) {
+    b.matrix.premultiply(transform);
+    if (b.matrixAutoUpdate) b.matrix.decompose(b.position, b.quaternion, b.scale);
+  }
+  function bodyPose(f, run, drop) {
+    const phase = PI * 2 * (f.cycles - 0.185);
+    // Keep the long reach but transfer weight more gradually from the
+    // outside hip, across the diagonal, to the leading shoulder.
+    const extend = sin(phase) * run * (1 - 0.32 * f.canter);
+    const drive = cos(phase) * run * (1 - 0.28 * f.canter);
+    const load = f.load;
+    const brace = f.catchFront - f.catchRear;
+    const gather = load + 0.62 * f.catchRear;
+    const hip = 0.098 * drive - 0.108 * extend + 0.045 * load + 0.65 * f.tilt - 0.075 * f.catchRear;
+    const ribs = 0.115 * drive + 0.066 * extend - 0.03 * run + f.tilt - 0.1 * brace - 0.068 * load;
+    const swing = run * sin(phase + 0.5 + 0.48 * f.canter);
+    const bank = 0.087 * run * cos(phase + 0.48 - 0.47 * f.canter);
+    // Pelvis rolls onto the pushing foot. Opposite shoulder comes forward.
+    origin.set(0.23, 0.27, 0);
+    const root = matrix.makeTranslation(
+      0.016 * extend - 0.054 * load * (1 - 0.65 * f.fast) + 0.026 * f.bound + 0.021 * f.catchFront,
+      -drop,
+      0.019 * swing,
+    );
+    connect(trunk[0], root, origin, hip, -0.132 * swing, bank);
+    connect(trunk[1], trunk[0], origin, ribs, 0.105 * swing, -0.72 * bank);
+    origin.set(0.46, 0.32, 0);
+    // Neck follows the chest, then compensates to keep the eyes tracking ahead.
+    const neck =
+      -0.12 * run + 0.057 * drive + 0.046 * extend - 0.1 * load + 0.54 * f.tilt - 0.12 * f.catchFront;
+    connect(trunk[2], trunk[1], origin, neck, 0.056 * swing, -0.51 * bank);
+    origin.set(0.665, 0.414, 0);
+    connect(
+      trunk[3],
+      trunk[2],
+      origin,
+      -0.086 * run - 0.068 * drive + 0.18 * f.tilt + 0.057 * gather,
+      -0.034 * swing,
+      0.18 * bank,
+    );
+  }
+  function tailPose(curl, run, bound, moving) {
     const weight = Math.min(1, curl + run + bound);
     const blend = smooth(0, 0.8, curl);
     if (lastCurl !== blend) {
@@ -330,7 +442,10 @@ export function performer(rigs, shared, texture) {
       lastCurl = blend;
     }
     if (!weight) return;
-    arc.identity();
+    if (moving) {
+      fitTail();
+      arc.copy(trunk[0]);
+    } else arc.identity();
     for (const [i, b] of tailBones.entries()) {
       const pivot = pivots[i];
       // Remove idle tail sway before applying the bend, keeping rigid
@@ -339,19 +454,25 @@ export function performer(rigs, shared, texture) {
       rotation.slerp(neutral, weight);
       temp.multiplyScalar(1 - weight);
       b.matrix.compose(temp, rotation, unit);
-      const turn = [0.32, 1.16, 2.14, 2.84, 3.31][i] * curl - headings[i] * weight;
-      const joint = temp;
-      // Smoothed sections meet between their skin centroids.
+      const section = centersAtAge[i],
+        next = centersAtAge[i + 1];
+      const heading = moving ? Math.atan2(next.z - section.z, section.x - next.x) : headings[i];
+      const turn = [0.32, 1.16, 2.14, 2.84, 3.31][i] * curl - heading * weight;
       const x = i ? mix(pivot.x, (centers[i - 1] + centers[i]) * 0.5, blend) : pivot.x;
-      joint.set(x, pivot.y, pivot.z).applyMatrix4(arc);
-      arc.makeRotationY(turn);
-      arc.setPosition(
-        joint.x - x * cos(turn) - pivot.z * sin(turn),
-        0,
-        joint.z + x * sin(turn) - pivot.z * cos(turn),
-      );
-      b.matrix.premultiply(arc);
-      if (b.matrixAutoUpdate) b.matrix.decompose(b.position, b.quaternion, b.scale);
+      if (moving) origin.copy(section);
+      else origin.set(x, pivot.y, pivot.z);
+      const phase = 2 * PI * (frame.cycles - 0.185) - i * 0.66;
+      // Successive links trail the pelvis through propulsion and recoil.
+      const delay = 0.045 * i;
+      const kick =
+        smooth(-0.16, 0.02, frame.sincePush - delay) * (1 - smooth(0, 0.15, frame.sinceCatch - delay));
+      const sweep = -0.141 * run * sin(phase + 0.54 + 0.48 * frame.canter);
+      const lift =
+        run * (0.051 * cos(phase) - 0.054 * sin(phase) - 0.116) +
+        kick * (0.054 - 0.225 * smooth(0.03, 0.29, frame.sincePush - delay)) -
+        0.06 * frame.load;
+      connect(arc, arc, origin, lift, turn + sweep, 0);
+      apply(b, arc);
     }
   }
   let frame, scale;
@@ -391,7 +512,7 @@ export function performer(rigs, shared, texture) {
     b.matrix.compose(to, rotation, unit);
     if (b.matrixAutoUpdate) b.matrix.decompose(b.position, b.quaternion, b.scale);
   }
-  function limbPose(foot, amount, drop, reach, sideways, pitch, active) {
+  function limbPose(foot, amount, drop, reach, sideways, active) {
     const { members, rings, sign, front } = foot;
     if (foot.version !== position.version) {
       foot.joints = rings.map((indices) => {
@@ -421,16 +542,13 @@ export function performer(rigs, shared, texture) {
     end.y = ground(end.x, end.z) + ankle.y;
     end.sub(joint).setLength(lower).add(joint);
     if (active > 0) {
-      const start = root.clone();
-      start.x += reach * (front ? 0.34 : 0.24);
-      start.y += (front ? 0.25 : -0.23) * pitch - drop;
+      const start = root.clone().applyMatrix4(trunk[front ? 1 : 0]);
+      // Allow the shoulder girdle to slide as the forelimb reaches.
+      start.x += reach * (front ? 0.21 : 0.105);
       const target = ankle.clone();
       target.x += reach;
       target.z += sideways;
-      target.y +=
-        foot.lift +
-        ground(target.x, target.z) +
-        frame.bound * (front ? 0.065 * frame.airborne + 0.036 * (1 - frame.reach) : 0.038 * frame.airborne);
+      target.y += foot.lift + ground(target.x, target.z);
       const axis = target.clone().sub(start);
       const distance = Math.max(axis.length(), 0.001);
       const d = T.MathUtils.clamp(distance, Math.abs(upper - lower) + 0.01, 0.983 * (upper + lower));
@@ -447,7 +565,8 @@ export function performer(rigs, shared, texture) {
     }
     const forward = ankle.clone().add(new V(1, 0, 0));
     const turn = sign * (front ? 0.12 : mix(0.42, 0.12, active));
-    const tips = end.clone().add(new V(cos(turn), 0, sin(turn)));
+    const roll = foot.roll;
+    const tips = end.clone().add(new V(cos(turn) * cos(roll), sin(roll), sin(turn) * cos(roll)));
     const mid = front ? 2 : 1;
     for (const [i, b] of members.entries()) {
       if (i < mid) link(b, root, hinge, base, joint, amount);
@@ -470,12 +589,14 @@ export function performer(rigs, shared, texture) {
     scene.scale.setScalar(1);
     const settle = smooth(0.24, 0.98, f.rest);
     const curl = smooth(0.36, 1, f.rest) * (1.11 - 0.17 * smooth(0.21, 1.75, scale));
-    const run = f.fast * (1 - f.bound);
-    // Two staggered pushes, a stretched suspension, two catches, then
-    // a gathered suspension. The trunk rocks as weight crosses the hips.
+    const leaping = Math.min(1, f.load + f.bound + f.catchFront + f.catchRear);
+    const run = f.fast * (1 - leaping);
+    const moving = Math.max(leaping, f.fast) > 0.001 && f.rest < 0.24;
+    // Run compresses twice per cycle. Canter sinks over the diagonal
+    // pair once, then rises through the lead forefoot.
     const beat = 2 * PI * (f.cycles - 0.185);
-    const load = 0.5 + 0.5 * cos(2 * beat);
-    const gait = f.move * (1 - f.fast) * (1 - f.bound);
+    const load = mix(0.5 + 0.5 * cos(2 * beat), 0.5 + 0.5 * cos(2 * PI * (f.cycles - 0.425)), f.canter);
+    const gait = f.move * (1 - f.fast) * (1 - leaping);
     for (const [idle, walk] of tools) {
       idle.setEffectiveWeight(1 - gait);
       walk.setEffectiveWeight(gait);
@@ -485,26 +606,21 @@ export function performer(rigs, shared, texture) {
     // AnimationMixer.setTime(1) resets the clip clocks and advances each
     // through its own time scale. This keeps idle breathing independent.
     shared.pose(percent, f.move > 0.001 ? 'Walk' : 'Idle', 1);
-    const sink = Math.min(1, 0.55 * f.low + f.rest + 0.6 * f.compress + (0.09 + 0.29 * load) * run);
-    const drop = Math.max(0, minClearance(belly) - 0.006) * sink - 0.035 * run * (1 - load);
-    const pitch = f.tilt + (0.12 * cos(beat - 0.36) - 0.037) * run - 0.088 * settle;
-    tailPose(curl, run, f.bound);
+    const sink = Math.min(1, 0.55 * f.low + f.rest + 0.6 * f.compress + (0.13 + 0.21 * load) * run);
+    const drop = Math.max(0, minClearance(belly) - 0.006) * sink - 0.013 * run * (1 - load);
+    const pitch = -0.088 * settle;
+    if (moving) bodyPose(f, run, drop);
+    tailPose(curl, run, leaping, moving);
     for (const b of bones) {
       const name = b.name;
-      if (name.startsWith('spine')) change(b, 0, -drop, 0, pitch, 0.23, 0.26);
+      if (moving && name.startsWith('spine')) apply(b, trunk[name === 'spine_01' ? 0 : 1]);
+      else if (moving && name.startsWith('head')) apply(b, trunk[name === 'head_01' ? 2 : 3]);
+      else if (name.startsWith('spine')) change(b, 0, -drop, 0, pitch, 0.23, 0.26);
       else if (name.startsWith('head')) {
         const bend = Number(name.slice(-1)) === 1 ? 0.53 : 1;
-        change(
-          b,
-          0,
-          -drop + 0.28 * pitch,
-          0,
-          pitch * (1 - 0.56 * run * bend) - bend * (0.16 * f.low + 0.335 * settle + 0.05 * f.fast),
-          0.51,
-          0.31,
-        );
+        change(b, 0, -drop + 0.28 * pitch, 0, pitch - bend * (0.16 * f.low + 0.335 * settle), 0.51, 0.31);
         if (settle) swivel(b, -0.48 * settle * bend, 0.49, alignment.center);
-      } else if (name.startsWith('tail')) {
+      } else if (!moving && name.startsWith('tail')) {
         const part = Number(name.slice(-1));
         const w = [0, 0.86, 0.29, 0.12, 0.05, 0.01][part];
         change(b, 0, -drop * w - 0.21 * pitch * w, 0, 0.105 * sink * w, -0.15, 0.2);
@@ -516,9 +632,9 @@ export function performer(rigs, shared, texture) {
       const walk = (f.cycles + (i % 2) * 0.5 + (front ? 0.03 : 0.28)) % 1;
       const walkReach = 0.625 - walk - (1 - smooth(0, 0.25, walk));
       const walkLift = walk < 0.25 ? sin(4 * PI * walk) ** 2 : 0;
-      const stance = 0.28,
+      const stance = mix(0.28, canterStance[i], f.canter),
         recovery = 1 - stance;
-      const contact = (front ? 0.5 : 0) + (i % 2) * 0.09;
+      const contact = mix((front ? 0.5 : 0) + (i % 2) * 0.09, canterContact[i], f.canter);
       const phase = (f.cycles + 1 - contact) % 1;
       const sweep = Math.max(0, (phase - stance) / recovery);
       const gallopReach = stance / 2 - phase + smooth(0, 1, sweep);
@@ -526,9 +642,22 @@ export function performer(rigs, shared, texture) {
       // Gather the limbs promptly at toe-off so the two brief suspension
       // phases are visible even at a mobile frame rate.
       const arc = sin(PI * sweep) ** 2;
-      const swing = mix(walkLift, arc * (1 + 1.9 * (1 - arc) ** 2), f.fast);
-      const planted = f.move * (1 - f.bound);
-      foot.lift = (0.045 + 0.074 * f.fast) * swing * planted;
+      const swing = mix(walkLift, arc * (1 + mix(1.9, 1.15, f.canter) * (1 - arc) ** 2), f.fast);
+      // On a running jump retain each gallop anchor until the supporting
+      // pair leaves the ground. Return to the stride before it lands.
+      const tuck = front
+        ? smooth(-0.102, 0.012, f.sincePush) * (1 - smooth(0.39, 0.98, f.flight))
+        : smooth(0, 0.45, f.flight) * (1 - smooth(0.7, 1.07, f.flight));
+      const leapFeet = mix(leaping, tuck, f.fast);
+      const planted = f.move * (1 - leapFeet);
+      // Hands lift during the push, rear feet trail until after the catch.
+      const hand = smooth(-0.155, -0.002, f.sincePush) * (1 - smooth(0.4, 1, f.flight));
+      const heel = smooth(0, 0.6, f.flight) * (1 - smooth(0, 0.103, f.sinceCatch));
+      const off = (front ? hand : heel) * mix(1, tuck, f.fast);
+      foot.lift =
+        (0.045 + mix(0.054, 0.037, f.canter) * f.fast) * swing * planted + off * (front ? 0.113 : 0.083);
+      const flick = smooth(0, 0.28, sweep) * (1 - smooth(0.28, 0.86, sweep));
+      foot.roll = -f.fast * (1 - leapFeet) * flick * (front ? 0.39 : 0.56) - off * (front ? 0.44 : 0.51);
       // A planted foot moves backwards by exactly one stride per cycle.
       // The inner and outer legs travel different distances on a bend.
       const turn = (winding * f.stride * scale) / radius;
@@ -542,11 +671,15 @@ export function performer(rigs, shared, texture) {
       // source clip's residual sway from the planted foot target.
       const reach =
         (anchorX - mix(p.x, center.x, f.fast)) * planted +
-        (front ? 0.073 + 0.112 * f.reach : -0.135 + 0.048 * f.reach) * f.bound -
+        (front
+          ? mix(-0.035 * f.launch, mix(-f.catchDistance, 0.15, f.fast), smooth(0.025, 1, f.flight))
+          : mix(-f.pushDistance - 0.065 * f.fast, 0.074 * f.fast, smooth(0.39, 1, f.flight)) -
+            0.107 * f.airborne) *
+          leapFeet -
         (front ? 0 : 0.1) * settle;
       const sideways =
         (anchorZ - mix(p.z, center.z, f.fast)) * planted +
-        sign * ((front ? 0.036 : 0.112) * run * swing + (front ? 0.04 : 0.022) * settle);
+        sign * ((front ? 0.036 : 0.112) * f.fast * (1 - leapFeet) * swing + (front ? 0.04 : 0.022) * settle);
       const lift = foot.lift;
       for (const b of members) {
         const leg = b.name.includes('Leg');
@@ -569,9 +702,9 @@ export function performer(rigs, shared, texture) {
           0.05,
         );
       }
-      const active = Math.max(f.fast, f.bound, f.compress);
+      const active = moving ? Math.max(f.fast, leaping) : 0;
       const weight = Math.max(smooth(0.01, 0.95, f.rest), active);
-      if (weight > 0.001) limbPose(foot, weight, drop, reach, sideways, pitch, active / weight);
+      if (weight > 0.001) limbPose(foot, weight, drop, reach, sideways, active / weight);
     }
     scene.updateMatrixWorld(true);
     if (settle) {
@@ -590,11 +723,12 @@ export function performer(rigs, shared, texture) {
     const chinClearance = minClearance(chin);
     if (chinClearance < 0.008)
       for (const b of bones) if (b.name.startsWith('head')) change(b, 0, 0.008 - chinClearance, 0);
-    if (settle || run || f.bound) {
+    if (settle || moving) {
       for (const [i, b] of tailBones.entries()) {
-        const weight = Math.min(1, settle + run + f.bound);
-        const target = 0.004 + [0.1, 0.075, 0.067, 0.086, 0.115][i] * run;
-        change(b, 0, (target - minClearance(tailSamples[i])) * weight * (i === 0 ? 0.42 : 1), 0);
+        // Only correct penetration. Pinning to the ground erases the follow-through.
+        const gap = minClearance(tailSamples[i]);
+        const delta = moving ? Math.max(0, 0.003 - gap) : (0.004 - gap) * settle;
+        change(b, 0, delta * (i === 0 ? 0.42 : 1), 0);
       }
       scene.updateMatrixWorld(true);
     }
@@ -608,9 +742,7 @@ export function performer(rigs, shared, texture) {
       for (const b of members) {
         const n = Number(b.name.slice(-1));
         const factor =
-          b.name.includes('Leg') && n < (front ? 3 : 2)
-            ? 0.1 + 0.9 * Math.max(settle, f.fast, f.bound, f.compress)
-            : 1;
+          b.name.includes('Leg') && n < (front ? 3 : 2) ? 0.1 + 0.9 * Math.max(settle, f.fast, leaping) : 1;
         change(b, 0, dy * factor, 0);
       }
     }
