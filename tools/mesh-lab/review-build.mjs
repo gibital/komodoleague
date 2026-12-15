@@ -9,6 +9,7 @@ import { PNG } from '../../mobile/node_modules/pngjs/lib/png.js';
 import { vertexStride } from './monitor.mjs';
 import { build } from 'esbuild';
 import { stageLimit } from '../../mobile/src/stageProgress.ts';
+import { reviewRigs } from './review-roster.mjs';
 
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)));
 const dest = 'auction/review/build';
@@ -89,7 +90,9 @@ async function pack(name) {
   renameSync(file + '.tmp', file);
 }
 if (!process.argv.includes('--ui')) {
-  for (const name of ['pumice','fresco','mosaic']) {
+  const selected=process.argv.find(arg=>arg.startsWith('--name='))?.slice(7);
+  if (selected!==undefined && !reviewRigs.includes(selected)) throw Error('Unknown preview name');
+  for (const name of selected ? [selected] : reviewRigs) {
     const inputs=[...registrationSources,dir+'/'+name+'.morph','tools/mesh-lab/review-build.mjs',
       ...ages.flatMap(age=>[dir+'/'+name+'-'+age+'-body.glb',dir+'/playable/'+name+'-'+age+'.glb'])];
     if (name==='mosaic') inputs.push('tools/mesh-lab/stage-iris.mjs');

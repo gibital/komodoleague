@@ -4,6 +4,7 @@ import {existsSync} from 'node:fs';
 import {stageProgress} from '../../mobile/src/stageProgress.ts';
 import {openStages,pathFor} from './stage-motion.mjs';
 import {adultIris,eyeSamples,pigment} from './stage-iris.mjs';
+import {reviewRigs} from './review-roster.mjs';
 
 test('Mosaic keeps the hatchling orange on both adult irises and preserves the rest of the skin',
  {skip:!existsSync('artifacts/trio/mosaic.morph')},async()=>{
@@ -41,7 +42,7 @@ test('age continues in a drawdown, flat reaches adult and strong performance exc
  const data=paths[2].map(s=>s.bps);
  assert.deepEqual(stageProgress(data.slice(0,200)),stageProgress(data).slice(0,200));
 });
-for(const name of ['mosaic','fresco','pumice']){
+for(const name of reviewRigs){
  test(name+' uses every source rig exactly, with continuous 3D motion at the juvenile boundary',
  {skip:!existsSync('artifacts/trio/'+name+'.morph')},async()=>{
   const {stages,pose}=await openStages(name);

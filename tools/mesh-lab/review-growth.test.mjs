@@ -7,6 +7,7 @@ import { applyLayer, growthAt, maxPercent, shareMotion } from './review-growth.m
 import { scanFace, jawLine } from './stage-face.mjs';
 import { blendLayers, rasterize } from './review-cpu.mjs';
 import { openStages } from './stage-motion.mjs';
+import { reviewRigs } from './review-roster.mjs';
 
 test('software rendering blends overlapping skin and partially covered contours', () => {
   const a = new Uint8ClampedArray([100,40,20,255, 1,2,3,255, 0,0,0,0]);
@@ -106,7 +107,7 @@ function checkTransitions(rigs,stages) {
   }
 }
 
-for (const name of ['pumice','fresco','mosaic']) {
+for (const name of reviewRigs) {
   const file = 'auction/review/build/' + name + '.js';
   test(name + ' preview matches registered replay surfaces at rest and animates all three skeletons',
     {skip:!existsSync(file)}, async () => {

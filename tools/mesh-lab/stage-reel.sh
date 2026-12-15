@@ -2,7 +2,7 @@
 # Offline after registration. Run from repository root.
 set -euo pipefail
 name=${1:-mosaic}
-case "$name" in mosaic|pumice|fresco) ;; *) exit 1 ;; esac
+[[ "$name" =~ ^[a-z]+$ && -f "artifacts/trio/$name.morph" ]] || exit 1
 title=$(printf "%s%s" "$(echo "${name:0:1}" | tr '[:lower:]' '[:upper:]')" "${name:1}")
 out="artifacts/trio/$title-growth"
 if [[ -n "${2:-}" ]]; then

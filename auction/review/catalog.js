@@ -2,6 +2,7 @@ const catalog = [
   {
     id: 1,
     name: 'Pumice',
+    rigged: true,
     sources: [
       '../public/art/A034-pumice.webp',
       '../review/stages/pumice-hatchling.webp',
@@ -12,6 +13,7 @@ const catalog = [
   {
     id: 2,
     name: 'Fresco',
+    rigged: true,
     sources: [
       '../public/art/A064-fresco.webp',
       '../review/stages/fresco-hatchling.webp',
@@ -22,6 +24,7 @@ const catalog = [
   {
     id: 3,
     name: 'Mosaic',
+    rigged: true,
     sources: [
       '../public/art/A084-mosaic.webp',
       '../review/stages/mosaic-hatchling.webp',
@@ -32,6 +35,7 @@ const catalog = [
   {
     id: 4,
     name: 'Pebble',
+    rigged: true,
     sources: [
       '../public/art/A001-pebble.webp',
       '../review/stages/pebble-hatchling.webp',

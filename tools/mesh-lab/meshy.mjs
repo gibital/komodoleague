@@ -4,15 +4,40 @@ import {createHash} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import catalog from '../../auction/review/catalog.js';
+// Preserve the original three payloads so the ledger can resume earlier jobs.
 const ids={pumice:'A034',fresco:'A064',mosaic:'A084'};
+const concepts=new Map(catalog.map(entry=>[entry.name.toLowerCase(),entry]));
+const identity={
+ pebble:{eyes:'amber',traits:'the chestnut brown scales, irregular rounded cream spots, speckled pale muzzle, warm honey amber irises, cream throat and ringed tapering tail'},
+};
 const dir='artifacts/trio',ledger=dir+'/jobs.json';
 const costs={plate:9,mesh:35,rig:5};
 const routes={plate:'image-to-image',mesh:'image-to-3d',rig:'rigging'};
 const sha=data=>createHash('sha256').update(data).digest('hex');
 export function requestFor(stage,name,age,previous){
- if(!Object.hasOwn(ids,name)||!['young','juvenile','adult'].includes(age)||!Object.hasOwn(routes,stage))throw Error('Unknown job');
+ if(!concepts.has(name)||!['young','juvenile','adult'].includes(age)||!Object.hasOwn(routes,stage))throw Error('Unknown job');
  if(stage==='plate'){
   const uri=(p,mime)=>'data:image/'+mime+';base64,'+readFileSync(p).toString('base64');
+  if(!Object.hasOwn(ids,name)){
+   const entry=concepts.get(name);
+   const {eyes='',traits='the exact eye color, scales, facial markings, flank patterns, throat and tail in the reference'}=identity[name]??{};
+   const eyeColor=eyes?eyes+' ':'';
+   const phase=age==='young'?'hatchling':age;
+   const [,hatchling,juvenile,adult]=entry.sources;
+   const concept=stage=>uri(new URL('../../auction/review/'+{hatchling,juvenile,adult}[stage],import.meta.url),'webp');
+   const reference_image_urls=[concept(phase)];
+   if(phase!=='juvenile')reference_image_urls.push(concept('juvenile'));
+   const build={
+    hatchling:'Freshly hatched. Endearingly oversized head and large round glossy '+eyeColor+'eyes, slim baby body and delicate little legs.',
+    juvenile:'Adolescent. Lanky, agile build with long athletic limbs, youthful snout, growing shoulders and a slender waist.',
+    adult:'Fully mature. Majestic high powerful forequarters, strong sculpted shoulders, lean waist, long muscular legs, broad stern skull, deep-set '+eyeColor+'eyes and subtle natural dorsal scutes.',
+   }[phase];
+   return {ai_model:'nano-banana-pro',aspect_ratio:'16:9',reference_image_urls,
+    prompt:'Create a single full-body 3D rigging reference of '+entry.name+', the exact '+phase+' Komodo monitor in the first image. '+build+
+     (phase==='juvenile'?'':' The second image is only a guide to markings and the full tail, never to age or pose.')+
+     ' Match '+traits+'. One photoreal cinematic game creature in diffuse neutral studio lighting. Pale grey seamless empty background. No beach, water, egg, scenery, floor shadow, text or accessories. Facing LEFT, mostly side view turned 25 degrees toward camera, camera slightly elevated. Symmetrical neutral quadruped standing pose, mouth closed, head raised, straight spine, long tail fully extended straight to the right. Four legs clearly separated, feet flat, five separated clawed toes per foot, belly well clear of ground. Include the entire animal from nose to tail tip with margin. One subject, one view.'};
+  }
   const refs=[uri('docs/design/hatchlings/'+ids[name]+'-'+name+'.jpg','jpeg')];
   const adult=age==='adult';
   if(age==='juvenile'){
@@ -54,7 +79,7 @@ async function main([stage,...names]){
  const jobs=existsSync(ledger)?JSON.parse(readFileSync(ledger)): {};
  function save(){writeFileSync(ledger+'.tmp',JSON.stringify(jobs,null,2)+'\n',{mode:0o600});renameSync(ledger+'.tmp',ledger)}
  for(const label of new Set(names)){
-  if(!/^(pumice|fresco|mosaic)-(young|juvenile|adult)$/.test(label))throw Error('Invalid label');
+  if(!/^[a-z]+-(young|juvenile|adult)$/.test(label))throw Error('Invalid label');
   const [name,age]=label.split('-'),key=label+'-'+stage;
   const payload=requestFor(stage,name,age,jobs[label+(stage==='mesh'?'-plate':'-mesh')]);
   const digest=sha(JSON.stringify(payload));

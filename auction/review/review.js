@@ -2,7 +2,6 @@
 const $ = (id) => document.getElementById(id);
 const stages = ['Egg', 'Hatchling', 'Juvenile', 'Adult'];
 const choices = ['Pending', 'Revise', 'Approved'];
-const rigged = new Set(['Pumice', 'Fresco', 'Mosaic']);
 const key = 'komodo.clutch.01.art.v1';
 const warn = () => {
   $('warning').textContent = 'Local storage unavailable. Export notes before leaving this page.';
@@ -37,7 +36,7 @@ function update() {
   review.forEach(({ id, decision }, i) => {
     const article = $('row-' + id);
     const filter = $('show').value;
-    article.hidden = filter === 'rigs' ? !rigged.has(catalog[i].name) : filter !== 'all' && decision !== filter;
+    article.hidden = filter === 'rigs' ? !catalog[i].rigged : filter !== 'all' && decision !== filter;
     if (!article.hidden) visible++;
     for (const b of article.querySelectorAll('[data-choice]'))
       b.setAttribute('aria-pressed', String(b.dataset.choice === decision));
@@ -68,7 +67,7 @@ $('viewer').onkeydown = (event) => {
     inspect(current + (event.key === 'ArrowRight' ? 1 : -1));
   }
 };
-catalog.forEach(({ id, name, sources }, i) => {
+catalog.forEach(({ id, name, sources, rigged }, i) => {
   const entry = review[i],
     number = String(id).padStart(2, '0');
   $('jump').add(new Option(number + ' · ' + name, id));
@@ -125,7 +124,7 @@ catalog.forEach(({ id, name, sources }, i) => {
     figure.querySelector('button').onclick = () => inspect(i * 4 + j);
     article.querySelector('.images').append(figure);
   });
-  if (rigged.has(name)) {
+  if (rigged) {
     const panel = $('rig-preview').content.firstElementChild.cloneNode(true);
     panel.dataset.rig = name;
     panel.setAttribute('aria-label', name + ' 3D evolution');

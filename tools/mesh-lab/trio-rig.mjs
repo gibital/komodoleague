@@ -111,7 +111,7 @@ export async function canonicalize(bytes){
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  await mkdir('artifacts/trio',{recursive:true});
  for(const label of process.argv.slice(2)){
-  if(!/^(pumice|fresco|mosaic)-(young|juvenile|adult)$/.test(label))throw Error('Unknown rig');
+  if(!/^[a-z]+-(young|juvenile|adult)$/.test(label))throw Error('Unknown rig');
   const base='artifacts/trio/'+label;
   const bytes=await readFile(base+'-rig.glb').catch(error=>{
    if(error.code!=='ENOENT')throw error;

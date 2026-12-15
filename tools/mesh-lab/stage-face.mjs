@@ -70,7 +70,25 @@ function eyeCenter({light,depth}) {
 
 // Trace the long thin crease between the lips. A continuous low-curvature
 // path is more reliable than the darkest texel on a patterned jaw.
-export function jawLine({light,depth,eye}) {
+export function jawLine(view) {
+  const line=traceLip(view,33);
+  // Dark spots can lure the path away from the lip and back again. Measure
+  // the vertical travel beyond a single sweep through the lip's full range.
+  // Keep the detailed trace unless a smoother pass resolves a large detour.
+  function detour(path){
+    let travel=0;
+    for(let x=1;x<path.length;x++)travel+=Math.abs(path[x]-path[x-1]);
+    return travel-(Math.max(...path)-Math.min(...path));
+  }
+  const extra=detour(line);
+  if(extra>size*.06){
+    const stable=traceLip(view,80);
+    if(detour(stable)<extra*.5)return stable;
+  }
+  return line;
+}
+
+function traceLip({light,depth,eye},penalty) {
   const at=(x,y)=>light[y*size+x];
   const start=125,end=338;
   let prev=new Float32Array(size);
@@ -90,7 +108,7 @@ export function jawLine({light,depth,eye}) {
       const i=y*size+x;
       if(!Number.isFinite(depth[i]))continue;
       for(let dy=-1;dy<=1;dy++){
-        const score=prev[y+dy]+value-33*Math.abs(dy);
+        const score=prev[y+dy]+value-penalty*Math.abs(dy);
         if(score>next[y]){next[y]=score;back[i]=y+dy}
       }
     }

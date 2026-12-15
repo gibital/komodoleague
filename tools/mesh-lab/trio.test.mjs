@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {NodeIO} from '@gltf-transform/core';
 import {requestFor,reserved} from './meshy.mjs';
 import {juvenileFit} from './trio-growth.mjs';
@@ -20,6 +20,14 @@ test('one instruction per age, with no paid requests during tests',()=>{
  assert.throws(()=>requestFor('rig','fresco','adult',{id:'x',status:'PENDING'}));
  assert.throws(()=>requestFor('mesh','other','adult'));
  assert.equal(reserved([{stage:'rig',charge:10},{stage:'plate'},{stage:'mesh'}]),54);
+});
+test('Pebble uses the selected concept for each age, without calling Meshy',()=>{
+ for(const [age,concept] of [['young','hatchling'],['juvenile','juvenile'],['adult','adult']]){
+  const plate=requestFor('plate','pebble',age);
+  const bytes=readFileSync('auction/review/stages/pebble-'+concept+'.webp');
+  assert.equal(plate.reference_image_urls[0]==='data:image/webp;base64,'+bytes.toString('base64'),true);
+  assert.equal(requestFor('rig','pebble',age,{id:'local',status:'SUCCEEDED'}).animation_type,'quadruped');
+ }
 });
 test('juvenile measurements converge to adult form without changing the journal',()=>{
  const juvenile={spine:.8,shoulders:.72,head:1.2,waist:.86};

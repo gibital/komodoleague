@@ -10,11 +10,11 @@ With Node 24, ImageMagick 7 and the two dependency sets below installed, run
 
 The slider isolates development from trading signals and earned ornaments. The 132.5% endpoint is the asymptote of the growth model. Only the reviewer can set it directly. **Still** shows the registered surface for inspection. **Idle** and **Walk** play the rigs’ baked skeletal clips. The browser applies morph targets before skinning and blends the two rendered surfaces in between ages. Moving contours may differ slightly from the offline reel, which also interpolates the two skeletons’ displacements.
 
-The three-rig replay uses a separate hatchling, juvenile and adult for Pumice, Fresco and Mosaic. The nine inputs in `rigs/` are the source of the milestone. Everything in `artifacts/trio/` stays local. See the [growth rules and limitations](../../docs/design/creature-evolution.md).
+Pumice, Fresco, Mosaic and [Pebble](http://127.0.0.1:4198/review/index.html#row-4) each have separate hatchling, juvenile and adult rigs. The twelve source files live in `rigs/`. The art catalog’s `rigged` flag enables a preview in the build, local server and tests. Everything in `artifacts/trio/` stays local. See the [growth rules and limitations](../../docs/design/creature-evolution.md).
 
 ### How ages line up
 
-Registration measures each pair in both directions. Bone lengths and directions guide the spine, tail and limbs. The surface fit then uses normals and connected neighbors. For the skull, `stage-face.mjs` samples each side of the textured mesh, finds dark pupils surrounded by lighter irises and traces a continuous lip crease within the jaw silhouette. Depth at those points guides the 3D displacements. The viewer blends corresponding bone movements relative to each bind pose while both surfaces are visible. At the exact age markers only the original rig draws.
+Registration measures each pair in both directions. Bone lengths and directions guide the spine, tail and limbs. The surface fit then uses normals and connected neighbors. For the skull, `stage-face.mjs` samples each side of the textured mesh, finds dark pupils surrounded by lighter irises and traces a continuous lip crease within the jaw silhouette. If dark spots lead the trace on a large detour, a second pass favors a smoother crease. Depth at those points guides the 3D displacements. The viewer blends corresponding bone movements relative to each bind pose while both surfaces are visible. At the exact age markers only the original rig draws.
 
 This assumes the normalized scale, forward orientation and joint names from `trio-rig.mjs`, exposed eyes and a closed mouth. Inspect new rigs from both sides, especially if their markings, pose or anatomy differ. The tests track eyes and lip points through the actual packed meshes, but a confident detection can still select the wrong marking. Individual toes and scale patterns do not have universal matches.
 
@@ -30,17 +30,11 @@ npm ci --prefix tools/mesh-lab
 The following steps run offline. They do not load credentials or spend Meshy credits.
 
 ```sh
-for name in pumice fresco mosaic; do
-  node tools/mesh-lab/trio-rig.mjs "$name-young" "$name-juvenile" "$name-adult"
-  node tools/mesh-lab/stage-register.mjs "$name"
-done
-node --test tools/mesh-lab/stage.test.mjs
-bash tools/mesh-lab/stage-grid.sh
-bash tools/mesh-lab/stage-reel.sh mosaic
+node tools/mesh-lab/review-build.mjs --missing
+node --test tools/mesh-lab/stage.test.mjs tools/mesh-lab/review-growth.test.mjs
+bash tools/mesh-lab/stage-reel.sh pebble
 ```
 
-Open `artifacts/trio/Three-rigs.jpg` for the equal-scale comparison and `artifacts/trio/Mosaic-growth.mp4` for the 720-hour replay. The reel compares a losing strategy, a flat control and a winning strategy on the same animal.
-
-Run `bash tools/mesh-lab/trio.sh models` on a clean checkout to also bake the playable idle and walk clips. Existing playable GLBs are protected against overwrites. The desktop renderer uses all three age rigs. The Expo preview remains a separate single-body experiment.
+To prepare just Pebble, use `node tools/mesh-lab/review-build.mjs --name=pebble`. This builds the three playable GLBs with Idle and Walk, maps the surfaces and packs the review. The reel command produces `artifacts/trio/Pebble-growth.mp4` with 720 hourly observations comparing a losing strategy, a flat control and a winning strategy. The original `stage-grid.sh` comparison and `trio.sh` scripts cover Pumice, Fresco and Mosaic. The Expo preview remains a separate single-body experiment.
 
 The acquisition script `meshy.mjs` is for new paid work only. A fresh checkout has no local job ledger. Running acquisition on it can incur duplicate charges.
