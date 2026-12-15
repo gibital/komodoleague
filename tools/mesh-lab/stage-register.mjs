@@ -13,7 +13,7 @@ for(const age of ['young','juvenile','adult']){
 }
 const buffers=stages.map(({indexOf,rest})=>({indexOf:Uint32Array.from(indexOf),hash:createHash('sha256').update(rest).digest('hex')}));
 for(const [i,j] of [[0,1],[1,0],[1,2],[2,1]]){
- const a=stages[i],b=stages[j],{matched,residual,coarse}=register(a,b);
+ const a=stages[i],b=stages[j],{matched,residual,coarse,broad}=register(a,b);
  const delta=new Float32Array(3*a.indexOf.length),map=new Uint32Array(a.indexOf.length),excess=new Float32Array(delta.length);
  for(let v=0;v<map.length;v++){
   const k=a.indexOf[v],m=matched[k];
@@ -23,7 +23,7 @@ for(const [i,j] of [[0,1],[1,0],[1,2],[2,1]]){
    // Only broad development of torso, shoulders and head continues beyond maturity.
    // Protect the ground contacts and stop fine features from inverting.
    const p=a.p[k],w=Math.max(0,Math.min(1,(p.y-.105)/.22));
-   excess[3*v+d]=w*(.68*delta[3*v+d]+.32*coarse[k].getComponent(d));
+   excess[3*v+d]=w*(.68*broad[k].getComponent(d)+.32*coarse[k].getComponent(d));
   }
  }
  buffers[i][j]={delta,map,excess};

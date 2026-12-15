@@ -3,6 +3,26 @@ import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
 import {stageProgress} from '../../mobile/src/stageProgress.ts';
 import {openStages,pathFor} from './stage-motion.mjs';
+import {adultIris,eyeSamples,pigment} from './stage-iris.mjs';
+
+test('Mosaic keeps the hatchling orange on both adult irises and preserves the rest of the skin',
+ {skip:!existsSync('artifacts/trio/mosaic.morph')},async()=>{
+  const {stages}=await openStages('mosaic');
+  const corrected=adultIris('mosaic',stages);
+  const reference=pigment(eyeSamples(stages[0]));
+  const {eyes,pixels}=eyeSamples(stages[2]);
+  for(const samples of eyes){
+   const color=pigment({pixels:corrected,eyes:[samples]});
+   for(let c=0;c<3;c++)assert.ok(Math.abs(color[c]-reference[c])<25,
+    'adult iris '+color+' differs from hatchling '+reference);
+   for(const {offset,distance,light} of samples){
+    if(distance<=.32||light<=28||light>=218)continue;
+    pixels.set(corrected.subarray(offset,offset+3),offset);
+   }
+  }
+  assert.ok(pixels.equals(corrected),'pupil, highlights or skin outside the iris changed');
+  for(const name of ['pumice','fresco'])assert.equal(adultIris(name,stages),null);
+ });
 test('age continues in a drawdown, flat reaches adult and strong performance exceeds it',async()=>{
  const paths=await Promise.all([1077,0,177].map(pathFor));
  for(const path of paths){

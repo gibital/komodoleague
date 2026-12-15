@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const stages = ['Egg', 'Hatchling', 'Juvenile', 'Adult'];
 const choices = ['Pending', 'Revise', 'Approved'];
+const rigged = new Set(['Pumice', 'Fresco', 'Mosaic']);
 const key = 'komodo.clutch.01.art.v1';
 const warn = () => {
   $('warning').textContent = 'Local storage unavailable. Export notes before leaving this page.';
@@ -36,7 +37,7 @@ function update() {
   review.forEach(({ id, decision }, i) => {
     const article = $('row-' + id);
     const filter = $('show').value;
-    article.hidden = filter !== 'all' && decision !== filter;
+    article.hidden = filter === 'rigs' ? !rigged.has(catalog[i].name) : filter !== 'all' && decision !== filter;
     if (!article.hidden) visible++;
     for (const b of article.querySelectorAll('[data-choice]'))
       b.setAttribute('aria-pressed', String(b.dataset.choice === decision));
@@ -89,7 +90,7 @@ catalog.forEach(({ id, name, sources }, i) => {
     b.textContent = value === 'Approved' ? 'Approve' : value;
     b.onclick = () => {
       entry.decision = value;
-      if (value === 'Revise') article.querySelector('details').open = true;
+      if (value === 'Revise') notes.closest('details').open = true;
       save();
       update();
     };
@@ -124,6 +125,15 @@ catalog.forEach(({ id, name, sources }, i) => {
     figure.querySelector('button').onclick = () => inspect(i * 4 + j);
     article.querySelector('.images').append(figure);
   });
+  if (rigged.has(name)) {
+    const panel = $('rig-preview').content.firstElementChild.cloneNode(true);
+    panel.dataset.rig = name;
+    panel.setAttribute('aria-label', name + ' 3D evolution');
+    panel.querySelector('canvas').setAttribute('aria-label', name + ' · drag or use arrow keys to rotate');
+    panel.querySelector('input').setAttribute('aria-label', name + ' growth');
+    panel.querySelector('.kicker').textContent = name + ' · 3D evolution';
+    article.querySelector('.images').after(panel);
+  }
   $('rows').append(article);
 });
 $('jump').onchange = () => {
@@ -152,4 +162,9 @@ $('export').onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 };
-update();
+function filterFromLink() {
+  $('show').value = location.hash === '#rigs' ? 'rigs' : 'all';
+  update();
+}
+window.addEventListener('hashchange', filterFromLink);
+filterFromLink();

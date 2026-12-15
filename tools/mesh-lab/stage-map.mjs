@@ -1,7 +1,8 @@
 // Directed nonrigid surface registration. Start with the bind skeleton,
 // then fit progressively smaller normal-compatible surface neighborhoods.
 // A welded adjacency graph smooths displacements across UV cuts.
-import {Vector3} from '../../mobile/node_modules/three/build/three.module.js';
+import {Quaternion,Vector3} from '../../mobile/node_modules/three/build/three.module.js';
+import {faceGuide} from './stage-face.mjs';
 export function describe(model){
  const body=model.scene.getObjectByProperty('isSkinnedMesh',true);
  const g=body.geometry,{position,skinIndex,skinWeight,normal}=g.attributes;
@@ -63,14 +64,57 @@ function smooth(field,links,passes){
  }
  return field;
 }
+// Transfer pose in bone-local coordinates. The middle of a bent leg or
+// tail follows the destination segment even if its length or angle changed.
+function skeletonField(a,b){
+ const rotations=new Map();
+ const chains=[['spine_01','spine_02','spine_03'],
+  ['tail_01','tail_02','tail_03','tail_04','tail_05']];
+ for(const side of ['L','R'])chains.push(
+  [1,2,3,4].map(i=>'frontLeg'+side+'_0'+i),
+  ['rearLeg'+side+'_01','rearLeg'+side+'_02','rearFoot'+side+'_01']);
+ for(const chain of chains)for(let i=0;i<chain.length;i++){
+  const from=chain[Math.max(0,i-1)],to=chain[Math.min(i+1,chain.length-1)];
+  const axis=stage=>stage.joints.get(to).clone().sub(stage.joints.get(from));
+  const source=axis(a),target=axis(b);
+  if(Math.min(source.length(),target.length())<.005)continue;
+  const stretch=Math.min(.4,Math.max(-.4,target.length()/source.length()-1));
+  const turn=new Quaternion().setFromUnitVectors(source.normalize(),target.normalize());
+  rotations.set(chain[i],{turn,source,stretch});
+ }
+ return a.boneWeights.map((weights,i)=>{
+  const delta=new Vector3();
+  for(const [name,w] of weights){
+   const joint=a.joints.get(name),local=a.p[i].clone().sub(joint);
+   const segment=rotations.get(name);
+   if(segment){
+    const {turn,source,stretch}=segment;
+    const goal=local.clone().addScaledVector(source,local.dot(source)*stretch).applyQuaternion(turn);
+    // Taper influence away from the axis where skin spans multiple joints.
+    delta.addScaledVector(goal.sub(local),w*.65/(1+local.lengthSq()/.025));
+   }
+   delta.addScaledVector(b.joints.get(name),w).addScaledVector(joint,-w);
+  }
+  return delta;
+ });
+}
+
 export function register(a,b){
  const {p,n,links}=a;
- let shift=smooth(a.boneWeights.map(weights=>{
-  const delta=new Vector3();
-  for(const [name,w] of weights)delta.addScaledVector(b.joints.get(name),w).addScaledVector(a.joints.get(name),-w);
-  return delta;
- }),links,22);
+ let shift=smooth(skeletonField(a,b),links,22);
  const coarse=shift.map(v=>v.clone());
+ const guide=faceGuide(a,b);
+ function constrain(){
+  for(let i=0;i<p.length;i++){
+   const face=guide[i];
+   if(face)shift[i].lerp(face.delta,face.weight);
+  }
+  // Smooth the displacements (never the authored geometry) across UV seams.
+  // Silhouette samples at grazing angles have unreliable depth.
+  const relaxed=smooth(shift.map(v=>v.clone()),links,9);
+  for(let i=0;i<p.length;i++)if(guide[i])shift[i]=relaxed[i];
+ }
+ constrain();
  const match=new Int32Array(p.length).fill(-1);
  const v=new Vector3();
  for(const [size,passes] of [[.034,20],[.023,14],[.016,9],[.012,6],[.009,5]]){
@@ -95,8 +139,10 @@ export function register(a,b){
    }
   }
   shift=smooth(shift,links,passes);
+  constrain();
  }
  const residual=new Float32Array(p.length*3),matched=new Int32Array(p.length);
+ const broad=smooth(shift.map(v=>v.clone()),links,26);
  let misses=0,sum=0;
  for(let i=0;i<p.length;i++){
   let m=match[i];
@@ -111,5 +157,5 @@ export function register(a,b){
   sum+=v.lengthSq();
  }
  console.error('registration',p.length,'welded vertices, RMS',Math.sqrt(sum/p.length).toFixed(5),'fallbacks',misses);
- return {matched,residual,coarse};
+ return {matched,residual,coarse,broad};
 }

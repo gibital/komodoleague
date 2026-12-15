@@ -17,7 +17,11 @@ const app = createServer((req, res) => {
     return res.writeHead(403).end();
   if (req.url === '/') return res.writeHead(302, { Location: '/review/index.html' }).end();
   const path = req.url.split('?', 1)[0];
-  if (!allowed.test(path)) return res.writeHead(404).end();
+  // Chrome probes the reviewed origin for a workspace mapping. Offer none.
+  if (path === '/.well-known/appspecific/com.chrome.devtools.json')
+    return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end('{}');
+  const preview = /^\/review\/build\/(?:viewer|pumice|fresco|mosaic)\.js$/.test(path);
+  if (!preview && !allowed.test(path)) return res.writeHead(404).end();
   readFile(join(__dirname, path), (error, data) => {
     if (error) return res.writeHead(404).end();
     res.writeHead(200, {
@@ -25,7 +29,7 @@ const app = createServer((req, res) => {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy':
-        "default-src 'self'; frame-ancestors 'none'; connect-src 'none'; base-uri 'none'",
+        "default-src 'self'; frame-ancestors 'none'; connect-src 'self' blob:; img-src 'self' blob:; base-uri 'none'",
     });
     res.end(data);
   });

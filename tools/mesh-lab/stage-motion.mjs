@@ -2,7 +2,7 @@ import {openMonitor,vertexStride as stride} from './monitor.mjs';
 import {createHash} from 'node:crypto';
 import {deserialize} from 'node:v8';
 import {readFileSync} from 'node:fs';
-import {stageProgress} from '../../mobile/src/stageProgress.ts';
+import {stageLimit,stageProgress} from '../../mobile/src/stageProgress.ts';
 import {meshObservation} from '../../mobile/src/meshObservation.ts';
 import {replayMonitor} from './replay.mjs';
 
@@ -26,7 +26,7 @@ export async function openStages(name){
   stages.push({model,rest,buffer:new Float32Array(rest.length)});
  }
  function pose({hour,progress:p},seconds,mode='idle'){
-  if(!Number.isFinite(p)||p<0||p>2.65)throw Error('Invalid progress');
+  if(!Number.isFinite(p)||p<0||p>stageLimit)throw Error('Invalid progress');
   const a=p<1?0:1,b=a+1,t=Math.min(1,p-a),excess=Math.max(0,p-2);
   const left=t<1?stages[a].model.frame(hour,seconds,mode):null;
   const right=t>0?stages[b].model.frame(hour,seconds,mode):null;
@@ -68,7 +68,7 @@ export async function openStages(name){
   if(right)layers.push(shift(b,a,1-t,right.data,left?.data));
   return {layers,t,error:Math.max(left?.error??0,right?.error??0)};
  }
- return {stages,pose};
+ return {stages,pose,maps};
 }
 function nearestRoots(model,rest,count){
  // Use bind-pose skin anchors. Refresh the pose on the next request.

@@ -1,12 +1,14 @@
 import {once} from 'node:events';
 import {openStages,pathFor} from './stage-motion.mjs';
+import {adultIris} from './stage-iris.mjs';
 const [name,run,kind='film']=process.argv.slice(2);
 const {stages,pose}=await openStages(name);
 const send=async a=>{if(!process.stdout.write(Buffer.from(a.buffer,a.byteOffset,a.byteLength)))await once(process.stdout,'drain')};
-for(const {model} of stages){
+const adultSkin=adultIris(name,stages);
+for(const [i,{model}] of stages.entries()){
  await send(new Uint32Array([model.vertices,model.indices.length]));
  await send(model.indices);
- for(const texture of model.textures())await send(texture);
+ for(const texture of model.textures(i===2?adultSkin:null))await send(texture);
 }
 const path=await pathFor(Number(run));
 let maxError=0;

@@ -19,12 +19,14 @@ export async function openMonitor(path,withOrnaments=false){
  if(!motion||!mesh||report.header.primitives!==1||!mesh.geometry.index)throw Error('Expected one Meshy quadruped');
  if(!mesh.geometry.attributes.tangent)mesh.geometry.computeTangents();
  const g=mesh.geometry,{normal,tangent,position,uv,skinWeight,skinIndex}=g.attributes;
- const textures=()=>[json.materials[0].pbrMetallicRoughness.baseColorTexture.index,json.materials[0].normalTexture.index,json.materials[0].pbrMetallicRoughness.metallicRoughnessTexture.index].map(i=>{
+ const readTexture=i=>{
   const v=json.bufferViews[json.images[json.textures[i].source].bufferView],o=28+bytes.readUInt32LE(12)+(v.byteOffset??0);
   const png=PNG.sync.read(bytes.subarray(o,o+v.byteLength));
   if(png.width!==2048||png.height!==2048)throw Error('Expected 2K maps');
   return png.data;
- }).concat([plateTexture().image.data]);
+ };
+ const baseColor=()=>readTexture(json.materials[0].pbrMetallicRoughness.baseColorTexture.index);
+ const textures=skin=>[skin??baseColor(),readTexture(json.materials[0].normalTexture.index),readTexture(json.materials[0].pbrMetallicRoughness.metallicRoughnessTexture.index),plateTexture().image.data];
  const ornaments=withOrnaments?monitorOrnaments(scene):[];
  if(withOrnaments&&ornaments.length!==3)throw Error('Could not attach ornaments');
  let vertices=position.count;
@@ -75,5 +77,5 @@ export async function openMonitor(path,withOrnaments=false){
   }
   return {data,error};
  }
- return {frame,textures,scene,motion,indices,vertices,ornaments};
+ return {frame,textures,baseColor,scene,motion,indices,vertices,ornaments};
 }
