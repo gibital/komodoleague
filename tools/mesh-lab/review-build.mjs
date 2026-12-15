@@ -9,7 +9,8 @@ import { PNG } from '../../mobile/node_modules/pngjs/lib/png.js';
 import { vertexStride } from './monitor.mjs';
 import { build } from 'esbuild';
 import { stageLimit } from '../../mobile/src/stageProgress.ts';
-import { reviewRigs } from './review-roster.mjs';
+import { buildSurface } from './surface-build.mjs';
+import { reviewRigs, surfaceRigs } from './review-roster.mjs';
 
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)));
 const dest = 'auction/review/build';
@@ -86,7 +87,9 @@ async function pack(name) {
   }
   // A classic script also works in the file:// reviewer without a fetch or a CDN.
   const file = dest + '/' + name + '.js';
-  writeFileSync(file + '.tmp', 'document.currentScript.rigs=' + JSON.stringify(assets) + ';\n');
+  const extra = surfaceRigs.includes(name)
+    ? 'document.currentScript.surface=' + JSON.stringify(await buildSurface(name,{maps,stages})) + ';\n' : '';
+  writeFileSync(file + '.tmp', 'document.currentScript.rigs=' + JSON.stringify(assets) + ';\n'+extra);
   renameSync(file + '.tmp', file);
 }
 if (!process.argv.includes('--ui')) {
@@ -95,6 +98,7 @@ if (!process.argv.includes('--ui')) {
   for (const name of selected ? [selected] : reviewRigs) {
     const inputs=[...registrationSources,dir+'/'+name+'.morph','tools/mesh-lab/review-build.mjs',
       ...ages.flatMap(age=>[dir+'/'+name+'-'+age+'-body.glb',dir+'/playable/'+name+'-'+age+'.glb'])];
+    if (surfaceRigs.includes(name)) inputs.push(...['surface-fit','surface-build','anatomy'].map(x=>'tools/mesh-lab/'+x+'.mjs'));
     if (name==='mosaic') inputs.push('tools/mesh-lab/stage-iris.mjs');
     if (!process.argv.includes('--missing') || changed(dest+'/'+name+'.js',inputs)) await pack(name);
   }

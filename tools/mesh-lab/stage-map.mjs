@@ -51,7 +51,7 @@ function gridOf(points,size){
  }
  return grid;
 }
-function smooth(field,links,passes){
+export function smooth(field,links,passes){
  let next=field.map(()=>new Vector3());
  for(let j=0;j<passes;j++){
   for(let i=0;i<field.length;i++){
@@ -66,7 +66,7 @@ function smooth(field,links,passes){
 }
 // Transfer pose in bone-local coordinates. The middle of a bent leg or
 // tail follows the destination segment even if its length or angle changed.
-function skeletonField(a,b){
+export function skeletonField(a,b){
  const rotations=new Map();
  const chains=[['spine_01','spine_02','spine_03'],
   ['tail_01','tail_02','tail_03','tail_04','tail_05']];
@@ -101,7 +101,7 @@ function skeletonField(a,b){
 
 // Measure distance along the welded tail surface. A curled tip can be
 // closer to the hips than a point halfway along the tail in world space.
-function tailProfile({p,links,joints}){
+export function tailProfile({p,links,joints}){
  const root=joints.get('spine_01'),end=joints.get('tail_05');
  const cut=root.x+.31*(end.x-root.x);
  const distance=new Float64Array(p.length).fill(Infinity),queue=[];

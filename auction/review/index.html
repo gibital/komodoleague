@@ -33,6 +33,7 @@
             <select id="show" aria-label="Filter review status">
               <option value="all">All 30</option>
               <option value="rigs">3D previews</option>
+              <option value="surfaces">Morph comparison</option>
               <option>Pending</option>
               <option>Revise</option>
               <option>Approved</option>
@@ -76,6 +77,10 @@
         </div>
         <fieldset disabled>
           <div class="kicker">3D evolution</div>
+          <div class="rig-method" hidden>
+            <button type="button" data-method="shared">Shared skin</button>
+            <button type="button" data-method="original">Original</button>
+          </div>
           <div class="line rig-reading"><h3 class="rig-age">Hatchling</h3><output>0%</output></div>
           <input type="range" min="0" value="0" step="0.1" />
           <div class="rig-marks"></div>

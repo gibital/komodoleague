@@ -494,3 +494,18 @@ body:has(dialog[open]) {
   .rig-playback select { padding: 6px 9px; }
 }
 @media print { .rig { display:none; } }
+.rig-method:not([hidden]) {
+  display: flex;
+  margin: 15px 0;
+  gap: 6px;
+}
+.rig-method button {
+  flex: 1;
+  font-size: .88rem;
+  padding: 7px 10px;
+}
+.rig-method button[aria-pressed="true"] {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+}

@@ -36,7 +36,7 @@ function update() {
   review.forEach(({ id, decision }, i) => {
     const article = $('row-' + id);
     const filter = $('show').value;
-    article.hidden = filter === 'rigs' ? !catalog[i].rigged : filter !== 'all' && decision !== filter;
+    article.hidden = filter === 'surfaces' ? !catalog[i].surface : filter === 'rigs' ? !catalog[i].rigged : filter !== 'all' && decision !== filter;
     if (!article.hidden) visible++;
     for (const b of article.querySelectorAll('[data-choice]'))
       b.setAttribute('aria-pressed', String(b.dataset.choice === decision));
@@ -127,6 +127,7 @@ catalog.forEach(({ id, name, sources, rigged }, i) => {
   if (rigged) {
     const panel = $('rig-preview').content.firstElementChild.cloneNode(true);
     panel.dataset.rig = name;
+    if (catalog[i].surface) panel.dataset.surface = 'true';
     panel.setAttribute('aria-label', name + ' 3D evolution');
     panel.querySelector('canvas').setAttribute('aria-label', name + ' · drag or use arrow keys to rotate');
     panel.querySelector('input').setAttribute('aria-label', name + ' growth');
@@ -162,7 +163,7 @@ $('export').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 };
 function filterFromLink() {
-  $('show').value = location.hash === '#rigs' ? 'rigs' : 'all';
+  $('show').value = location.hash === '#surfaces' ? 'surfaces' : location.hash === '#rigs' ? 'rigs' : 'all';
   update();
 }
 window.addEventListener('hashchange', filterFromLink);

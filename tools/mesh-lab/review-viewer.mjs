@@ -1,3 +1,4 @@
+import { sharedSurface } from './shared-surface.mjs';
 import { cpuStudio } from './review-cpu.mjs';
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../../mobile/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
@@ -31,6 +32,10 @@ async function loadRigs(name, current) {
     const mixer = new T.AnimationMixer(scene);
     const actions = animations.map(clip => mixer.clipAction(clip));
     rigs.push({scene,mesh,mixer,actions});
+  }
+  if (script.surface && current()) {
+    const bytes = Uint8Array.from(atob(script.surface),c=>c.charCodeAt(0));
+    rigs.shared = sharedSurface(rigs,new Float32Array(bytes.buffer));
   }
   return rigs;
 }
@@ -154,6 +159,13 @@ function studio(canvas, rigs, engine, software) {
         if (mode !== 'Still') actions.find(action => action.getClip().name === mode).play();
       }
     }
+    if (state.shared) {
+      if (!rigs.shared) throw Error('Shared skin missing. Rebuild the review assets.');
+      rigs.shared.pose(state.percent,state.mode,state.time);
+      engine.draw(0,rigs.shared,camera);
+      engine.finish(0);
+      return;
+    }
     for (const layer of layers) {
       const rig = rigs[layer.age];
       rig.mixer.setTime(state.time);
@@ -182,7 +194,16 @@ function mount(panel) {
   const play = find('.rig-play');
   const view = {yaw:.64,pitch:.17,zoom:1};
   const state = {...view, percent:0,time:0,mode:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Still' : 'Idle'};
-  slider.max = maxPercent;
+  const pilot = panel.dataset.surface === 'true';
+  const method = find('.rig-method');
+  state.shared = pilot;
+  method.hidden = !pilot;
+  for (const button of method.querySelectorAll('button')) {
+    button.onclick = () => {
+      state.shared = button.dataset.method === 'shared';
+      seek(Math.min(state.percent, state.shared ? 100 : maxPercent));
+    };
+  }
   const marks = find('.rig-marks');
   for (const [value,label] of landmarks) {
     const button = document.createElement('button');
@@ -198,6 +219,13 @@ function mount(panel) {
   motion.onchange = () => {state.mode = motion.value;state.time = 0;request();};
   let render, started = false, visible = false, pending = 0, last = 0, playing = false;
   function update() {
+    slider.max = state.shared ? 100 : maxPercent;
+    marks.lastElementChild.hidden = state.shared;
+    for (const b of method.querySelectorAll('button'))
+      b.setAttribute('aria-pressed',String((b.dataset.method === 'shared') === state.shared));
+    if (pilot) find('fieldset p').textContent = state.shared
+      ? 'One continuous skin through adulthood. Switch to Original to compare at this angle and age.'
+      : 'Original age meshes. Growth beyond 100% is only available here.';
     slider.value = state.percent;
     const percent = Number(state.percent.toFixed(1))+'%';
     const label = landmarks.find(([v])=>v===state.percent)?.[1] ??
@@ -206,7 +234,7 @@ function mount(panel) {
     find('.rig-age').textContent = label;
     slider.setAttribute('aria-valuetext',label+' · '+percent);
     [...marks.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(landmarks[i][0]===state.percent)));
-    play.textContent = playing ? 'Pause growth' : state.percent === maxPercent ? 'Replay growth' : 'Play growth';
+    play.textContent = playing ? 'Pause growth' : state.percent === Number(slider.max) ? 'Replay growth' : 'Play growth';
   }
   function seek(value) {
     playing = false;
@@ -225,8 +253,8 @@ function mount(panel) {
     last = now;
     state.time += dt;
     if (playing) {
-      state.percent = Math.min(maxPercent,state.percent + dt * maxPercent / 18);
-      if (state.percent === maxPercent) playing = false;
+      state.percent = Math.min(Number(slider.max),state.percent + dt * Number(slider.max) / 18);
+      if (state.percent === Number(slider.max)) playing = false;
       update();
     }
     try {
@@ -239,7 +267,7 @@ function mount(panel) {
   }
   slider.oninput = () => seek(slider.valueAsNumber);
   play.onclick = () => {
-    if (state.percent === maxPercent) state.percent = 0;
+    if (state.percent === Number(slider.max)) state.percent = 0;
     playing = !playing;
     update();
     request();

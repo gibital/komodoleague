@@ -62,6 +62,7 @@ export function rasterize(mesh, camera, texture, image, depth, vertices) {
   const {width, height, data} = image;
   const {width:tw, height:th, data:skin} = texture;
   const ix = mesh.geometry.index.array, v = vertices;
+  const tint = mesh.material.vertexColors && mesh.geometry.attributes.color?.array;
   project(mesh, camera, width, height, v);
   data.fill(0);
   depth.fill(0);
@@ -91,6 +92,10 @@ export function rasterize(mesh, camera, texture, image, depth, vertices) {
         data[4*p]   = skin[texel]*light*1.04 + .55*rim;
         data[4*p+1] = skin[texel+1]*light + .86*rim;
         data[4*p+2] = skin[texel+2]*light*.96 + rim;
+        if (tint) for (let k=0;k<3;k++) {
+          const gain=A*tint[3*ix[i]+k]+B*tint[3*ix[i+1]+k]+C*tint[3*ix[i+2]+k];
+          data[4*p+k]*=Math.sqrt(gain);
+        }
         data[4*p+3] = 255;
       }
     }

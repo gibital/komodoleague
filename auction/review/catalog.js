@@ -2,6 +2,7 @@ const catalog = [
   {
     id: 1,
     name: 'Pumice',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A034-pumice.webp',
@@ -57,6 +58,7 @@ const catalog = [
   {
     id: 6,
     name: 'Skitter',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A005-skitter.webp',
@@ -112,6 +114,7 @@ const catalog = [
   {
     id: 11,
     name: 'Pocket',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A014-pocket.webp',
@@ -178,6 +181,7 @@ const catalog = [
   {
     id: 17,
     name: 'Comet',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A032-comet.webp',

@@ -12,7 +12,27 @@ The slider isolates development from trading signals and earned ornaments. The 1
 
 The first 20 entries, from Pumice through Amber, each have separate hatchling, juvenile and adult rigs. The 60 source files live in `rigs/`. [Dewdrop](http://127.0.0.1:4198/review/index.html#row-5) starts the second batch. The review keeps the two most recently viewed offscreen previews loaded. Returning to an older row reloads the meshes and restores the camera, growth, motion and renderer choice. The art catalog’s `rigged` flag enables a preview in the build, local server and tests. Everything in `artifacts/trio/` stays local. See the [growth rules and limitations](../../docs/design/creature-evolution.md).
 
-### How ages line up
+### Shared skin pilot
+
+[Compare the four pilots](http://127.0.0.1:4198/review/index.html#surfaces). The selector keeps the current camera and age through 100%. Switching from above adulthood clamps to 100%. The original mode still reaches 132.5%. This experiment runs only in the reviewer and the comparison reel.
+
+After building the review, run these offline checks from the repository root.
+
+```sh
+node tools/mesh-lab/anatomy.mjs
+node --test tools/mesh-lab/surface.test.mjs
+node tools/mesh-lab/surface-reel.mjs skitter | ffmpeg -f rawvideo -s 1640x640 -pix_fmt rgb24 -framerate 24 -i - -c:v libx264 -crf 15 -pix_fmt yuv420p artifacts/trio/Skitter-comparison.mp4
+```
+
+Open `artifacts/trio/Anatomy.html` for front and side projections, flags and thresholds. Raw measurements are in `artifacts/trio/anatomy.json`. These diagnostics sample each playable source rig. Flags are prompts for review. A misaligned origin, curved spine and staggered pose have separate measurements. Geometric sole sampling assumes an upright quadruped with separated limbs.
+
+The catalog’s `surface` flag adds a shared mesh to the bundle. Each adult supplies the triangle layout, UVs, skin weights and material throughout growth. Fit the two earlier shapes to their own scans, using the spine, limbs, soles, face and tail. A narrow strip along the body's center measures the actual belly and back even if a skeleton places the hip below the belly. Welded neighbors smooth the displacement. Local edge constraints reduce stretching.
+
+If a rear joint is unusually low and behind the hip-to-ankle line, the solver estimates the knee from the leading edge of the upper leg. When the juvenile bend opposes both other ages, the viewer interpolates that limb's motion between the two compatible clips. The juvenile still supplies its shape and stance. Skitter's regression test tracks skin around both knees at 21 growth points and 24 stride phases.
+
+The adult's spots, stripes and iris detail stay on the same vertices. The earlier textures contribute smooth regional color changes. Early shapes and markings can differ from their original rigs, especially around the digits, eyes and curved tails. The color adjustment and ground correction fade out by 100%, where position, normals, motion and material follow the original adult. The reel uses a fixed camera distance to isolate changes in proportions. The interactive page also applies the game's size curve.
+
+### How original ages line up
 
 Registration measures each pair in both directions. Bone lengths and directions guide the spine, tail and limbs. For curved tails, the solver measures distance along the connected mesh and aligns cross sections near the tip. The surface fit also uses normals and connected neighbors. For the skull, `stage-face.mjs` samples each side of the textured mesh, checks the curvature of candidate pupils, compares both sides of the skull and traces a continuous lip crease within the jaw silhouette. If dark spots lead the trace on a large detour, a second pass favors a smoother crease. Depth at those points guides the 3D displacements. The viewer blends corresponding bone movements relative to each bind pose while both surfaces are visible. At the exact age markers only the original rig draws.
 
