@@ -32,7 +32,7 @@ test('walking and running traverse one continuous shelf and pause holds the enti
   assert.ok(advance(brain, 100, 1).angle > b.angle);
 });
 
-test('one-shot scent, automatic blink, takeoff and landing work across all ages', () => {
+test('scent, blink and a 25% higher jump with a ballistic landing across ages', () => {
   for (const age of [0, 50, 100, maxPercent]) {
     const brain = behaviour();
     brain.choose('Scent');
@@ -45,9 +45,10 @@ test('one-shot scent, automatic blink, takeoff and landing work across all ages'
     const flight = frames.filter((f) => f.jumpHeight > 0);
     const scale = growthAt(age).scale;
     const peak = Math.max(...heights) / scale;
-    assert.ok(peak > 0.06 && peak < 0.24);
-    if (age >= 100) assert.ok(peak < 0.08);
-    if (!age) assert.ok(peak > 0.2);
+    const oldPeak = T.MathUtils.lerp(0.23, 0.066, T.MathUtils.smoothstep(scale, 0.22, 1.32));
+    assert.ok(Math.abs(peak / oldPeak - 1.25) < 0.012);
+    // A higher takeoff should extend the time in the air under gravity.
+    assert.ok(Math.abs(flight.length / 60 - 2 * Math.sqrt((2 * peak * scale) / 9.81)) < 0.02);
     assert.ok(flight[0].tilt > 0 && flight.at(-1).tilt < 0);
     assert.ok(flight.at(-1).reach > 0 && flight[0].reach < 0);
     assert.ok(frames.at(-1).angle * radius > 0.34 * scale);
@@ -79,7 +80,7 @@ test('the camera orbits in metres without moving the cliffs, even on a narrow di
 });
 
 test(
-  'Pumice keeps contact across growth and closes both eyes when lying down',
+  'Pumice folds all four limbs, closes the eyes and gallops through paired contacts at every age',
   {
     skip: !existsSync('auction/review/build/pumice.js'),
   },
@@ -107,19 +108,24 @@ test(
       const low = actor.pose(age, advance(brain, age, 100)).y;
       assert.ok(high > crouch && crouch > low);
       assert.ok(actor.face.surfaces.slice(0, 4).every((m) => m.visible));
-      // Both links must place the shared elbow and wrist at the same point.
-      for (const foot of actor.feet.slice(0, 2)) {
-        const [, elbow, wrist] = foot.joints;
-        const [, upper, forearm, , , digits] = foot.members;
-        for (const [joint, a, b] of [
-          [elbow, upper, forearm],
-          [wrist, forearm, digits],
-        ]) {
-          const x = joint.clone().applyMatrix4(a.matrix);
-          const y = joint.clone().applyMatrix4(b.matrix);
-          assert.ok(x.distanceTo(y) < 0.001, 'separated foreleg at rest');
+      function checkJoints() {
+        for (const { members, front, joints } of actor.feet) {
+          const mid = front ? 2 : 1;
+          for (const [point, a, b] of [
+            [joints[1], members[mid - 1], members[mid]],
+            [joints[2], members[mid], members.at(-1)],
+          ]) {
+            const first = point.clone().applyMatrix4(a.matrix);
+            const second = point.clone().applyMatrix4(b.matrix);
+            assert.ok(first.distanceTo(second) < 0.001, 'separated joint at ' + b.name + ' age ' + age);
+          }
+          for (const bone of members) {
+            const size = new T.Vector3().setFromMatrixScale(bone.matrix);
+            assert.ok(Math.abs(size.x - 1) < 0.05, 'limb stretching at ' + bone.name);
+          }
         }
       }
+      checkJoints();
       const skin = shared.mesh.geometry.attributes.position;
       let tip = 0,
         chin = Infinity;
@@ -133,9 +139,14 @@ test(
       assert.ok(p.z > 0.24 && p.x > -0.35, 'tail did not curl back');
       assert.ok(chin > -0.01 && chin < 0.035, 'jaw did not settle on the ground');
       brain.choose('Run');
-      for (let step = 0; step < 9; step++) {
-        const f = advance(brain, age, step ? 4 : 90);
+      const running = advance(brain, age, 180);
+      const contacts = [];
+      // Sample one complete stride, independent of age-dependent cadence.
+      for (let step = 0; step < 32; step++) {
+        const phase = step / 32;
+        const f = { ...running, cycles: phase, ...route(phase * running.stride * growthAt(age).scale) };
         actor.pose(age, f);
+        checkJoints();
         shared.mesh.getVertexPosition(tip, p);
         assert.ok(p.x < -0.74 && Math.abs(p.z) < 0.18, 'running tail should straighten');
         let planted = 0;
@@ -146,10 +157,15 @@ test(
             gap = Math.min(gap, p.y - bed(p.x, p.z));
           }
           assert.ok(gap > -0.012, 'foot below ground');
-          if (gap < 0.014) planted++;
+          if (gap < 0.007 * growthAt(age).scale) planted |= foot.front ? 1 : 2;
         }
-        assert.ok(planted >= 2);
+        contacts.push(planted);
       }
+      assert.equal(contacts[6], 2, 'rear push');
+      assert.equal(contacts[14], 0, 'extended suspension');
+      assert.equal(contacts[22], 1, 'foreleg catch');
+      assert.equal(contacts[30], 0, 'gathered suspension');
+      assert.ok(!contacts.includes(3), 'front and rear pairs should land separately');
       brain.choose('Scent');
       actor.pose(age, advance(brain, age, 18));
       assert.ok(

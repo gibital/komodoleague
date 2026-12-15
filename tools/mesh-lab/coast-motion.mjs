@@ -76,7 +76,7 @@ export function behaviour() {
     // forward in a low bound, with the forefeet releasing before the hips.
     if (jump && !duration) {
       const adult = smooth(0.22, 1.32, scale);
-      apex = scale * mix(0.23, 0.066, adult);
+      apex = 1.25 * scale * mix(0.23, 0.066, adult);
       duration = 2 * Math.sqrt((2 * apex) / 9.81);
       push = scale * mix(0.49, 0.36, adult) * (1 - 0.83 * fast);
     }
@@ -118,8 +118,8 @@ export function behaviour() {
     low = relax(low, Number(action === 'Crouch' && !jump), jump ? 13 : 6);
     move = relax(move, Number(moving && rest < 0.35), 7);
     fast = relax(fast, Number(action === 'Run' && move > 0.45), 5);
-    const stride = 0.16 + 0.205 * move + 0.31 * fast;
-    const pace = (0.92 + 1.48 * fast) * Math.pow(1 / scale, 0.19);
+    const stride = 0.16 + 0.205 * move + 0.6 * fast;
+    const pace = (0.92 + 1.18 * fast) * Math.pow(1 / scale, 0.19);
     const step = dt * pace * move;
     cycles += step;
     travel += scale * step * stride + (duration ? displacement(jump) - displacement(previousJump) : 0);
@@ -204,20 +204,19 @@ export function performer(rigs, shared, texture) {
     // bones. These vertices move with the growth slider, including the
     // longer, wider juvenile forefoot.
     const rings = [[], [], []];
-    if (front) {
-      const weight = mesh.geometry.attributes.skinWeight;
-      for (let j = 0; j < position.count; j++) {
-        const a = members.indexOf(bones[skinIndex.getX(j)]);
-        const b = members.indexOf(bones[skinIndex.getY(j)]);
-        if (weight.getY(j) < 0.18 || Math.max(a, b) < 1) continue;
-        const low = Math.min(a, b),
-          high = Math.max(a, b);
-        if (low === -1 && high === 1) rings[0].push(j);
-        if (low === 1 && high === 2) rings[1].push(j);
-        if (low === 2 && high >= 3) rings[2].push(j);
-      }
+    const weight = mesh.geometry.attributes.skinWeight;
+    const upper = front ? 1 : 0;
+    for (let j = 0; j < position.count; j++) {
+      if (weight.getY(j) < 0.18) continue;
+      const a = members.indexOf(bones[skinIndex.getX(j)]);
+      const b = members.indexOf(bones[skinIndex.getY(j)]);
+      const low = Math.min(a, b),
+        high = Math.max(a, b);
+      if (low === -1 && high === upper) rings[0].push(j);
+      if (low === upper && high === upper + 1) rings[1].push(j);
+      if (low === upper + 1 && high > upper + 1) rings[2].push(j);
     }
-    if (front && rings.some((ring) => !ring.length)) throw Error('Unable to locate forelimb joints');
+    if (rings.some((ring) => !ring.length)) throw Error('Unable to locate limb joints');
     return { members, sole, center, front, rings, sign: i % 2 ? 1 : -1 };
   });
   const tailBones = bones.filter((b) => b.name.startsWith('tail'));
@@ -392,8 +391,8 @@ export function performer(rigs, shared, texture) {
     b.matrix.compose(to, rotation, unit);
     if (b.matrixAutoUpdate) b.matrix.decompose(b.position, b.quaternion, b.scale);
   }
-  function frontPose(foot, amount, drop, reach, sideways, pitch, active) {
-    const { members, rings, sign } = foot;
+  function limbPose(foot, amount, drop, reach, sideways, pitch, active) {
+    const { members, rings, sign, front } = foot;
     if (foot.version !== position.version) {
       foot.joints = rings.map((indices) => {
         const center = new V();
@@ -402,51 +401,58 @@ export function performer(rigs, shared, texture) {
       });
       foot.version = position.version;
     }
-    const [shoulder, elbow, wrist] = foot.joints;
-    const base = shoulder.clone();
-    const upper = shoulder.distanceTo(elbow),
-      lower = elbow.distanceTo(wrist);
-    const shoulderGround = ground(base.x, base.z);
-    base.y -= drop + 0.018;
-    const direction = new V(-0.086, 0.082 + shoulderGround - base.y, sign * 0.112).setLength(upper);
-    const hinge = base.clone().add(direction);
-    const paw = hinge.clone().add(new V(sign > 0 ? 0.114 : 0.132, -0.062, sign * 0.051));
-    paw.y = ground(paw.x, paw.z) + wrist.y;
-    paw.sub(hinge).setLength(lower).add(hinge);
+    const [root, hinge, ankle] = foot.joints;
+    const upper = root.distanceTo(hinge),
+      lower = hinge.distanceTo(ankle);
+    const base = root.clone();
+    const floor = ground(base.x, base.z);
+    base.y -= drop + (front ? 0.018 : 0);
+    // Fold the knee forward and out, then bring the heel back underneath.
+    // Keep the whole foot and all digits on the ankle's transform.
+    const limb = front
+      ? new V(-0.086, 0.082 + floor - base.y, sign * 0.112)
+      : new V(0.078, 0.084 + floor - base.y, sign * 0.098);
+    const joint = base.clone().add(limb.setLength(upper));
+    const end = joint
+      .clone()
+      .add(
+        front ? new V(sign > 0 ? 0.114 : 0.132, -0.062, sign * 0.051) : new V(-0.116, -0.05, sign * 0.043),
+      );
+    end.y = ground(end.x, end.z) + ankle.y;
+    end.sub(joint).setLength(lower).add(joint);
     if (active > 0) {
-      const start = shoulder.clone();
-      start.x += reach * 0.34;
-      start.y += 0.25 * pitch - drop;
-      const target = wrist.clone();
+      const start = root.clone();
+      start.x += reach * (front ? 0.34 : 0.24);
+      start.y += (front ? 0.25 : -0.23) * pitch - drop;
+      const target = ankle.clone();
       target.x += reach;
       target.z += sideways;
       target.y +=
         foot.lift +
         ground(target.x, target.z) +
-        frame.bound * (0.065 * frame.airborne + 0.036 * (1 - frame.reach));
-      // Two-link reach with the elbow pointing back and away from the ribs.
+        frame.bound * (front ? 0.065 * frame.airborne + 0.036 * (1 - frame.reach) : 0.038 * frame.airborne);
       const axis = target.clone().sub(start);
       const distance = Math.max(axis.length(), 0.001);
-      const d = Math.min(distance, 0.983 * (upper + lower));
+      const d = T.MathUtils.clamp(distance, Math.abs(upper - lower) + 0.01, 0.983 * (upper + lower));
       axis.normalize();
-      // Let the shoulder follow the planted wrist on a steep downhill step.
       start.addScaledVector(axis, distance - d);
-      const pole = new V(-0.73, 0, sign);
+      const pole = new V(front ? -0.73 : 1.05, 0, sign);
       pole.addScaledVector(axis, -axis.dot(pole)).normalize();
       const along = (d * d + upper * upper - lower * lower) / (2 * d);
-      const bend = Math.sqrt(Math.max(0.001, upper * upper - along * along));
-      const joint = start.clone().addScaledVector(axis, along).addScaledVector(pole, bend);
+      const bend = Math.sqrt(Math.max(0.0001, upper * upper - along * along));
+      const pivot = start.clone().addScaledVector(axis, along).addScaledVector(pole, bend);
       base.lerp(start, active);
-      hinge.lerp(joint, active);
-      paw.lerp(target, active);
+      joint.lerp(pivot, active);
+      end.lerp(target, active);
     }
-    const forward = new V(1, 0, 0);
-    const tips = paw.clone().add(new V(1, 0, sign * 0.12));
-    for (const b of members) {
-      if (b.name.endsWith('_03')) link(b, elbow, wrist, hinge, paw, amount);
-      else if (b.name.includes('Leg') && Number(b.name.slice(-1)) < 3)
-        link(b, shoulder, elbow, base, hinge, amount);
-      else link(b, wrist, wrist.clone().add(forward), paw, tips, amount);
+    const forward = ankle.clone().add(new V(1, 0, 0));
+    const turn = sign * (front ? 0.12 : mix(0.42, 0.12, active));
+    const tips = end.clone().add(new V(cos(turn), 0, sin(turn)));
+    const mid = front ? 2 : 1;
+    for (const [i, b] of members.entries()) {
+      if (i < mid) link(b, root, hinge, base, joint, amount);
+      else if (i === mid) link(b, hinge, ankle, joint, end, amount);
+      else link(b, ankle, forward, end, tips, amount);
     }
   }
   function pose(percent, f) {
@@ -465,7 +471,11 @@ export function performer(rigs, shared, texture) {
     const settle = smooth(0.24, 0.98, f.rest);
     const curl = smooth(0.36, 1, f.rest) * (1.11 - 0.17 * smooth(0.21, 1.75, scale));
     const run = f.fast * (1 - f.bound);
-    const gait = f.move * (1 - 0.8 * f.fast) * (1 - f.bound);
+    // Two staggered pushes, a stretched suspension, two catches, then
+    // a gathered suspension. The trunk rocks as weight crosses the hips.
+    const beat = 2 * PI * (f.cycles - 0.185);
+    const load = 0.5 + 0.5 * cos(2 * beat);
+    const gait = f.move * (1 - f.fast) * (1 - f.bound);
     for (const [idle, walk] of tools) {
       idle.setEffectiveWeight(1 - gait);
       walk.setEffectiveWeight(gait);
@@ -475,9 +485,9 @@ export function performer(rigs, shared, texture) {
     // AnimationMixer.setTime(1) resets the clip clocks and advances each
     // through its own time scale. This keeps idle breathing independent.
     shared.pose(percent, f.move > 0.001 ? 'Walk' : 'Idle', 1);
-    const sink = Math.min(1, 0.55 * f.low + f.rest + 0.6 * f.compress + 0.21 * f.fast);
-    const drop = Math.max(0, minClearance(belly) - 0.006) * sink;
-    const pitch = f.tilt - 0.045 * run - 0.088 * settle;
+    const sink = Math.min(1, 0.55 * f.low + f.rest + 0.6 * f.compress + (0.09 + 0.29 * load) * run);
+    const drop = Math.max(0, minClearance(belly) - 0.006) * sink - 0.035 * run * (1 - load);
+    const pitch = f.tilt + (0.12 * cos(beat - 0.36) - 0.037) * run - 0.088 * settle;
     tailPose(curl, run, f.bound);
     for (const b of bones) {
       const name = b.name;
@@ -489,7 +499,7 @@ export function performer(rigs, shared, texture) {
           0,
           -drop + 0.28 * pitch,
           0,
-          pitch - bend * (0.16 * f.low + 0.335 * settle + 0.05 * f.fast),
+          pitch * (1 - 0.56 * run * bend) - bend * (0.16 * f.low + 0.335 * settle + 0.05 * f.fast),
           0.51,
           0.31,
         );
@@ -502,14 +512,23 @@ export function performer(rigs, shared, texture) {
     }
     for (const [i, foot] of feet.entries()) {
       const { members, front, sign, center, sole } = foot;
-      // A four-beat walk converges on diagonal pairs at speed. A longer
-      // recovery lets the hind feet sweep outwards while the body passes.
-      const phase = (f.cycles + (i % 2) * 0.5 + (front ? 0.03 : 0.28 + 0.25 * f.fast) + 1) % 1;
-      const recovery = mix(0.25, 0.445, f.fast);
-      const winding = (1 + recovery) / 2 - phase - (1 - smooth(0, recovery, phase));
-      const swing = phase < recovery ? sin((phase * PI) / recovery) ** 2 : 0;
+      // Blend foot paths, not phase offsets, as one pair changes lead.
+      const walk = (f.cycles + (i % 2) * 0.5 + (front ? 0.03 : 0.28)) % 1;
+      const walkReach = 0.625 - walk - (1 - smooth(0, 0.25, walk));
+      const walkLift = walk < 0.25 ? sin(4 * PI * walk) ** 2 : 0;
+      const stance = 0.28,
+        recovery = 1 - stance;
+      const contact = (front ? 0.5 : 0) + (i % 2) * 0.09;
+      const phase = (f.cycles + 1 - contact) % 1;
+      const sweep = Math.max(0, (phase - stance) / recovery);
+      const gallopReach = stance / 2 - phase + smooth(0, 1, sweep);
+      const winding = mix(walkReach, gallopReach, f.fast);
+      // Gather the limbs promptly at toe-off so the two brief suspension
+      // phases are visible even at a mobile frame rate.
+      const arc = sin(PI * sweep) ** 2;
+      const swing = mix(walkLift, arc * (1 + 1.9 * (1 - arc) ** 2), f.fast);
       const planted = f.move * (1 - f.bound);
-      foot.lift = (0.045 + 0.068 * f.fast) * swing * planted;
+      foot.lift = (0.045 + 0.074 * f.fast) * swing * planted;
       // A planted foot moves backwards by exactly one stride per cycle.
       // The inner and outer legs travel different distances on a bend.
       const turn = (winding * f.stride * scale) / radius;
@@ -519,12 +538,14 @@ export function performer(rigs, shared, texture) {
       p.set(0, 0, 0);
       for (let k = 0; k < sole.length; k += 12) p.add(mesh.getVertexPosition(sole[k], temp));
       p.divideScalar(Math.ceil(sole.length / 12));
+      // The full gallop solves from the shared rest shape. Remove the
+      // source clip's residual sway from the planted foot target.
       const reach =
-        (anchorX - p.x) * planted +
+        (anchorX - mix(p.x, center.x, f.fast)) * planted +
         (front ? 0.073 + 0.112 * f.reach : -0.135 + 0.048 * f.reach) * f.bound -
         (front ? 0 : 0.1) * settle;
       const sideways =
-        (anchorZ - p.z) * planted +
+        (anchorZ - mix(p.z, center.z, f.fast)) * planted +
         sign * ((front ? 0.036 : 0.112) * run * swing + (front ? 0.04 : 0.022) * settle);
       const lift = foot.lift;
       for (const b of members) {
@@ -548,11 +569,9 @@ export function performer(rigs, shared, texture) {
           0.05,
         );
       }
-      if (front) {
-        const active = Math.max(f.fast, f.bound, f.compress);
-        const weight = Math.max(smooth(0.01, 0.95, f.rest), active);
-        if (weight > 0.001) frontPose(foot, weight, drop, reach, sideways, pitch, active / weight);
-      }
+      const active = Math.max(f.fast, f.bound, f.compress);
+      const weight = Math.max(smooth(0.01, 0.95, f.rest), active);
+      if (weight > 0.001) limbPose(foot, weight, drop, reach, sideways, pitch, active / weight);
     }
     scene.updateMatrixWorld(true);
     if (settle) {
@@ -590,9 +609,7 @@ export function performer(rigs, shared, texture) {
         const n = Number(b.name.slice(-1));
         const factor =
           b.name.includes('Leg') && n < (front ? 3 : 2)
-            ? front
-              ? 0.1 + 0.9 * Math.max(settle, run, f.bound)
-              : 0.1
+            ? 0.1 + 0.9 * Math.max(settle, f.fast, f.bound, f.compress)
             : 1;
         change(b, 0, dy * factor, 0);
       }
