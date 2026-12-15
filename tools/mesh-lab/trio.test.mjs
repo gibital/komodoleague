@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {NodeIO} from '@gltf-transform/core';
 import {requestFor,reserved} from './meshy.mjs';
+import {reviewRigs} from './review-roster.mjs';
 import {juvenileFit} from './trio-growth.mjs';
 import {openMonitor} from './monitor.mjs';
 import {monitorBuild} from '../../mobile/src/monitorBuild.ts';
@@ -21,12 +22,14 @@ test('one instruction per age, with no paid requests during tests',()=>{
  assert.throws(()=>requestFor('mesh','other','adult'));
  assert.equal(reserved([{stage:'rig',charge:10},{stage:'plate'},{stage:'mesh'}]),54);
 });
-test('Pebble uses the selected concept for each age, without calling Meshy',()=>{
- for(const [age,concept] of [['young','hatchling'],['juvenile','juvenile'],['adult','adult']]){
-  const plate=requestFor('plate','pebble',age);
-  const bytes=readFileSync('auction/review/stages/pebble-'+concept+'.webp');
-  assert.equal(plate.reference_image_urls[0]==='data:image/webp;base64,'+bytes.toString('base64'),true);
-  assert.equal(requestFor('rig','pebble',age,{id:'local',status:'SUCCEEDED'}).animation_type,'quadruped');
+test('catalog rigs use the matching creature and age without calling Meshy',()=>{
+ for(const name of reviewRigs.filter(n=>!names.includes(n))){
+  for(const [age,concept] of [['young','hatchling'],['juvenile','juvenile'],['adult','adult']]){
+   const plate=requestFor('plate',name,age);
+   const bytes=readFileSync('auction/review/stages/'+name+'-'+concept+'.webp');
+   assert.ok(plate.reference_image_urls[0]==='data:image/webp;base64,'+bytes.toString('base64'),name+' '+age);
+   assert.equal(requestFor('rig',name,age,{id:'local',status:'SUCCEEDED'}).animation_type,'quadruped');
+  }
  }
 });
 test('juvenile measurements converge to adult form without changing the journal',()=>{

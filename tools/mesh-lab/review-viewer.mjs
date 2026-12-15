@@ -6,7 +6,7 @@ import { applyLayer, growthAt, maxPercent, shareMotion } from './review-growth.m
 const landmarks = [[0, 'Hatchling'], [50, 'Juvenile'], [100, 'Adult'], [maxPercent, 'Limit']];
 const poses = ['Still', 'Idle', 'Walk'];
 
-async function loadRigs(name) {
+async function loadRigs(name, current) {
   const script = document.createElement('script');
   const assets = await new Promise((resolve, reject) => {
     script.src = 'build/' + name.toLowerCase() + '.js';
@@ -17,6 +17,7 @@ async function loadRigs(name) {
   const loader = new GLTFLoader();
   const rigs = [];
   for (const encoded of assets) {
+    if (!current()) break;
     const raw = atob(encoded);
     const bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -115,8 +116,10 @@ function webglStudio(canvas) {
       sun.shadow.dispose();
       floor.geometry.dispose();
       floor.material.dispose();
+      output.children[0].geometry.dispose();
       composite.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
     },
   };
 }
@@ -168,6 +171,9 @@ function studio(canvas, rigs, engine, software) {
   };
 }
 
+// Keep only the last two offscreen previews warm. A long scroll through the
+// catalog would otherwise keep dozens of decoded textures and GL contexts.
+const offscreen = new Set();
 function mount(panel) {
   const name = panel.dataset.rig;
   const find = selector => panel.querySelector(selector);
@@ -298,7 +304,23 @@ function mount(panel) {
       'CPU rendering uses the same rigs with simpler lighting and slower playback.';
     update();
   }
+  let generation = 0;
+  function release() {
+    generation++;
+    started = false;
+    render = null;
+    resize.unobserve(canvas);
+    engine?.dispose?.();
+    engine = rigs = null;
+    canvas.width = canvas.height = 1;
+    fieldset.disabled = true;
+    controls.hidden = true;
+    status.hidden = false;
+    status.textContent = 'Preparing the 3D preview…';
+  }
   async function load(useCPU) {
+    const version = ++generation;
+    const current = () => version === generation;
     started = true;
     software = useCPU;
     last = 0;
@@ -325,20 +347,20 @@ function mount(panel) {
       resize.observe(canvas);
       if (!useCPU) {
         canvas.addEventListener('webglcontextcreationerror', event => {
-          if (fresh !== canvas) return;
+          if (!current()) return;
           diagnostic = event.statusMessage || '';
           if (diagnostic && !notice.hidden) showFailure(diagnostic);
         });
         canvas.addEventListener('webglcontextlost', event => {
-          if (fresh !== canvas) return;
+          if (!current()) return;
           phase = 'WebGL 2 rendering';
           fail(Error(event.statusMessage || 'Graphics context lost.'));
         });
       }
       engine = useCPU ? cpuStudio(canvas) : webglStudio(canvas);
       phase = 'Rig loading';
-      const loaded = rigs ?? await loadRigs(name);
-      if (fresh !== canvas) return;
+      const loaded = rigs ?? await loadRigs(name,current);
+      if (!current()) return;
       rigs = loaded;
       phase = useCPU ? 'CPU rendering' : 'WebGL 2 rendering';
       if (!useCPU && engine.lost()) throw Error('Graphics context lost while loading.');
@@ -356,7 +378,7 @@ function mount(panel) {
       retry.disabled = false;
       request();
     } catch (error) {
-      fail(error);
+      if (current()) fail(error);
     }
   }
   retry.onclick = () => load(phase === 'Rig loading' && software);
@@ -364,8 +386,18 @@ function mount(panel) {
   new IntersectionObserver(([entry])=>{
     visible = entry.isIntersecting;
     last = 0;
-    if (visible && !started) load(false);
-    else request();
+    if (visible) {
+      offscreen.delete(release);
+      if (!started) load(software);
+      else request();
+    } else if (started) {
+      offscreen.add(release);
+      if (offscreen.size > 2) {
+        const oldest = offscreen.values().next().value;
+        offscreen.delete(oldest);
+        oldest();
+      }
+    }
   }).observe(panel);
   document.addEventListener('visibilitychange',request);
   update();

@@ -2,10 +2,13 @@
 const { createServer } = require('node:http');
 const { readFile } = require('node:fs');
 const { join, extname } = require('node:path');
-const catalog = require('./review/catalog.js');
-const previews = new Set(['/review/build/viewer.js']);
-for (const {name,rigged} of catalog) {
-  if (rigged) previews.add('/review/build/' + name.toLowerCase() + '.js');
+function preview(path) {
+  if (path === '/review/build/viewer.js') return true;
+  if (!/^\/review\/build\/[a-z]+\.js$/.test(path)) return false;
+  // New rigs are published in batches while the local reviewer stays open.
+  delete require.cache[require.resolve('./review/catalog.js')];
+  return require('./review/catalog.js').some(({ name, rigged }) =>
+    rigged && path === '/review/build/' + name.toLowerCase() + '.js');
 }
 const types = {
   '.webp': 'image/webp',
@@ -25,7 +28,7 @@ const app = createServer((req, res) => {
   // Chrome probes the reviewed origin for a workspace mapping. Offer none.
   if (path === '/.well-known/appspecific/com.chrome.devtools.json')
     return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end('{}');
-  if (!previews.has(path) && !allowed.test(path)) return res.writeHead(404).end();
+  if (!allowed.test(path) && !preview(path)) return res.writeHead(404).end();
   readFile(join(__dirname, path), (error, data) => {
     if (error) return res.writeHead(404).end();
     res.writeHead(200, {

@@ -10,9 +10,27 @@ const ids={pumice:'A034',fresco:'A064',mosaic:'A084'};
 const concepts=new Map(catalog.map(entry=>[entry.name.toLowerCase(),entry]));
 const identity={
  pebble:{eyes:'amber',traits:'the chestnut brown scales, irregular rounded cream spots, speckled pale muzzle, warm honey amber irises, cream throat and ringed tapering tail'},
+ dewdrop:{eyes:'light blue',traits:'the near-black jade scales with rows of small pearl seafoam spots'},
+ skitter:{eyes:'gold-green',traits:'the dark red and auburn hide, black racing stripes and sand mask reaching the shoulder'},
+ minnow:{eyes:'pale blue',traits:'the midnight blue scales, silvery iridescent belly and bright lateral stripe'},
+ clove:{eyes:'honey',traits:'the chocolate hide, cinnamon star-shaped rosettes and soft umber snout'},
+ mica:{eyes:'chartreuse',traits:'the pale silver-gray scales with graphite diamonds and shimmering silver tips'},
+ sprig:{eyes:'moss green',traits:'the olive scales, bright broken lime stripe down the ridge and green eyebrow'},
+ pocket:{eyes:'chestnut',traits:'the buff hide, dark chocolate saddle blotches and ochre cheeks'},
+ flint:{eyes:'orange',traits:'the tapered gray-black head, small rust eyebrow, charcoal scales and diagonal gray markings'},
+ wisp:{eyes:'ice gray',traits:'the smoke-lavender gray scales, pearl throat and swirling smoky neck markings'},
+ vellum:{eyes:'russet',traits:'the cream scales with fine sepia woodgrain ripples and brown mask'},
+ dapple:{eyes:'deep green',traits:'the black-olive hide, clusters of irregular golden spots and ochre toes'},
+ tamarind:{eyes:'bronze',traits:'the chestnut copper scales, velvet-black band across the eyes and russet tail with ivory bands'},
+ comet:{eyes:'amber',traits:'the blue-black scales, long tapering orange streak behind each eye down the flank and ochre throat'},
+ saffron:{eyes:'blue-black',traits:'the turmeric yellow scales, maroon netting on the flanks and burgundy tail bands'},
+ ochre:{eyes:'dark copper',traits:'the red oxide clay scales, broad sand-yellow throat and salmon cheeks'},
+ amber:{eyes:'deep bronze',traits:'the honey-caramel scales flecked with black pepper and dark forefeet'},
 };
 const dir='artifacts/trio',ledger=dir+'/jobs.json';
 const costs={plate:9,mesh:35,rig:5};
+const budget=3000;
+const batchSize=18;
 const routes={plate:'image-to-image',mesh:'image-to-3d',rig:'rigging'};
 const sha=data=>createHash('sha256').update(data).digest('hex');
 export function requestFor(stage,name,age,previous){
@@ -57,7 +75,11 @@ export function reserved(jobs){
 async function api(route,body){
  const r=await fetch('https://api.meshy.ai/openapi/v1/'+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+process.env.MESHY_API_KEY,'Content-Type':'application/json'},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(90000),redirect:'error'});
  const data=await r.json();
- if(!r.ok)throw Error('Meshy HTTP '+r.status+' '+String(data.message||'').replaceAll(process.env.MESHY_API_KEY,'[redacted]').replace(/(data:|https:).*/g,'[redacted]').slice(0,170));
+ if(!r.ok){
+  const error=Error('Meshy HTTP '+r.status+' '+String(data.message||'').replaceAll(process.env.MESHY_API_KEY,'[redacted]').replace(/(data:|https:).*/g,'[redacted]').slice(0,170));
+  error.queueFull=r.status===429&&String(data.message).includes('NoMorePendingTasks');
+  throw error;
+ }
  return data;
 }
 async function download(url,path,glb){
@@ -76,41 +98,53 @@ async function main([stage,...names]){
  const lock=dir+'/.lock';
  writeFileSync(lock,String(process.pid),{flag:'wx'});
  try{
- const jobs=existsSync(ledger)?JSON.parse(readFileSync(ledger)): {};
- function save(){writeFileSync(ledger+'.tmp',JSON.stringify(jobs,null,2)+'\n',{mode:0o600});renameSync(ledger+'.tmp',ledger)}
- for(const label of new Set(names)){
-  if(!/^[a-z]+-(young|juvenile|adult)$/.test(label))throw Error('Invalid label');
-  const [name,age]=label.split('-'),key=label+'-'+stage;
-  const payload=requestFor(stage,name,age,jobs[label+(stage==='mesh'?'-plate':'-mesh')]);
-  const digest=sha(JSON.stringify(payload));
-  if(!jobs[key]){
-   const {balance}=await api('balance');
-   if(!Number.isInteger(balance)||balance<costs[stage]||reserved(jobs)+costs[stage]>1200)throw Error('Budget exceeded');
-   jobs[key]={stage,digest,status:'SUBMITTING',balanceBefore:balance};save();
-   const {result}=await api(routes[stage],payload);
-   if(!/^[a-f0-9-]{36}$/i.test(result))throw Error('Missing task ID');
-   Object.assign(jobs[key],{id:result,status:'PENDING'});save();
-   console.log(key,'submitted',costs[stage]);
+  const jobs=existsSync(ledger)?JSON.parse(readFileSync(ledger)): {};
+  function save(){writeFileSync(ledger+'.tmp',JSON.stringify(jobs,null,2)+'\n',{mode:0o600});renameSync(ledger+'.tmp',ledger)}
+  const queue=[...new Set(names)];
+  for(let i=0;i<queue.length;i+=batchSize){
+   await batch(queue.slice(i,i+batchSize));
+   if(process.exitCode)break;
   }
-  if(!jobs[key].id||jobs[key].digest!==digest)throw Error('Reconcile previous submission before retrying '+key);
- }
- const pending=new Set(names);
- for(let i=0;i<180&&pending.size;i++){
-  for(const label of pending){
-   const key=label+'-'+stage,j=jobs[key],file=dir+'/'+key+(stage==='plate'?'.png':'.glb');
-   if(j.sha256&&existsSync(file)&&sha(readFileSync(file))===j.sha256){pending.delete(label);continue}
-   const data=await api(routes[stage]+'/'+j.id);
-   if(j.status!==data.status||i%5===0)console.log(key,data.status,data.progress);
-   j.status=data.status;if(Number.isInteger(data.consumed_credits))j.charge=data.consumed_credits;save();
-   if(j.status==='SUCCEEDED'){
-    const url=stage==='plate'?data.image_urls[0]:stage==='mesh'?data.model_urls.glb:data.result.rigged_character_glb_url;
-    j.sha256=await download(url,file,stage!=='plate');save();pending.delete(label);
-   }else if(['FAILED','CANCELED','EXPIRED'].includes(j.status)){pending.delete(label);process.exitCode=1}
+  console.log('Reserved',reserved(jobs),'balance',(await api('balance')).balance);
+  async function batch(labels){
+   for(const label of labels){
+    if(!/^[a-z]+-(young|juvenile|adult)$/.test(label))throw Error('Invalid label');
+    const [name,age]=label.split('-'),key=label+'-'+stage;
+    const payload=requestFor(stage,name,age,jobs[label+(stage==='mesh'?'-plate':'-mesh')]);
+    const digest=sha(JSON.stringify(payload));
+    if(!jobs[key]){
+     const {balance}=await api('balance');
+     if(!Number.isInteger(balance)||balance<costs[stage]||reserved(jobs)+costs[stage]>budget)throw Error('Budget exceeded');
+     jobs[key]={stage,digest,status:'SUBMITTING',balanceBefore:balance};save();
+     // Only a confirmed queue rejection can clear a pending submission.
+     // Leave ambiguous network failures in the ledger for reconciliation.
+     const {result}=await api(routes[stage],payload).catch(error=>{
+      if(error.queueFull){delete jobs[key];save()}
+      throw error;
+     });
+     if(!/^[a-f0-9-]{36}$/i.test(result))throw Error('Missing task ID');
+     Object.assign(jobs[key],{id:result,status:'PENDING'});save();
+     console.log(key,'submitted',costs[stage]);
+    }
+    if(!jobs[key].id||jobs[key].digest!==digest)throw Error('Reconcile previous submission before retrying '+key);
+   }
+   const pending=new Set(labels);
+   for(let i=0;i<180&&pending.size;i++){
+    for(const label of pending){
+     const key=label+'-'+stage,j=jobs[key],file=dir+'/'+key+(stage==='plate'?'.png':'.glb');
+     if(j.sha256&&existsSync(file)&&sha(readFileSync(file))===j.sha256){pending.delete(label);continue}
+     const data=await api(routes[stage]+'/'+j.id);
+     if(j.status!==data.status||i%5===0)console.log(key,data.status,data.progress);
+     j.status=data.status;if(Number.isInteger(data.consumed_credits))j.charge=data.consumed_credits;save();
+     if(j.status==='SUCCEEDED'){
+      const url=stage==='plate'?data.image_urls[0]:stage==='mesh'?data.model_urls.glb:data.result.rigged_character_glb_url;
+      j.sha256=await download(url,file,stage!=='plate');save();pending.delete(label);
+     }else if(['FAILED','CANCELED','EXPIRED'].includes(j.status)){pending.delete(label);process.exitCode=1}
+    }
+    if(pending.size)await sleep(8000);
+   }
+   if(pending.size)throw Error('Polling timeout, rerun the same command to resume');
   }
-  if(pending.size)await sleep(8000);
- }
- if(pending.size)throw Error('Polling timeout, rerun the same command to resume');
- console.log('Reserved',reserved(jobs),'balance',(await api('balance')).balance);
  }finally{unlinkSync(lock)}
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url)main(process.argv.slice(2)).catch(e=>{console.error(e.cause?.code||e.message.split('https://')[0].slice(0,210));process.exitCode=1});

@@ -42,26 +42,45 @@ export function scanFace({rest,model}) {
     }
   }
   for(const view of views) view.eye=eyeCenter(view);
+  const [a,b]=views.map(v=>v.eye);
+  if(a&&b&&Math.hypot(a.x-b.x,a.y-b.y)>16){
+    const strong=a.score>b.score?a:b;
+    const view=a===strong?views[1]:views[0];
+    view.eye=eyeCenter(view,strong)??view.eye;
+  }
   return views;
 }
 
 // A pupil is dark at its center, surrounded on all sides by a lighter iris
 // and lid. Search a range of radii, not a fixed location in the UV atlas.
-function eyeCenter({light,depth}) {
+function eyeCenter({light,depth},prior) {
   const ring=Array.from({length:20},(_,i)=>[Math.cos(i*Math.PI/10),Math.sin(i*Math.PI/10)]);
   const offsets=r=>ring.map(([x,y])=>Math.round(y*r)*size+Math.round(x*r));
   let best=-Infinity, eye;
-  for(let r=5;r<=13;r++){
+  for(let r=5;r<=24;r++){
+    // Small eyes are common. Expand the search when the initial ring
+    // reaches the search boundary or fails to explain the dark center.
+    if(r===14&&eye&&eye.r<13&&best>=45)break;
     const inner=offsets(.6*r),outer=offsets(1.42*r),edge=offsets(2.12*r);
     for(let y=55;y<212;y++)for(let x=145;x<276;x++){
       const k=y*size+x;
       if(light[k]>80||!Number.isFinite(depth[k]))continue;
+      if(prior&&Math.hypot(x-prior.x,y-prior.y)>12)continue;
+      // Eyelid corners and facial stripes can mimic the contrast of a pupil.
+      // A real pupil sits on a convex surface, just below the brow.
+      const curve=d=>(4*depth[k]-depth[k-d]-depth[k+d]-depth[k-size*d]-depth[k+size*d])/unit;
+      const convexity=(curve(10)+curve(16))*.5;
+      if(!Number.isFinite(convexity)||convexity<0)continue;
+      let below=0;
+      while(below<72&&Number.isFinite(depth[k-size*below]))below++;
+      if(below<17||below>80)continue;
       let score=0;
       for(let i=0;i<ring.length;i++){
         const inside=light[k+inner[i]],outside=light[k+outer[i]];
         score+=Math.min(75,outside-inside)+.18*Math.min(120,light[k+edge[i]]-inside)-.48*inside;
       }
       score=score/ring.length - .18*light[k] - .002*(x-214)**2 - .001*(y-142)**2;
+      score+=1.6*Math.min(12,convexity)-.012*(below-Math.max(33,2.6*r))**2;
       if(score>best){best=score;eye={x,y,r,score}}
     }
   }
@@ -90,7 +109,7 @@ export function jawLine(view) {
 
 function traceLip({light,depth,eye},penalty) {
   const at=(x,y)=>light[y*size+x];
-  const start=125,end=338;
+  const start=125,end=330;
   let prev=new Float32Array(size);
   const back=new Int16Array(size*size);
   for(let x=start;x<=end;x++) {
@@ -104,7 +123,7 @@ function traceLip({light,depth,eye},penalty) {
       const above=at(x,y-3)+at(x,y-4),below=at(x,y+3)+at(x,y+4);
       const contrast=Math.min(65,(above+below)/4-mid);
       const contrast2=(at(x,y-1)+at(x,y+1))/2-mid;
-      const value=contrast+1.25*contrast2-.004*(y-eye.y-54)**2-.14*ease((x-225)/55)*(y-lip)**2;
+      const value=contrast+1.25*contrast2-.004*(y-eye.y-54)**2-(.026+.114*ease((x-225)/55))*(y-lip)**2;
       const i=y*size+x;
       if(!Number.isFinite(depth[i]))continue;
       for(let dy=-1;dy<=1;dy++){
@@ -164,8 +183,12 @@ export function faceGuide(a,b) {
     const left=section(a.face[0],sx,y),right=section(a.face[1],sx,y);
     const side=ease((p.z-left)/Math.max(.001,right-left));
     const interp=(l,r)=>l+(r-l)*side;
-    const tx=sx+interp(...a.face.map(({eye},i)=>
-      (b.face[i].eye.x-eye.x)*ease((338-sx)/(338-eye.x))));
+    // The pupil can migrate along the skull as the snout lengthens. Stop
+    // that horizontal shift at the mouth, whose landmarks follow the tip.
+    const tx=sx+interp(...a.face.map(({eye,jaw},i)=>{
+      const above=ease((sample(jaw,sx)-y)/Math.max(1,sample(jaw,sx)-eye.y));
+      return (b.face[i].eye.x-eye.x)*ease((338-sx)/(338-eye.x))*above;
+    }));
     const txSafe=Math.max(1,Math.min(tx,338));
     const ty=interp(...a.face.map((view,i)=>{
       const other=b.face[i];
@@ -184,6 +207,10 @@ export function faceGuide(a,b) {
     const z=l+(r-l)*clamp((p.z-left)/Math.max(.001,right-left));
     if(!Number.isFinite(z+ty+tx))return null;
     const delta=new Vector3(b.face[0].x0+unit*(tx+x-sx),b.face[0].y0-unit*ty,z).sub(p);
-    return {delta,weight:ease((x-20)/105)*ease((310-y)/65)};
+    const view=a.face[side<.5?0:1];
+    const eyeDistance=Math.hypot(sx-view.eye.x,y-view.eye.y);
+    const lipDistance=Math.abs(y-sample(view.jaw,sx));
+    const feature=1-ease((Math.min(eyeDistance,lipDistance)-6)/15);
+    return {delta,weight:ease((x-20)/105)*ease((310-y)/65),feature};
   });
 }

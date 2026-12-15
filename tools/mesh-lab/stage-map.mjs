@@ -99,20 +99,79 @@ function skeletonField(a,b){
  });
 }
 
+// Measure distance along the welded tail surface. A curled tip can be
+// closer to the hips than a point halfway along the tail in world space.
+function tailProfile({p,links,joints}){
+ const root=joints.get('spine_01'),end=joints.get('tail_05');
+ const cut=root.x+.31*(end.x-root.x);
+ const distance=new Float64Array(p.length).fill(Infinity),queue=[];
+ for(let i=0;i<p.length;i++)if(p[i].x<cut&&links[i].some(j=>p[j].x>=cut)){
+  distance[i]=cut-p[i].x;
+  queue.push(i);
+ }
+ for(let k=0;k<queue.length;k++){
+  const i=queue[k];
+  for(const j of links[i]){
+   if(p[j].x>=cut)continue;
+   const d=distance[i]+p[i].distanceTo(p[j]);
+   if(d+1e-7<distance[j]){distance[j]=d;queue.push(j)}
+  }
+ }
+ const length=distance.reduce((m,x)=>Number.isFinite(x)?Math.max(m,x):m,0);
+ if(!length)throw Error('Cannot trace the tail surface');
+ const count=32,centers=Array.from({length:count+1},()=>new Vector3());
+ const weights=new Float64Array(count+1);
+ for(let i=0;i<p.length;i++){
+  const t=distance[i]/length*count;
+  if(!Number.isFinite(t))continue;
+  for(let j=Math.max(0,Math.floor(t)-1);j<=Math.min(count,Math.ceil(t)+1);j++){
+   const w=Math.max(0,1-Math.abs(j-t)/1.65)**2;
+   centers[j].addScaledVector(p[i],w);weights[j]+=w;
+  }
+ }
+ for(const [j,c] of centers.entries()){
+  if(!weights[j])throw Error('Incomplete tail section');
+  c.divideScalar(weights[j]);
+ }
+ const at=t=>{
+  const u=Math.min(count,Math.max(0,t*count)),i=Math.min(count-1,Math.floor(u));
+  return centers[i].clone().lerp(centers[i+1],u-i);
+ };
+ const axis=t=>at(t+.04).sub(at(t-.04)).normalize();
+ return {distance,length,at,axis};
+}
+
+function tailGuide(a,b){
+ const from=a.tail??=tailProfile(a),to=b.tail??=tailProfile(b);
+ return a.p.map((p,i)=>{
+  const t=from.distance[i]/from.length;
+  if(!Number.isFinite(t))return null;
+  const turn=new Quaternion().setFromUnitVectors(from.axis(t),to.axis(t));
+  const delta=p.clone().sub(from.at(t)).applyQuaternion(turn).add(to.at(t)).sub(p);
+  const u=Math.min(1,t/.35);
+  return {delta,weight:u*u*(3-2*u)};
+ });
+}
+
 export function register(a,b){
  const {p,n,links}=a;
  let shift=smooth(skeletonField(a,b),links,22);
  const coarse=shift.map(v=>v.clone());
  const guide=faceGuide(a,b);
+ const tail=tailGuide(a,b);
  function constrain(){
   for(let i=0;i<p.length;i++){
    const face=guide[i];
    if(face)shift[i].lerp(face.delta,face.weight);
+   if(tail[i])shift[i].lerp(tail[i].delta,tail[i].weight*.85);
   }
   // Smooth the displacements (never the authored geometry) across UV seams.
   // Silhouette samples at grazing angles have unreliable depth.
   const relaxed=smooth(shift.map(v=>v.clone()),links,9);
-  for(let i=0;i<p.length;i++)if(guide[i])shift[i]=relaxed[i];
+  // Keep coarse smoothing on the silhouette. At the pupil and lip, preserve
+  // local detail that would otherwise be pulled toward the surrounding skin.
+  const local=smooth(shift.map(v=>v.clone()),links,2);
+  for(let i=0;i<p.length;i++)if(guide[i])shift[i]=relaxed[i].lerp(local[i],guide[i].feature);
  }
  constrain();
  const match=new Int32Array(p.length).fill(-1);

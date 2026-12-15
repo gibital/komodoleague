@@ -46,6 +46,7 @@ const catalog = [
   {
     id: 5,
     name: 'Dewdrop',
+    rigged: true,
     sources: [
       '../public/art/A003-dewdrop.webp',
       '../review/stages/dewdrop-hatchling.webp',
@@ -56,6 +57,7 @@ const catalog = [
   {
     id: 6,
     name: 'Skitter',
+    rigged: true,
     sources: [
       '../public/art/A005-skitter.webp',
       '../review/stages/skitter-hatchling.webp',
@@ -66,6 +68,7 @@ const catalog = [
   {
     id: 7,
     name: 'Minnow',
+    rigged: true,
     sources: [
       '../public/art/A007-minnow.webp',
       '../review/stages/minnow-hatchling.webp',
@@ -76,6 +79,7 @@ const catalog = [
   {
     id: 8,
     name: 'Clove',
+    rigged: true,
     sources: [
       '../public/art/A008-clove.webp',
       '../review/stages/clove-hatchling.webp',
@@ -86,6 +90,7 @@ const catalog = [
   {
     id: 9,
     name: 'Mica',
+    rigged: true,
     sources: [
       '../public/art/A010-mica.webp',
       '../review/stages/mica-hatchling.webp',
@@ -96,6 +101,7 @@ const catalog = [
   {
     id: 10,
     name: 'Sprig',
+    rigged: true,
     sources: [
       '../public/art/A012-sprig.webp',
       '../review/stages/sprig-hatchling.webp',
@@ -106,6 +112,7 @@ const catalog = [
   {
     id: 11,
     name: 'Pocket',
+    rigged: true,
     sources: [
       '../public/art/A014-pocket.webp',
       '../review/stages/pocket-hatchling.webp',
@@ -116,6 +123,7 @@ const catalog = [
   {
     id: 12,
     name: 'Flint',
+    rigged: true,
     sources: [
       '../public/art/A016-flint.webp',
       '../review/stages/flint-hatchling.webp',
@@ -126,6 +134,7 @@ const catalog = [
   {
     id: 13,
     name: 'Wisp',
+    rigged: true,
     sources: [
       '../public/art/A020-wisp.webp',
       '../review/stages/wisp-hatchling.webp',
@@ -136,6 +145,7 @@ const catalog = [
   {
     id: 14,
     name: 'Vellum',
+    rigged: true,
     sources: [
       '../public/art/A023-vellum.webp',
       '../review/stages/vellum-hatchling.webp',
@@ -146,6 +156,7 @@ const catalog = [
   {
     id: 15,
     name: 'Dapple',
+    rigged: true,
     sources: [
       '../public/art/A024-dapple.webp',
       '../review/stages/dapple-hatchling.webp',
@@ -156,6 +167,7 @@ const catalog = [
   {
     id: 16,
     name: 'Tamarind',
+    rigged: true,
     sources: [
       '../public/art/A028-tamarind.webp',
       '../review/stages/tamarind-hatchling.webp',
@@ -166,6 +178,7 @@ const catalog = [
   {
     id: 17,
     name: 'Comet',
+    rigged: true,
     sources: [
       '../public/art/A032-comet.webp',
       '../review/stages/comet-hatchling.webp',
@@ -176,6 +189,7 @@ const catalog = [
   {
     id: 18,
     name: 'Saffron',
+    rigged: true,
     sources: [
       '../public/art/A036-saffron.webp',
       '../review/stages/saffron-hatchling.webp',
@@ -186,6 +200,7 @@ const catalog = [
   {
     id: 19,
     name: 'Ochre',
+    rigged: true,
     sources: [
       '../public/art/A041-ochre.webp',
       '../review/stages/ochre-hatchling.webp',
@@ -196,6 +211,7 @@ const catalog = [
   {
     id: 20,
     name: 'Amber',
+    rigged: true,
     sources: [
       '../public/art/A048-amber.webp',
       '../review/stages/amber-hatchling.webp',
