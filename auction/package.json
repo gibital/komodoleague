@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "cd ../programs/komodo-auction && NO_DNA=1 cargo build-sbf && cd ../komodo-vault && NO_DNA=1 cargo build-sbf && cd ../../auction && npm run prover",
+    "jupiter:check": "node jupiter-preflight.mjs",
+    "fixtures": "node jupiter-fixtures.cjs",
     "start": "node server.cjs",
     "review": "node review.cjs",
     "test": "node --test *.test.cjs",

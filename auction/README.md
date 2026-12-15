@@ -9,6 +9,7 @@ npm ci --prefix tests/vault
 npm ci --prefix auction
 rustup target add wasm32-wasip1
 npm --prefix auction run build
+npm --prefix auction run fixtures
 npm --prefix auction test
 KOMODO_AUCTION_PORT=4207 npm --prefix auction start
 ```
@@ -24,17 +25,13 @@ Open [the auction](http://127.0.0.1:4207). The site uses disposable players in L
 
 Both programs build with the command above. The auction program records the net winning amount and releases it once to the winning bid's canonical vault. The local client includes settlement and vault activation in one transaction. The payer sponsors account rent separately. A delayed activation can be submitted by any payer without changing ownership or the season deadline. Closing the bid receipt cannot release unactivated winning funds.
 
-Each seat starts with its full bankroll in wrapped SOL and an empty devnet USDC token account. The test server keeps simulated signing keys in memory. A fresh clone needs the matching captured Raydium binary for swap execution. Without it, activation, balances and custody tests work, and the two tests requiring Raydium are skipped. The expected legacy devnet binary SHA-256 is pinned in [market.cjs](market.cjs). The binary is excluded from Git.
+Each seat starts with its full bankroll in wrapped SOL and an empty devnet USDC token account. The test server keeps simulated signing keys in memory. The fixtures command downloads [Jupiter’s public test programs](https://github.com/jup-ag/jupiter-amm-implementation/tree/cc068c9d1df0060c62f9a8a4fc37ea13ea7b9b39/jupiter-core/tests/fixtures) and checks both SHA-256 hashes. A missing pair disables swap previews and skips execution tests. A partial or modified pair fails to load. The binaries stay outside Git.
 
-From the repository root, point the environment variable at a locally verified copy. For this workspace the commands are
+Choose **New auction → Players only**, bid 3.5 SOL on two eggs, close bidding, open a winning egg and choose **Open trading vault**. Preview 0.01 SOL and then 1 SOL. On a fresh market the first selects Lagoon and the second Ocean. Confirm one swap and check the other seat. One minute represents a day, so trading is available for 30 minutes after close. Quotes expire after 30 real seconds.
 
-```sh
-export KOMODO_RAYDIUM_PROGRAM_FILE="$PWD/artifacts/auction-check/raydium-devnet.so"
-npm --prefix auction test
-npm --prefix auction start
-```
+Both synthetic Orca pools start at 150 practice USDC per SOL. Lagoon holds 100 SOL and charges 0.05%. Ocean holds 10,000 SOL and charges 0.30%. The local client simulates both through Jupiter v6 and picks the highest eligible output. It rejects quotes losing more than 2% against the pool’s pre-swap reserve ratio including fees. The vault enforces the quoted minimum with a further 1% slippage allowance. These are rehearsal parameters.
 
-Choose **New auction → Players only**, bid on two eggs, close bidding, then open a winning egg and choose **Open trading vault**. Preview 0.01 SOL, confirm the simulated swap and check that the other seat did not change. The sandbox replays a thin historical test pool. Its prices have no relationship to current markets. One minute represents a day, so trading is available for 30 minutes after close. Quotes expire after 30 real seconds. Slippage is measured from the simulated output, which already includes price impact.
+Run `npm --prefix auction run jupiter:check` to check the public devnet router account and request a read-only 0.01 SOL quote for devnet USDC using a disposable address. This diagnostic exits nonzero when a prerequisite is missing. It never submits transactions. The rehearsal runs offline after fixture setup. It does not call the hosted Jupiter service.
 
 The program supports additional classic SPL mints up to 100 positions. The selection freezes at the first swap or automation grant. Starting target weights, a shared selection deadline, more trading pairs, strategy editing and withdrawal controls still need integration in the UI. The contract permits owner recovery after the 30-day window. The host still supplies the final standings. See [execution rules](../docs/design/route-bound-devnet-automation.md).
 

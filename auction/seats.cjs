@@ -5,7 +5,7 @@ const local = require('node:module').createRequire(join(__dirname, '../tests/vau
 const { PublicKey, SystemProgram, TransactionInstruction } = local('@solana/web3.js');
 const { TOKEN_PROGRAM_ID, NATIVE_MINT, AccountLayout } = local('@solana/spl-token');
 const { vaultProgramFile } = require('../tests/vault/program-file.cjs');
-const fixture = require('../tests/vault/fixtures/raydium-devnet-pool.json');
+const fixture = require('../tests/vault/fixtures/devnet-mints.json');
 const VAULT = new PublicKey('8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS');
 const USDC = new PublicKey('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
 const meta = (pubkey, isWritable = false, isSigner = false) => ({ pubkey, isWritable, isSigner });
@@ -40,7 +40,7 @@ function loadFixture(vm, items) {
 function install(vm) {
   vm.addProgramFromFile(VAULT.toString(), vaultProgramFile().file);
   // No live RPC. Provide only the two public mint records at startup.
-  loadFixture(vm, fixture.items.slice(4, 6));
+  loadFixture(vm, fixture);
 }
 const asset = (seat, mint) => pda('asset', seat, mint);
 function addresses(bid) {
@@ -132,8 +132,12 @@ function release(owner, seat, mint, destination) {
     destination ? meta(destination, true) : meta(VAULT),
   ]);
 }
+const JUPITER = new PublicKey('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4');
+const EVENT = PublicKey.findProgramAddressSync([Buffer.from('__event_authority')], JUPITER)[0];
+const ORCA = new PublicKey('9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP');
+const WHIRLPOOL = new PublicKey('whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc');
 function swap(signer, seat, route, amount, minimum, generation = 0n) {
-  const { input, output, program, authority, config, pool, poolInput, poolOutput, observation } = route;
+  const { input, output, venue, pool, extra, kind, aToB, v2 } = route;
   return ix(
     'swap',
     [
@@ -143,28 +147,27 @@ function swap(signer, seat, route, amount, minimum, generation = 0n) {
       meta(output),
       meta(asset(seat, input), true),
       meta(asset(seat, output), true),
-      meta(program),
-      meta(authority),
-      meta(config),
-      meta(pool, true),
-      meta(poolInput, true),
-      meta(poolOutput, true),
-      meta(observation, true),
+      meta(JUPITER),
+      meta(EVENT),
+      meta(venue),
+      meta(pool, kind !== 3),
       meta(TOKEN_PROGRAM_ID),
+      ...extra.map((k, i) => meta(k, kind === 3 ? i > 0 : i < 5 || (kind === 47 && i === 5))),
     ],
     u64(amount),
     u64(minimum),
     u64(generation),
+    Buffer.of(+v2, kind, +aToB),
   );
 }
 function authorize(owner, seat, route, executor, policy) {
-  const { program, pool, input, output } = route;
+  const { venue, pool, input, output } = route;
   const count = Buffer.alloc(2);
   count.writeUInt16LE(policy.trades);
   return ix(
     'authorize',
     [meta(owner, false, true), meta(seat, true)],
-    ...[executor, program, pool, input, output].map((k) => k.toBuffer()),
+    ...[executor, venue, pool, input, output].map((k) => k.toBuffer()),
     u64(policy.amount),
     u64(policy.minimum),
     count,
@@ -184,7 +187,10 @@ module.exports = {
   swap,
   authorize,
   revoke,
-  loadFixture,
+  JUPITER,
+  EVENT,
+  ORCA,
+  WHIRLPOOL,
   USDC,
   NATIVE_MINT,
   VAULT,

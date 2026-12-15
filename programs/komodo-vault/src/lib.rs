@@ -1,4 +1,4 @@
-//! Auction-funded, per-egg custody. Devnet CPMM and classic SPL tokens only.
+//! Auction-funded, per-egg custody. Jupiter exact-input routes and classic SPL tokens only.
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::{
     instruction::{AccountMeta, Instruction},
@@ -11,8 +11,11 @@ use komodo_auction::{program::KomodoAuction, Bid, Season, NATIVE_MINT, SEASON_SE
 
 declare_id!("8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS");
 pub const DEVNET_USDC: Pubkey = pubkey!("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
-const LEGACY_CPMM: Pubkey = pubkey!("CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW");
-const CURRENT_CPMM: Pubkey = pubkey!("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb");
+const JUPITER: Pubkey = pubkey!("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4");
+const EVENT: Pubkey = pubkey!("D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf");
+const ORCA: Pubkey = pubkey!("9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP");
+const WHIRLPOOL: Pubkey = pubkey!("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
+const MEMO: Pubkey = pubkey!("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const MAX_MINTS: usize = 100;
 
 #[program]
@@ -105,7 +108,7 @@ pub mod komodo_vault {
                 && (60..=86400).contains(&policy.interval)
                 && policy.expiry > now
                 && policy.expiry <= seat.end
-                && allowed(policy.program)
+                && matches!(policy.venue, ORCA | WHIRLPOOL)
                 && policy.pool != Pubkey::default(),
             VaultError::Policy
         );
@@ -123,7 +126,13 @@ pub mod komodo_vault {
 
     // Generation zero denotes a direct owner trade. A scheduled trade must
     // match every bound of the current, owner-signed authorization.
-    pub fn swap(ctx: Context<Swap>, amount: u64, minimum: u64, generation: u64) -> Result<()> {
+    pub fn swap<'info>(
+        ctx: Context<'info, Swap<'info>>,
+        amount: u64,
+        minimum: u64,
+        generation: u64,
+        route: DirectRoute,
+    ) -> Result<()> {
         let a = ctx.accounts;
         let seat = &mut a.seat;
         let now = seat.check_window()?;
@@ -146,7 +155,7 @@ pub mod komodo_vault {
             require!(
                 a.signer.key() == policy.executor
                     && a.pool.key() == policy.pool
-                    && a.raydium_program.key() == policy.program
+                    && a.venue.key() == policy.venue
                     && policy.input == input
                     && policy.output == output
                     && amount == policy.amount
@@ -163,37 +172,139 @@ pub mod komodo_vault {
         seat.locked = true;
         let before_in = a.input_vault.amount;
         let before_out = a.output_vault.amount;
-        let mut data = vec![143, 190, 90, 218, 196, 30, 51, 222]; // Raydium swap_base_input
-        data.extend_from_slice(&amount.to_le_bytes());
-        data.extend_from_slice(&minimum.to_le_bytes());
-        let infos = [
-            seat.to_account_info(),
-            a.raydium_authority.to_account_info(),
-            a.amm_config.to_account_info(),
-            a.pool.to_account_info(),
-            a.input_vault.to_account_info(),
-            a.output_vault.to_account_info(),
-            a.pool_input_vault.to_account_info(),
-            a.pool_output_vault.to_account_info(),
-            a.token_program.to_account_info(),
-            a.token_program.to_account_info(),
-            a.input_mint.to_account_info(),
-            a.output_mint.to_account_info(),
-            a.observation.to_account_info(),
-        ];
-        let accounts = infos
+        // Construct the entire CPI here. Neither the HTTP response nor an
+        // executor supplies arbitrary instructions, signers or fee accounts.
+        let token = a.token_program.to_account_info();
+        let auth = seat.to_account_info();
+        let src = a.input_vault.to_account_info();
+        let dst = a.output_vault.to_account_info();
+        let router = a.jupiter.to_account_info();
+        let event = a.event.to_account_info();
+        let from = a.input_mint.to_account_info();
+        let to = a.output_mint.to_account_info();
+        let mut infos = if route.v2 {
+            vec![
+                auth.clone(),
+                src.clone(),
+                dst.clone(),
+                from.clone(),
+                to.clone(),
+                token.clone(),
+                token.clone(),
+                router.clone(),
+                event,
+                router.clone(),
+            ]
+        } else {
+            vec![
+                token.clone(),
+                auth.clone(),
+                src.clone(),
+                dst.clone(),
+                router.clone(),
+                to.clone(),
+                router.clone(),
+                event,
+                router.clone(),
+            ]
+        };
+        let mut accounts: Vec<_> = infos
             .iter()
-            .enumerate()
-            .map(|(k, info)| match k {
-                3..=7 | 12 => AccountMeta::new(info.key(), false),
-                _ => AccountMeta::new_readonly(info.key(), k == 0),
+            .map(|info| {
+                if info.key() == src.key() || info.key() == dst.key() {
+                    AccountMeta::new(info.key(), false)
+                } else {
+                    AccountMeta::new_readonly(info.key(), info.key() == auth.key())
+                }
             })
             .collect();
+        let extra = ctx.remaining_accounts;
+        let venue = a.venue.to_account_info();
+        let pool = a.pool.to_account_info();
+        let (left, right, mint_a, mint_b) = if route.a_to_b {
+            (&src, &dst, &from, &to)
+        } else {
+            (&dst, &src, &to, &from)
+        };
+        // Only the pool, reserve/LP accounts, tick arrays and oracle vary.
+        // All other roles are fixed to the two selected positions.
+        let mut push = |acc: &AccountInfo<'info>, writable: bool| {
+            accounts.push(if writable {
+                AccountMeta::new(acc.key(), false)
+            } else {
+                AccountMeta::new_readonly(acc.key(), false)
+            });
+            infos.push(acc.clone());
+        };
+        push(&venue, false);
+        match route.kind {
+            3 => {
+                require!(
+                    venue.key() == ORCA && extra.len() == 5 && !route.a_to_b,
+                    VaultError::Selection
+                );
+                push(&token, false);
+                push(&pool, false);
+                push(&extra[0], false);
+                push(&auth, false);
+                push(&src, true);
+                push(&extra[1], true);
+                push(&extra[2], true);
+                push(&dst, true);
+                push(&extra[3], true);
+                push(&extra[4], true);
+            }
+            17 | 47 => {
+                let modern = route.kind == 47;
+                require!(
+                    venue.key() == WHIRLPOOL && extra.len() == 6 + usize::from(modern),
+                    VaultError::Selection
+                );
+                push(&token, false);
+                if modern {
+                    require_keys_eq!(extra[6].key(), MEMO, VaultError::Selection);
+                    push(&token, false);
+                    push(&extra[6], false);
+                }
+                push(&auth, false);
+                push(&pool, true);
+                if modern {
+                    push(mint_a, false);
+                    push(mint_b, false);
+                }
+                push(left, true);
+                push(&extra[0], true);
+                push(right, true);
+                push(&extra[1], true);
+                for tick in &extra[2..5] {
+                    push(tick, true);
+                }
+                push(&extra[5], modern);
+            }
+            _ => return err!(VaultError::Selection),
+        }
+        for info in extra {
+            require!(
+                !info.is_signer
+                    && info.key() != auth.key()
+                    && info.key() != src.key()
+                    && info.key() != dst.key()
+                    && info.key() != a.signer.key()
+                    && info.key() != crate::ID
+                    && info.key() != JUPITER,
+                VaultError::Selection
+            );
+            if info.owner == &token::ID && info.data_len() == TokenAccount::LEN {
+                let data = info.try_borrow_data()?;
+                let account = TokenAccount::try_deserialize(&mut &data[..])?;
+                require!(account.owner != auth.key(), VaultError::Selection);
+            }
+        }
         invoke_signed(
             &Instruction {
-                program_id: a.raydium_program.key(),
+                program_id: JUPITER,
                 accounts,
-                data,
+                data: route.encode(amount, minimum),
             },
             &infos,
             &[&[b"seat", seat.bid.as_ref(), &[seat.bump]]],
@@ -205,13 +316,28 @@ pub mod komodo_vault {
             .amount
             .checked_sub(before_out)
             .ok_or(VaultError::Balance)?;
+        // SPL Token Swap may round the source debit down to the nearest
+        // executable unit. Never charge the seat for unspent input.
+        let spent = before_in
+            .checked_sub(a.input_vault.amount)
+            .ok_or(VaultError::Balance)?;
+        let dust = amount.checked_sub(spent).ok_or(VaultError::Balance)?;
         require!(
-            before_in.checked_sub(a.input_vault.amount) == Some(amount) && received >= minimum,
+            spent > 0
+                && dust <= 10
+                && dust <= amount / 10000
+                && received >= minimum
+                && a.input_vault.owner == seat.key()
+                && a.output_vault.owner == seat.key()
+                && a.input_vault.delegate.is_none()
+                && a.output_vault.delegate.is_none()
+                && a.input_vault.close_authority.is_none()
+                && a.output_vault.close_authority.is_none(),
             VaultError::Balance
         );
         seat.positions[i].units = seat.positions[i]
             .units
-            .checked_sub(amount)
+            .checked_sub(spent)
             .ok_or(VaultError::Balance)?;
         seat.positions[j].units = seat.positions[j]
             .units
@@ -264,8 +390,47 @@ pub mod komodo_vault {
     }
 }
 
-fn allowed(key: Pubkey) -> bool {
-    key == LEGACY_CPMM || key == CURRENT_CPMM
+// Jupiter v6 IDL. One 100% exact-in step. Quote the approved minimum
+// with zero further slippage, no platform fee and no surplus sharing.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+pub struct DirectRoute {
+    pub v2: bool,
+    pub kind: u8,
+    pub a_to_b: bool,
+}
+impl DirectRoute {
+    fn encode(&self, amount: u64, minimum: u64) -> Vec<u8> {
+        let mut data = if self.v2 {
+            vec![187, 100, 250, 204, 49, 196, 175, 20]
+        } else {
+            vec![229, 23, 203, 151, 122, 227, 173, 42]
+        };
+        if self.v2 {
+            data.extend(amount.to_le_bytes());
+            data.extend(minimum.to_le_bytes());
+            data.extend([0; 6]);
+        }
+        data.extend(1u32.to_le_bytes());
+        data.push(self.kind);
+        if self.kind != 3 {
+            data.push(self.a_to_b.into());
+        }
+        if self.kind == 47 {
+            data.push(0);
+        } // No extra transfer-hook accounts.
+        if self.v2 {
+            data.extend(10000u16.to_le_bytes());
+        } else {
+            data.push(100);
+        }
+        data.extend([0, 1]);
+        if !self.v2 {
+            data.extend(amount.to_le_bytes());
+            data.extend(minimum.to_le_bytes());
+            data.extend([0; 3]);
+        }
+        data
+    }
 }
 
 #[account]
@@ -307,7 +472,7 @@ pub struct Position {
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, InitSpace)]
 pub struct Policy {
     pub executor: Pubkey,
-    pub program: Pubkey,
+    pub venue: Pubkey,
     pub pool: Pubkey,
     pub input: Pubkey,
     pub output: Pubkey,
@@ -368,23 +533,18 @@ pub struct Swap<'info> {
     pub input_vault: Account<'info, TokenAccount>,
     #[account(mut,seeds=[b"asset",seat.key().as_ref(),output_mint.key().as_ref()],bump,token::mint=output_mint,token::authority=seat)]
     pub output_vault: Account<'info, TokenAccount>,
-    /// CHECK: devnet allowlist only.
-    #[account(executable,constraint=allowed(raydium_program.key()) @ VaultError::Selection)]
-    pub raydium_program: UncheckedAccount<'info>,
-    /// CHECK: checked by the allowlisted Raydium program.
-    pub raydium_authority: UncheckedAccount<'info>,
-    /// CHECK: checked by the allowlisted Raydium program.
-    pub amm_config: UncheckedAccount<'info>,
-    /// CHECK: checked by the allowlisted Raydium program.
-    #[account(mut,owner=raydium_program.key())]
+    /// CHECK: fixed Jupiter v6 program.
+    #[account(executable,address=JUPITER)]
+    pub jupiter: UncheckedAccount<'info>,
+    /// CHECK: fixed Jupiter event authority.
+    #[account(address=EVENT)]
+    pub event: UncheckedAccount<'info>,
+    /// CHECK: allowed venue checked against the selected route variant.
+    #[account(executable)]
+    pub venue: UncheckedAccount<'info>,
+    /// CHECK: owned by the venue and validated during the venue CPI.
+    #[account(owner=venue.key())]
     pub pool: UncheckedAccount<'info>,
-    #[account(mut,token::mint=input_mint)]
-    pub pool_input_vault: Account<'info, TokenAccount>,
-    #[account(mut,token::mint=output_mint)]
-    pub pool_output_vault: Account<'info, TokenAccount>,
-    /// CHECK: checked by the allowlisted Raydium program.
-    #[account(mut,owner=raydium_program.key())]
-    pub observation: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
 }
 #[derive(Accounts)]

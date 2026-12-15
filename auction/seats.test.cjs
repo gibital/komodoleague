@@ -2,8 +2,10 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Pool } = require('./chain.cjs');
 const seats = require('./seats.cjs');
-const { route, captureTime, installMarket } = require('./market.cjs');
-const file = process.env.KOMODO_RAYDIUM_PROGRAM_FILE;
+const { routes, defaultDirectory, installMarket } = require('./market.cjs');
+const directory = defaultDirectory();
+const route = routes[0];
+const captureTime = 1796198984;
 const local = require('node:module').createRequire(
   require('node:path').join(__dirname, '../tests/vault/package.json'),
 );
@@ -103,13 +105,13 @@ test('only a winning wallet can grant, replace and revoke a bounded schedule on 
   assert.throws(() => grant(owner, 2));
 });
 test(
-  'captured Raydium program trades only the selected seat, with owner and delegated fills',
-  { skip: !file },
+  'Jupiter via Orca trades only the selected seat, with owner and delegated fills',
+  { skip: !directory },
   () => {
     const { p, owner, rival, state } = fixture(),
       a = state(0),
       b = state(1);
-    installMarket(p.vm, file);
+    installMarket(p.vm, directory);
     const swap = (who, generation = 0n, amount = 1000000n, minimum = 1n) =>
       seats.swap(who.publicKey, a.seat, route, amount, minimum, generation);
     assert.throws(() => p.send(rival, [swap(rival)]));
@@ -118,14 +120,32 @@ test(
     const wrong = swap(owner);
     wrong.keys[5].pubkey = b.usdc;
     assert.throws(() => p.send(owner, [wrong]));
+    for (const [index, key] of [
+      [6, route.venue],
+      [7, route.pool],
+      [8, seats.JUPITER],
+      [12, a.usdc],
+    ]) {
+      const changed = swap(owner);
+      changed.keys[index].pubkey = key;
+      assert.throws(() => p.send(owner, [changed]));
+    }
+    const unsupported = swap(owner);
+    unsupported.data[unsupported.data.length - 2] = 255;
+    assert.throws(() => p.send(owner, [unsupported]));
+    assert.deepEqual(state(0), a);
     p.send(owner, [swap(owner)]);
     const after = state(0);
-    assert.equal(after.positions[0].units, a.initial - 1000000n);
+    assert.equal(after.positions[0].units, AccountLayout.decode(p.data(a.native)).amount);
+    const spent = a.initial - after.positions[0].units;
+    assert.ok(spent <= 1000000n && spent >= 999990n);
     assert.ok(after.positions[1].units > 0n);
     const policy = { amount: 1000000n, minimum: 1n, trades: 2, interval: 60, expiry: a.end };
     const grant = () =>
       p.send(owner, [seats.authorize(owner.publicKey, a.seat, route, rival.publicKey, policy)]);
     grant();
+    const otherPool = seats.swap(rival.publicKey, a.seat, routes[1], policy.amount, policy.minimum, 1n);
+    assert.throws(() => p.send(rival, [otherPool]));
     assert.throws(() => p.send(rival, [swap(rival, 1n, 2n)]));
     p.send(rival, [swap(rival, 1n)]);
     assert.throws(() => p.send(rival, [swap(rival, 1n)]));
@@ -163,7 +183,7 @@ test(
 
 test(
   'web rehearsal quotes both directions and blocks cross-seat, foreign, stale and duplicate confirmations',
-  { skip: !file },
+  { skip: !directory },
   async () => {
     const { Room } = require('./server.cjs');
     const { seal } = require('./public/seal.mjs');
@@ -173,7 +193,7 @@ test(
       ),
     );
     let time = captureTime - 900;
-    const room = new Room({ bots: false, clock: () => time, marketFile: file });
+    const room = new Room({ bots: false, clock: () => time, marketDir: directory });
     let state = room.handle('alice', 'join');
     room.handle('bob', 'join');
     const records = new Map();

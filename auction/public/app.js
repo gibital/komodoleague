@@ -428,7 +428,7 @@ function tokenAmount(value, symbol) {
 function tradePanel(egg, notice = '') {
   const seat = state.mine.find((b) => b.id === egg.id);
   const detail = seat.canTrade
-    ? '<p>Simulated swaps use a captured Raydium devnet pool. This small test pool has artificial prices and high price impact. One minute represents a trading day.</p>' +
+    ? '<p>The Jupiter router runs locally with two simulated Orca pools and practice prices. One minute represents a trading day.</p>' +
       '<label for="from">Spend</label><div class="field"><select id="from"><option>SOL</option><option>USDC</option></select><input id="quantity" inputmode="decimal" autocomplete="off" aria-label="Amount to trade" placeholder="0.00"><button id="max" class="inline">Max</button></div>' +
       '<div id="estimate" aria-live="polite"></div><button id="swap" class="submit">Preview swap</button>'
     : '<p>Trading is unavailable in this rehearsal. Your simulated funds are held in this egg’s vault.</p>';
@@ -488,19 +488,21 @@ function tradePanel(egg, notice = '') {
           const data = await request('swap', { id: egg.id, key: preview.key });
           accept(data);
           const after = data.mine.find((b) => b.id === egg.id);
+          const spent = BigInt(seat.holdings[side.value]) - BigInt(after.holdings[side.value]);
           const received = BigInt(after.holdings[out]) - BigInt(seat.holdings[out]);
           if (button.isConnected && modal.open)
             tradePanel(
               egg,
-              'Swapped ' + tokenAmount(amount, side.value) + ' for ' + tokenAmount(received, out) + '.',
+              'Swapped ' + tokenAmount(spent, side.value) + ' for ' + tokenAmount(received, out) + '.',
             );
         } else {
           const data = await request('quote', { id: egg.id, amount: String(amount), side: side.value });
           preview = data.preview;
           estimate.innerHTML =
+            row('Jupiter route', preview.route) +
             row('Estimated receipt', tokenAmount(preview.received, out)) +
             row('Minimum receipt', tokenAmount(preview.minimum, out)) +
-            '<p>1% slippage limit after this quote · Valid for 30 seconds</p>';
+            '<p>2% impact limit · 1% slippage limit after this quote · Valid for 30 seconds</p>';
           button.textContent = 'Confirm simulated swap';
         }
       } catch (error) {

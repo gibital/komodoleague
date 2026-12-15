@@ -32,7 +32,7 @@ class Room {
     seconds = 900,
     clock = now,
     draw,
-    marketFile = process.env.KOMODO_RAYDIUM_PROGRAM_FILE,
+    marketDir = market.defaultDirectory(),
   } = {}) {
     this.id = token();
     this.bots = bots;
@@ -43,8 +43,8 @@ class Room {
     this.end = this.close;
     this.offset = 0;
     this.pool = new Pool(this.chainTime(this.close), this.chainTime(this.close) + 3600, this.start);
-    this.market = Boolean(marketFile);
-    if (this.market) market.installMarket(this.pool.vm, marketFile);
+    this.market = Boolean(marketDir);
+    if (this.market) market.installMarket(this.pool.vm, marketDir);
     this.players = new Map();
     this.orders = new Map();
     this.invites = new Map();
@@ -215,12 +215,15 @@ class Room {
         try {
           order = market.quote(this.pool, bid, side, BigInt(amount));
         } catch {
-          throw new Invalid('Check the available balance and trade size. No swap was made.');
+          throw new Invalid(
+            'No eligible route. Check your balance or try a smaller trade. The impact limit is 2%.',
+          );
         }
         preview = {
           id: body.id,
           side,
           amount,
+          route: order.label,
           minimum: String(order.minimum),
           received: String(order.received),
           key: token(),
@@ -236,7 +239,7 @@ class Room {
         try {
           this.pool.send(player, [order.instruction]);
         } catch {
-          throw new Invalid('The pool changed. Preview the trade again.');
+          throw new Invalid('The route changed. Preview the trade again.');
         }
       }
     } else if (action === 'day') {
