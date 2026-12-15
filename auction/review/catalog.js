@@ -6,7 +6,7 @@ const catalog = [
       '../public/art/A034-pumice.webp',
       '../review/stages/pumice-hatchling.webp',
       '../review/stages/pumice-juvenile.webp',
-      '../review/stages/pumice-adult-v2.webp',
+      '../review/stages/pumice-adult.webp',
     ],
   },
   {
@@ -22,12 +22,11 @@ const catalog = [
   {
     id: 3,
     name: 'Mosaic',
-    previousHatchling: '../review/stages/mosaic-hatchling-v2.webp',
     sources: [
       '../public/art/A084-mosaic.webp',
       '../review/stages/mosaic-hatchling.webp',
       '../review/stages/mosaic-juvenile.webp',
-      '../review/stages/mosaic-adult-v2.webp',
+      '../review/stages/mosaic-adult.webp',
     ],
   },
   {
@@ -35,7 +34,7 @@ const catalog = [
     name: 'Pebble',
     sources: [
       '../public/art/A001-pebble.webp',
-      '../review/stages/pebble-hatchling-v2.webp',
+      '../review/stages/pebble-hatchling.webp',
       '../review/stages/pebble-juvenile.webp',
       '../review/stages/pebble-adult.webp',
     ],
@@ -43,7 +42,6 @@ const catalog = [
   {
     id: 5,
     name: 'Dewdrop',
-    previousHatchling: '../review/stages/dewdrop-hatchling-v2.webp',
     sources: [
       '../public/art/A003-dewdrop.webp',
       '../review/stages/dewdrop-hatchling.webp',
@@ -54,10 +52,9 @@ const catalog = [
   {
     id: 6,
     name: 'Skitter',
-    previousHatchling: '../review/stages/skitter-hatchling-v2.webp',
     sources: [
       '../public/art/A005-skitter.webp',
-      '../review/stages/skitter-hatchling-v3.webp',
+      '../review/stages/skitter-hatchling.webp',
       '../review/stages/skitter-juvenile.webp',
       '../review/stages/skitter-adult.webp',
     ],
@@ -67,7 +64,7 @@ const catalog = [
     name: 'Minnow',
     sources: [
       '../public/art/A007-minnow.webp',
-      '../review/stages/minnow-hatchling-v2.webp',
+      '../review/stages/minnow-hatchling.webp',
       '../review/stages/minnow-juvenile.webp',
       '../review/stages/minnow-adult.webp',
     ],
@@ -97,7 +94,7 @@ const catalog = [
     name: 'Sprig',
     sources: [
       '../public/art/A012-sprig.webp',
-      '../review/stages/sprig-hatchling-v2.webp',
+      '../review/stages/sprig-hatchling.webp',
       '../review/stages/sprig-juvenile.webp',
       '../review/stages/sprig-adult.webp',
     ],
@@ -105,10 +102,9 @@ const catalog = [
   {
     id: 11,
     name: 'Pocket',
-    previousHatchling: '../review/stages/pocket-hatchling-v3.webp',
     sources: [
       '../public/art/A014-pocket.webp',
-      '../review/stages/pocket-hatchling-v4.webp',
+      '../review/stages/pocket-hatchling.webp',
       '../review/stages/pocket-juvenile.webp',
       '../review/stages/pocket-adult.webp',
     ],
@@ -138,7 +134,7 @@ const catalog = [
     name: 'Vellum',
     sources: [
       '../public/art/A023-vellum.webp',
-      '../review/stages/vellum-hatchling-v2.webp',
+      '../review/stages/vellum-hatchling.webp',
       '../review/stages/vellum-juvenile.webp',
       '../review/stages/vellum-adult.webp',
     ],
@@ -148,7 +144,7 @@ const catalog = [
     name: 'Dapple',
     sources: [
       '../public/art/A024-dapple.webp',
-      '../review/stages/dapple-hatchling-v2.webp',
+      '../review/stages/dapple-hatchling.webp',
       '../review/stages/dapple-juvenile.webp',
       '../review/stages/dapple-adult.webp',
     ],
@@ -156,7 +152,6 @@ const catalog = [
   {
     id: 16,
     name: 'Tamarind',
-    previousHatchling: '../review/stages/tamarind-hatchling-v2.webp',
     sources: [
       '../public/art/A028-tamarind.webp',
       '../review/stages/tamarind-hatchling.webp',
@@ -179,7 +174,7 @@ const catalog = [
     name: 'Saffron',
     sources: [
       '../public/art/A036-saffron.webp',
-      '../review/stages/saffron-hatchling-v2.webp',
+      '../review/stages/saffron-hatchling.webp',
       '../review/stages/saffron-juvenile.webp',
       '../review/stages/saffron-adult.webp',
     ],
@@ -189,8 +184,8 @@ const catalog = [
     name: 'Ochre',
     sources: [
       '../public/art/A041-ochre.webp',
-      '../review/stages/ochre-hatchling-v2.webp',
-      '../review/stages/ochre-juvenile-v2.webp',
+      '../review/stages/ochre-hatchling.webp',
+      '../review/stages/ochre-juvenile.webp',
       '../review/stages/ochre-adult.webp',
     ],
   },
@@ -229,7 +224,7 @@ const catalog = [
     name: 'Harbor',
     sources: [
       '../public/art/A061-harbor.webp',
-      '../review/stages/harbor-hatchling-v2.webp',
+      '../review/stages/harbor-hatchling.webp',
       '../review/stages/harbor-juvenile.webp',
       '../review/stages/harbor-adult.webp',
     ],
@@ -237,10 +232,9 @@ const catalog = [
   {
     id: 24,
     name: 'Meridian',
-    previousHatchling: '../review/stages/meridian-hatchling-v3.webp',
     sources: [
       '../public/art/A063-meridian.webp',
-      '../review/stages/meridian-hatchling-v4.webp',
+      '../review/stages/meridian-hatchling.webp',
       '../review/stages/meridian-juvenile.webp',
       '../review/stages/meridian-adult.webp',
     ],
@@ -248,10 +242,9 @@ const catalog = [
   {
     id: 25,
     name: 'Gnomon',
-    previousHatchling: '../review/stages/gnomon-hatchling-v3.webp',
     sources: [
       '../public/art/A068-gnomon.webp',
-      '../review/stages/gnomon-hatchling-v4.webp',
+      '../review/stages/gnomon-hatchling.webp',
       '../review/stages/gnomon-juvenile.webp',
       '../review/stages/gnomon-adult.webp',
     ],
@@ -271,7 +264,7 @@ const catalog = [
     name: 'Granite',
     sources: [
       '../public/art/A076-granite.webp',
-      '../review/stages/granite-hatchling-v2.webp',
+      '../review/stages/granite-hatchling.webp',
       '../review/stages/granite-juvenile.webp',
       '../review/stages/granite-adult.webp',
     ],
@@ -283,7 +276,7 @@ const catalog = [
       '../public/art/A081-basalt.webp',
       '../review/stages/basalt-hatchling.webp',
       '../review/stages/basalt-juvenile.webp',
-      '../review/stages/basalt-adult-v2.webp',
+      '../review/stages/basalt-adult.webp',
     ],
   },
   {
@@ -291,7 +284,7 @@ const catalog = [
     name: 'Vesper',
     sources: [
       '../public/art/A098-vesper.webp',
-      '../review/stages/vesper-hatchling-v2.webp',
+      '../review/stages/vesper-hatchling.webp',
       '../review/stages/vesper-juvenile.webp',
       '../review/stages/vesper-adult.webp',
     ],
@@ -301,7 +294,7 @@ const catalog = [
     name: 'Onyx',
     sources: [
       '../public/art/A099-onyx.webp',
-      '../review/stages/onyx-hatchling-v2.webp',
+      '../review/stages/onyx-hatchling.webp',
       '../review/stages/onyx-juvenile.webp',
       '../review/stages/onyx-adult.webp',
     ],

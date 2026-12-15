@@ -2,7 +2,6 @@
 const $ = (id) => document.getElementById(id);
 const stages = ['Egg', 'Hatchling', 'Juvenile', 'Adult'];
 const choices = ['Pending', 'Revise', 'Approved'];
-const revision = /-v\d+\.webp$/;
 const key = 'komodo.clutch.01.art.v1';
 const warn = () => {
   $('warning').textContent = 'Local storage unavailable. Export notes before leaving this page.';
@@ -37,9 +36,7 @@ function update() {
   review.forEach(({ id, decision }, i) => {
     const article = $('row-' + id);
     const filter = $('show').value;
-    if (filter === 'hatchlings') article.hidden = !catalog[i].previousHatchling;
-    else if (filter === 'updated') article.hidden = !catalog[i].sources.some((source) => revision.test(source));
-    else article.hidden = filter !== 'all' && decision !== filter;
+    article.hidden = filter !== 'all' && decision !== filter;
     if (!article.hidden) visible++;
     for (const b of article.querySelectorAll('[data-choice]'))
       b.setAttribute('aria-pressed', String(b.dataset.choice === decision));
@@ -53,23 +50,9 @@ function inspect(index) {
   const entry = catalog[Math.floor(index / 4)],
     stage = index % 4;
   const source = entry.sources[stage];
-  const revised = revision.test(source);
-  const previous = stage === 1 && entry.previousHatchling;
-  function showImage(version) {
-    const original = version === 'original';
-    const prior = version === 'previous';
-    const label = prior ? 'Previous' : original ? 'Original' : revised ? 'Updated' : previous ? 'Restored' : '';
-    $('caption').textContent = [entry.name, stages[stage], label].filter(Boolean).join(' · ');
-    $('large').alt = $('caption').textContent;
-    $('large').src = prior ? previous : original ? source.replace(revision, '.webp') : source;
-    $('previousArt').hidden = !previous;
-    $('previousArt').textContent = prior ? 'Show current' : 'Show previous';
-    $('previousArt').onclick = () => showImage(prior ? 'current' : 'previous');
-    $('compare').hidden = !revised;
-    $('compare').textContent = original ? 'Show update' : 'Show original';
-    $('compare').onclick = () => showImage(original ? 'current' : 'original');
-  }
-  showImage('current');
+  $('caption').textContent = entry.name + ' · ' + stages[stage];
+  $('large').alt = $('caption').textContent;
+  $('large').src = source;
   $('position').textContent = current + 1 + ' / ' + catalog.length * 4;
   $('prev').disabled = index === 0;
   $('next').disabled = index === catalog.length * 4 - 1;
@@ -84,7 +67,7 @@ $('viewer').onkeydown = (event) => {
     inspect(current + (event.key === 'ArrowRight' ? 1 : -1));
   }
 };
-catalog.forEach(({ id, name, sources, previousHatchling }, i) => {
+catalog.forEach(({ id, name, sources }, i) => {
   const entry = review[i],
     number = String(id).padStart(2, '0');
   $('jump').add(new Option(number + ' · ' + name, id));
@@ -139,13 +122,6 @@ catalog.forEach(({ id, name, sources, previousHatchling }, i) => {
       stages[j] +
       '"></button>';
     figure.querySelector('button').onclick = () => inspect(i * 4 + j);
-    const restored = j === 1 && previousHatchling && !revision.test(source);
-    if (revision.test(source) || restored) {
-      const badge = document.createElement('span');
-      badge.className = 'revision';
-      badge.textContent = restored ? 'Restored' : 'Updated';
-      figure.querySelector('button').append(badge);
-    }
     article.querySelector('.images').append(figure);
   });
   $('rows').append(article);
@@ -176,10 +152,4 @@ $('export').onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 };
-function applyFilterLink() {
-  const filter = location.hash.slice(1);
-  $('show').value = ['updated', 'hatchlings'].includes(filter) ? filter : 'all';
-  update();
-}
-window.addEventListener('hashchange', applyFilterLink);
-applyFilterLink();
+update();

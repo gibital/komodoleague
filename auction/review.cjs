@@ -10,8 +10,7 @@ const types = {
   '.css': 'text/css',
   '.html': 'text/html; charset=utf-8',
 };
-// Resolve each request against a fixed set of public paths. New revisions
-// can be added while the reviewer is running.
+// Read the current artwork on each request so a refresh picks up replacements.
 const allowed = /^\/(?:review\/(?:index\.html|catalog\.js|review\.(?:css|js)|stages\/[a-z0-9-]+\.webp)|public\/(?:art\/[a-zA-Z0-9-]+\.(?:png|webp)|type\/[a-z-]+\.woff2))$/;
 const app = createServer((req, res) => {
   if (!['localhost:4198', '127.0.0.1:4198'].includes(req.headers.host) || req.method !== 'GET')

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { existsSync, readFileSync } = require('node:fs');
+const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const catalog = require('./review/catalog.js');
 const { Pool, TICK } = require('./chain.cjs');
@@ -258,10 +258,9 @@ test('two browsers submit only proofs, replay safely, settle and receive private
       assert.equal(response.status, 200);
       const image = Buffer.from(await response.arrayBuffer());
       assert.equal(image.toString('ascii', 8, 12), 'WEBP');
-      const stem = join(__dirname, 'review/stages', egg.name.toLowerCase() + '-' + stage);
-      const expected = join(__dirname, 'review', entry.sources[index + 1]);
-      assert.ok(existsSync(stem + '.webp'), stem);
-      assert.equal(expected.replace(/-v\d+\.webp$/, '.webp'), stem + '.webp');
+      const filename = egg.name.toLowerCase() + '-' + stage + '.webp';
+      assert.equal(entry.sources[index + 1], '../review/stages/' + filename);
+      const expected = join(__dirname, 'review/stages', filename);
       assert.ok(image.equals(readFileSync(expected)), expected);
     }
   }
