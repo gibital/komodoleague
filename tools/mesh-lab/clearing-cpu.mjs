@@ -1,0 +1,143 @@
+// A software z-buffer for the same indexed triangles seen by Three.js.
+// Only rasterize on input. WebGL and CPU share all camera and picking math.
+import { Matrix4 } from '../../mobile/node_modules/three/build/three.module.js';
+
+const stride = 8;
+const wrap = (x) => x - Math.floor(x);
+export function raster(mesh, camera, image, depth, texture, scratch) {
+  const { width, height, data } = image;
+  const { position, uv, color } = mesh.geometry.attributes;
+  const m = new Matrix4()
+    .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    .multiply(mesh.matrixWorld).elements;
+  const v = scratch;
+  for (let i = 0, k = 0; i < position.count; i++, k += stride) {
+    const x = position.getX(i),
+      y = position.getY(i),
+      z = position.getZ(i);
+    const w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+    v[k] = (1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) * w) * 0.5 * width;
+    v[k + 1] = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) * w) * 0.5 * height;
+    v[k + 2] = w;
+    v[k + 3] = uv.getX(i) * w;
+    v[k + 4] = uv.getY(i) * w;
+    v[k + 5] = Math.sqrt(color.getX(i));
+    v[k + 6] = Math.sqrt(color.getY(i));
+    v[k + 7] = Math.sqrt(color.getZ(i));
+  }
+  const index = mesh.geometry.index.array;
+
+  const gain = mesh.material.color;
+  const rr = Math.sqrt(gain.r),
+    gg = Math.sqrt(gain.g),
+    bb = Math.sqrt(gain.b);
+  for (let i = 0; i < index.length; i += 3) {
+    const a = index[i] * stride,
+      b = index[i + 1] * stride,
+      c = index[i + 2] * stride;
+    if (v[a + 2] <= 0 || v[b + 2] <= 0 || v[c + 2] <= 0) continue;
+    const ax = v[a],
+      ay = v[a + 1],
+      bx = v[b],
+      by = v[b + 1],
+      cx = v[c],
+      cy = v[c + 1];
+    const left = Math.max(0, Math.ceil(Math.min(ax, bx, cx))),
+      right = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx)));
+    const top = Math.max(0, Math.ceil(Math.min(ay, by, cy))),
+      bottom = Math.min(height - 1, Math.floor(Math.max(ay, by, cy)));
+    if (left > right || top > bottom) continue;
+    const det = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (!det) continue;
+    // Pick a mip level from the projected texel density. Tiny triangles
+    // otherwise alias strongly in the soil and on the far side of the clearing.
+    let level = 0;
+    if (texture) {
+      const u = v[a + 3] / v[a + 2],
+        t = v[a + 4] / v[a + 2];
+      const uvArea = Math.abs(
+        (v[b + 3] / v[b + 2] - u) * (v[c + 4] / v[c + 2] - t) -
+          (v[c + 3] / v[c + 2] - u) * (v[b + 4] / v[b + 2] - t),
+      );
+      const density = (uvArea * texture[0].width * texture[0].height) / Math.abs(det);
+      level = Math.max(0, Math.min(texture.length - 1, Math.round(0.5 * Math.log2(1 + density))));
+    }
+    const surface = texture?.[level],
+      pixels = surface?.data;
+    for (let y = top; y <= bottom; y++)
+      for (let x = left; x <= right; x++) {
+        const B = ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / det;
+        const C = ((y - ay) * (bx - ax) - (x - ax) * (by - ay)) / det;
+        const A = 1 - B - C;
+        if (A < 0 || B < 0 || C < 0) continue;
+        const p = y * width + x,
+          z = A * v[a + 2] + B * v[b + 2] + C * v[c + 2];
+        if (depth[p] >= z || z > 12.5) continue;
+        let r = 255,
+          g = 255,
+          bv = 255;
+        if (pixels) {
+          const u = (A * v[a + 3] + B * v[b + 3] + C * v[c + 3]) / z;
+          const t = (A * v[a + 4] + B * v[b + 4] + C * v[c + 4]) / z;
+          const j =
+            4 *
+            (Math.floor(wrap(1 - t) * surface.height) * surface.width + Math.floor(wrap(u) * surface.width));
+          if (pixels[j + 3] < 113) continue;
+          r = pixels[j];
+          g = pixels[j + 1];
+          bv = pixels[j + 2];
+        }
+        depth[p] = z;
+        data[p * 4] = r * rr * (A * v[a + 5] + B * v[b + 5] + C * v[c + 5]);
+        data[p * 4 + 1] = g * gg * (A * v[a + 6] + B * v[b + 6] + C * v[c + 6]);
+        data[p * 4 + 2] = bv * bb * (A * v[a + 7] + B * v[b + 7] + C * v[c + 7]);
+        data[p * 4 + 3] =
+          color.itemSize === 4
+            ? 255 * (A * color.getW(index[i]) + B * color.getW(index[i + 1]) + C * color.getW(index[i + 2]))
+            : 255;
+      }
+  }
+}
+export function software(scene, canvas, create = () => document.createElement('canvas')) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw Error('Canvas 2D unavailable');
+  const textures = new Map();
+  let max = 0;
+  for (const mesh of scene.children) {
+    if (!mesh.isMesh) continue;
+    max = Math.max(max, mesh.geometry.attributes.position.count);
+    const map = mesh.material.map;
+    if (!map || textures.has(map)) continue;
+    const off = create();
+    const img = map.image;
+    const ratio = Math.min(1, (mesh.userData.egg ? 440 : 940) / img.width);
+    off.width = Math.round(img.width * ratio);
+    off.height = Math.round(img.height * ratio);
+    const c = off.getContext('2d');
+    const levels = [];
+    c.imageSmoothingQuality = 'high';
+    for (let size = off.width; size >= 32; size = Math.floor(size / 2)) {
+      const h = Math.round((off.height * size) / off.width);
+      c.clearRect(0, 0, size, h);
+      c.drawImage(img, 0, 0, size, h);
+      levels.push(c.getImageData(0, 0, size, h));
+    }
+    textures.set(map, levels);
+  }
+  const scratch = new Float32Array(stride * max);
+  let image, depth;
+  return (camera) => {
+    const { width, height } = canvas;
+    if (image?.width !== width || image.height !== height) {
+      image = ctx.createImageData(width, height);
+      depth = new Float32Array(width * height);
+    }
+    depth.fill(0);
+    image.data.fill(0);
+    scene.updateMatrixWorld(true);
+    for (const mesh of scene.children)
+      if (mesh.visible && mesh.isMesh)
+        raster(mesh, camera, image, depth, textures.get(mesh.material.map), scratch);
+    ctx.putImageData(image, 0, 0);
+  };
+}

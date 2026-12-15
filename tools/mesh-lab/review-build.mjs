@@ -107,6 +107,8 @@ if (!process.argv.includes('--ui')) {
   }
 }
 if (!process.argv.includes('--assets')) {
+  await build({absWorkingDir:process.cwd(),entryPoints:['tools/mesh-lab/clearing-viewer.mjs'],
+    outfile:'auction/public/build/clearing.mjs',bundle:true,format:'esm',minify:true,legalComments:'inline',target:'es2020'});
   for (const [file,format] of [['viewer.js','iife'],['league.mjs','esm']]) {
     await build({absWorkingDir:process.cwd(),entryPoints:['tools/mesh-lab/review-viewer.mjs'],outfile:dest+'/'+file,
       bundle:true,format,minify:true,legalComments:'inline',target:'es2020'});

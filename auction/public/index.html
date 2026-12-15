@@ -8,6 +8,7 @@
     <link rel="icon" href="/art/mark.png" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/markets.css" />
+    <link rel="stylesheet" href="/clearing.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -173,12 +174,47 @@
           <div class="flex heading">
             <h2 id="title">All eggs</h2>
             <div class="tools">
+              <button id="change-view">3D clearing ↗</button>
               <button id="all" aria-pressed="true">All 30</button
               ><button id="filter" aria-pressed="false">My bids</button>
             </div>
           </div>
           <div id="ledger"></div>
           <div id="auction-layout">
+            <section id="clearing" hidden aria-label="The first clutch in 3D">
+              <div id="nest-stage">
+                <span id="nest-mist" aria-hidden="true"></span>
+                <canvas id="nest-canvas" tabindex="0" aria-label="Select an egg or use left and right arrows to browse. Home clears the selection."></canvas>
+                <span id="nest-hint" hidden></span>
+                <div id="nest-stamp"><span class="label">Sealed auction · Simulated SOL</span>
+                  <span>Closes in <strong id="nest-clock"></strong></span></div>
+                <div id="nest-message" role="status">
+                  <p id="nest-status">Preparing the clearing…</p>
+                  <div id="nest-recovery" hidden>
+                    <button id="nest-retry">Retry WebGL</button>
+                    <button id="nest-cpu" class="primary">Use CPU renderer</button>
+                    <button id="nest-flat">View catalogue</button>
+                  </div>
+                </div>
+
+              </div>
+              <div id="nest-controls">
+                <button id="nest-prev" aria-label="Previous egg">←</button>
+                <select id="nest-list" aria-label="Find an egg"></select>
+                <button id="nest-next" aria-label="Next egg">→</button>
+                <button id="nest-home" hidden>Overview</button>
+                <span id="nest-instructions">Select an egg to bid</span>
+                <span id="nest-mode"></span>
+              </div>
+            </section>
+            <aside id="nest-intro" hidden>
+              <span class="label">Season auction · Simulated SOL</span>
+              <h3>Choose your egg</h3>
+              <p>Each egg holds one seat in the trading league. Select a shell to see its markings and place a sealed bid.</p>
+              <span class="label">Tournament prize pool</span>
+              <strong id="nest-prize"></strong>
+              <p id="nest-prize-note"></p>
+            </aside>
             <div id="grid"></div>
             <aside id="bid-panel" aria-labelledby="bid-title" hidden>
               <div class="bid-cover">

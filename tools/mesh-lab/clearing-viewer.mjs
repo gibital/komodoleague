@@ -1,0 +1,253 @@
+import * as T from '../../mobile/node_modules/three/build/three.module.js';
+import { buildWorld, cameraFor, highlight } from './clearing-world.mjs';
+import { software } from './clearing-cpu.mjs';
+
+const clamp = T.MathUtils.clamp;
+const $ = (id) => document.getElementById(id);
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function particles(scene) {
+  const pos = [];
+  for (let i = 0; i < 180; i++)
+    pos.push(7 * Math.sin(i * 7.03), 1.1 + Math.sin(i * 19.3) * 1.2, 4 * Math.sin(i * 2.1));
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  const motes = new T.Points(
+    geo,
+    new T.PointsMaterial({
+      size: 0.026,
+      color: 0xffe29d,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    }),
+  );
+  scene.add(motes);
+  return motes;
+}
+
+export async function mount({ eggs, seed, choose, failed, cpu }) {
+  const canvas = $('nest-canvas'),
+    stage = $('nest-stage');
+  const listeners = new AbortController();
+  const on = (node, event, fn) => node.addEventListener(event, fn, { signal: listeners.signal });
+  let renderer,
+    world,
+    raf,
+    disposed = false,
+    observer,
+    viewObserver;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    listeners.abort();
+    cancelAnimationFrame(raf);
+    observer?.disconnect();
+    viewObserver?.disconnect();
+    world?.scene.traverse((obj) => {
+      obj.geometry?.dispose();
+      obj.material?.dispose();
+      obj.shadow?.dispose();
+    });
+    for (const texture of assets) texture.dispose();
+    renderer?.dispose();
+  };
+  const assets = [];
+  try {
+    if (!cpu) {
+      let error = '';
+      on(canvas, 'webglcontextcreationerror', (e) => (error = e.statusMessage));
+      const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
+      if (!context) throw Error('WebGL 2 is unavailable. ' + error);
+      renderer = new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = T.PCFSoftShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+      renderer.debug.onShaderError = (gl, program, vs, fs) => {
+        throw Error(
+          gl.getProgramInfoLog(program) || gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs) || 'Shader error',
+        );
+      };
+      on(canvas, 'webglcontextlost', (event) => {
+        event.preventDefault();
+        dispose();
+        failed('WebGL lost the graphics context.');
+      });
+    }
+    const loader = new T.TextureLoader();
+    async function get(url) {
+      const map = await loader.loadAsync(url).catch(() => {
+        throw Error('Missing texture ' + url);
+      });
+      if (disposed) {
+        map.dispose();
+        throw Error('Loading interrupted');
+      }
+      assets.push(map);
+      map.colorSpace = T.SRGBColorSpace;
+      return map;
+    }
+    const [soil, understory, ...shells] = await Promise.all([
+      get('/clearing/soil.webp'),
+      get('/clearing/understory.webp'),
+      ...eggs.map((e) => get(e.image)),
+    ]);
+    soil.wrapS = soil.wrapT = T.RepeatWrapping;
+    soil.anisotropy = 4;
+    world = buildWorld(eggs, seed, { soil, understory, eggs: shells });
+    let camera;
+    const softwareDraw = cpu ? software(world.scene, canvas) : null;
+    const motes = cpu ? null : particles(world.scene);
+    const wind = { value: 0 };
+    if (!cpu)
+      for (const plant of [world.foliage, world.leaves]) {
+        plant.material.onBeforeCompile = (shader) => {
+          shader.uniforms.wind = wind;
+          shader.vertexShader =
+            'uniform float wind; attribute float flex;\n' +
+            shader.vertexShader.replace(
+              '#include <begin_vertex>',
+              '#include <begin_vertex>\n transformed.x += .043 * sin(wind+position.x*1.8+position.z)*flex;',
+            );
+        };
+      }
+    const ray = new T.Raycaster();
+    let focus,
+      active = true,
+      dirty = true,
+      previous = 0;
+    let choices = new Set(eggs.map((e) => e.id));
+    function wake() {
+      if (!raf && !disposed && active && !document.hidden) raf = requestAnimationFrame(draw);
+    }
+    function draw(now) {
+      raf = undefined;
+      if (disposed || !active || document.hidden) return;
+      const animate = !cpu && !reduced();
+      if (!dirty && !animate) return;
+      if (!dirty && now - previous < 40) {
+        wake();
+        return;
+      }
+      try {
+        if (cpu) softwareDraw(camera);
+        else {
+          wind.value = animate ? now * 0.0011 : 0;
+          motes.position.y = Math.sin(wind.value * 0.4) * 0.3;
+          motes.position.x = Math.cos(wind.value * 0.5) * 0.48;
+          renderer.render(world.scene, camera);
+        }
+        previous = now;
+        dirty = false;
+        if (animate) wake();
+      } catch (error) {
+        dispose();
+        failed(error.message);
+      }
+    }
+    function resize() {
+      const w = stage.clientWidth,
+        h = stage.clientHeight;
+      if (!w || !h) return;
+      const scale = cpu
+        ? Math.min(1, 900 / Math.max(w, h))
+        : Math.min(window.devicePixelRatio || 1, 1.65, 1800 / Math.max(w, h));
+      const width = Math.round(w * scale),
+        height = Math.round(h * scale);
+      if (cpu) {
+        canvas.width = width;
+        canvas.height = height;
+      } else renderer.setSize(width, height, false);
+      camera = cameraFor(world, width / height).camera;
+      highlight(world, camera, focus, choices);
+      dirty = true;
+      wake();
+    }
+    function pick(e) {
+      if (!camera) return;
+      const box = canvas.getBoundingClientRect();
+      const x = e.clientX - box.left,
+        y = e.clientY - box.top;
+      ray.setFromCamera({ x: (2 * x) / box.width - 1, y: 1 - (2 * y) / box.height }, camera);
+      const hit = ray.intersectObjects(world.shells, false)[0];
+      if (hit) return hit.object.userData.egg;
+      // Extend small touch targets to the closest visible center.
+      if (e.pointerType === 'touch') {
+        let nearest,
+          dist = 22;
+        for (const mesh of world.shells) {
+          const v = mesh.position.clone().project(camera);
+          const d = Math.hypot(x - ((v.x + 1) * box.width) / 2, y - ((1 - v.y) * box.height) / 2);
+          if (v.z < 1 && v.z > 0 && d < dist) {
+            dist = d;
+            nearest = mesh.userData.egg;
+          }
+        }
+        return nearest;
+      }
+    }
+    const tip = $('nest-hint');
+    let press;
+    on(canvas, 'pointerdown', (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      press = { x: e.clientX, y: e.clientY };
+      tip.hidden = true;
+    });
+    on(canvas, 'pointermove', (e) => {
+      if (!e.isPrimary) return;
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) press = null;
+      if (e.pointerType === 'touch') return;
+      const p = pick(e);
+      const over = p && choices.has(p.id);
+      canvas.style.cursor = over ? 'pointer' : 'default';
+      tip.hidden = !over;
+      if (over) {
+        tip.textContent = p.name;
+        tip.style.left = clamp(e.offsetX, 65, canvas.clientWidth - 65) + 'px';
+        tip.style.top = Math.max(46, e.offsetY) + 'px';
+      }
+    });
+    on(canvas, 'pointerleave', () => {
+      tip.hidden = true;
+      press = null;
+    });
+    on(canvas, 'pointercancel', () => (press = null));
+    on(canvas, 'pointerup', (e) => {
+      if (!e.isPrimary || !press) return;
+      const start = press;
+      press = null;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return;
+      const p = pick(e);
+      if (p && choices.has(p.id) && focus !== p.id) choose(p.id);
+    });
+    on(canvas, 'keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) return;
+      e.preventDefault();
+      $(e.key === 'Home' ? 'nest-home' : e.key === 'ArrowRight' ? 'nest-next' : 'nest-prev').click();
+      canvas.focus({ preventScroll: true });
+    });
+    on(document, 'visibilitychange', wake);
+    observer = new ResizeObserver(resize);
+    observer.observe(stage);
+    viewObserver = new IntersectionObserver((entries) => {
+      active = entries[0].isIntersecting;
+      if (active) wake();
+    });
+    viewObserver.observe(stage);
+    resize();
+    return {
+      dispose,
+      update(id, ids, reset = false) {
+        choices = new Set(ids);
+        if (camera) highlight(world, camera, id, choices);
+        if (id !== focus || reset) tip.hidden = true;
+        focus = id;
+        dirty = true;
+        wake();
+      },
+    };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}

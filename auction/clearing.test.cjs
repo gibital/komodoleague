@@ -1,0 +1,88 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { layout, cameraFor, buildWorld, highlight } = require('../tools/mesh-lab/clearing-world.mjs');
+const { Raycaster, Vector3 } = require('../mobile/node_modules/three');
+const eggs = require('./review/catalog.js').map(({ name }, id) => ({ name, id }));
+
+test('season layouts mix close groups and isolated eggs without overlapping tilted shells', () => {
+  assert.deepEqual(layout(eggs, 'first'), layout(eggs, 'first'));
+  assert.notDeepEqual(layout(eggs, 'first'), layout(eggs, 'second'));
+  for (let i = 0; i < 32; i++) {
+    const slots = layout(eggs, 'test' + i);
+    assert.deepEqual(
+      slots.map((s) => s.id),
+      eggs.map((e) => e.id),
+    );
+    const distances = slots.map((a) => {
+      let nearest = Infinity;
+      for (const b of slots) {
+        if (a.id === b.id) continue;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        // Bound by the long radii even when both shells lean into the gap.
+        assert.ok(d > a.ry + b.ry + 0.09, a.name + ' touching ' + b.name);
+        nearest = Math.min(nearest, d);
+      }
+      return nearest;
+    });
+    assert.ok(distances.filter((d) => d < 1.86).length >= 12);
+    assert.ok(distances.filter((d) => d > 2.2).length >= 3);
+    assert.ok(slots.some((s) => Math.hypot(s.x / 8.75, s.z / 5.3) < 0.5));
+  }
+});
+
+test('every egg remains visible and selectable through the foreground foliage', () => {
+  const ray = new Raycaster();
+  for (const seed of ['first', 'second', 'third']) {
+    const world = buildWorld(eggs, seed, { eggs: eggs.map(() => null), understory: null, soil: null });
+    const objects = world.scene.children.filter((m) => m.isMesh);
+    for (const aspect of [0.55, 0.94, 1, 1.6, 2.4]) {
+      const { camera } = cameraFor(world, aspect);
+      for (const shell of world.shells) {
+        const p = shell.position.clone().project(camera);
+        assert.ok(Math.abs(p.x) < (aspect < 0.94 ? 0.9 : 0.82) && Math.abs(p.y) < 0.92);
+        const tip = shell.position
+          .clone()
+          .addScaledVector(camera.up.clone().applyQuaternion(camera.quaternion), shell.userData.egg.ry);
+        assert.ok((1 - tip.project(camera).y) / 2 >= 0.45, shell.name + ' enters the backdrop blend');
+        ray.setFromCamera(p, camera);
+        assert.equal(ray.intersectObjects(objects, false)[0]?.object.name, shell.name);
+      }
+    }
+  }
+});
+
+test('highlighting every egg in turn leaves the framing and shell positions fixed', () => {
+  const world = buildWorld(eggs, 'first', { eggs: eggs.map(() => null), understory: null, soil: null });
+  const { camera } = cameraFor(world, 1.4);
+  const choices = new Set(eggs.map((e) => e.id));
+  const project = () => world.shells.map((m) => m.position.clone().project(camera));
+  const initial = project();
+  const colors = world.shells.map((m) => m.geometry.attributes.color.array.slice());
+  for (const { id } of eggs) {
+    highlight(world, camera, id, choices);
+    assert.deepEqual(project(), initial);
+    assert.notDeepEqual(world.shells[id].geometry.attributes.color.array, colors[id]);
+  }
+  highlight(world, camera, undefined, choices);
+  for (const { id } of eggs) assert.deepEqual(world.shells[id].geometry.attributes.color.array, colors[id]);
+});
+
+test('every shell rests partly below the visible soil at its lowest point', () => {
+  const ray = new Raycaster();
+  ray.ray.direction.set(0, -1, 0);
+  const point = new Vector3();
+  for (const seed of ['first', 'second', 'third']) {
+    const world = buildWorld(eggs, seed, { eggs: eggs.map(() => null), understory: null, soil: null });
+    for (const shell of world.shells) {
+      const position = shell.geometry.attributes.position;
+      const bottom = new Vector3(0, Infinity, 0);
+      for (let i = 0; i < position.count; i++) {
+        point.fromBufferAttribute(position, i).applyMatrix4(shell.matrixWorld);
+        if (point.y < bottom.y) bottom.copy(point);
+      }
+      ray.ray.origin.set(bottom.x, 3, bottom.z);
+      const soil = ray.intersectObject(world.floor, false)[0].point;
+      assert.ok(soil.y > bottom.y && soil.y < shell.position.y, shell.name + ' must meet the terrain');
+    }
+  }
+});

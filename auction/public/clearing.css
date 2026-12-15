@@ -1,0 +1,293 @@
+#nest-wrap:empty {
+  display: none;
+}
+#nest-wrap {
+  width: min(96%, 1580px);
+}
+#catalogue.in-clearing {
+  padding: 16px 0 20px;
+}
+.in-clearing .heading {
+  margin: 0 0 14px;
+}
+.in-clearing .heading h2 {
+  font-size: clamp(32px, 3.6vw, 54px);
+}
+#clearing {
+  container-type: inline-size;
+  min-width: 0;
+  background: #10241a;
+  color: var(--paper);
+  border-radius: 20px;
+  overflow: hidden;
+}
+#nest-stage {
+  position: relative;
+  height: clamp(410px, 72svh, 940px);
+  min-height: 58cqw;
+  background:
+    linear-gradient(transparent 44%, #09180d99 78%, #09180dcd),
+    #101b11 url('/clearing/soil.webp') center / 540px;
+  isolation: isolate;
+  overflow: hidden;
+}
+/* Match the painted treeline to the back of the 3D ground at every width.
+   The panorama's dirt starts 53% of the way down the image. */
+#nest-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 29%;
+  pointer-events: none;
+  background: url('/clearing/horizon.webp') 62% 15% / cover no-repeat;
+  mask-image: linear-gradient(black 76%, transparent);
+}
+#nest-mist {
+  position: absolute;
+  inset: 0 -14%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 26% 5% at 38% 22%, #ffebbd61, transparent),
+    radial-gradient(ellipse 21% 4% at 68% 19%, #ffefd63b, transparent),
+    radial-gradient(ellipse 24% 7% at 55% 28%, #ffedc948, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #nest-mist {
+    animation: valley-mist 24s ease-in-out alternate infinite;
+  }
+}
+@keyframes valley-mist {
+  from {
+    transform: translateX(-6%);
+    opacity: 0.48;
+  }
+  to {
+    transform: translateX(7%);
+    opacity: 0.94;
+  }
+}
+#nest-stage::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 56%, transparent 50%, #0716102b 78%, #03120988 100%),
+    linear-gradient(transparent 85%, #07130e77);
+}
+#nest-canvas {
+  position: relative;
+  mask-image: linear-gradient(transparent 34%, black 40%);
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: manipulation;
+}
+#nest-canvas:focus-visible {
+  outline: 3px solid var(--lime);
+  outline-offset: -4px;
+}
+
+#nest-hint,
+#nest-stamp,
+#nest-message {
+  z-index: 1;
+  position: absolute;
+  background: #091b14db;
+  border: 1px solid #ffffff35;
+  backdrop-filter: blur(12px);
+  border-radius: 13px;
+  color: var(--paper);
+}
+#nest-stamp {
+  left: 16px;
+  top: 16px;
+  padding: 12px 16px;
+  pointer-events: none;
+  font-size: 0.85rem;
+}
+#nest-stamp strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+#nest-stamp .label {
+  font-size: 0.62rem;
+  color: var(--lime);
+  margin-bottom: 3px;
+}
+#nest-hint {
+  padding: 5px 12px;
+  font-size: 0.84rem;
+  transform: translate(-50%, calc(-100% - 10px));
+  pointer-events: none;
+}
+#nest-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+}
+#nest-controls button {
+  min-width: 44px;
+  border-radius: 50%;
+  font-size: 1.15rem;
+  background: #ffffff14;
+}
+#nest-controls button:hover {
+  color: var(--lime);
+}
+#nest-list {
+  min-width: 0;
+  min-height: 44px;
+  background: var(--paper);
+  border: 0;
+  color: var(--pine);
+  font: inherit;
+  border-radius: 10px;
+  padding: 0 10px;
+}
+#nest-instructions {
+  margin-left: 10px;
+}
+#nest-mode {
+  color: #b3c7b3;
+  margin-left: auto;
+  font-size: 0.78rem;
+}
+#nest-message {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(90%, 460px);
+  text-align: center;
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+#nest-status {
+  margin: 0;
+}
+#nest-recovery {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+#nest-recovery button {
+  font-size: 0.85rem;
+}
+#nest-controls #nest-home {
+  border-radius: 12px;
+  padding: 0 12px;
+  font-size: inherit;
+}
+@media (max-width: 370px) {
+  #nest-controls #nest-home {
+    display: none;
+  }
+}
+#nest-intro {
+  border-radius: 18px;
+  background: #e6ecdc;
+  padding: clamp(20px, 2.4vw, 38px);
+}
+#nest-intro h3 {
+  margin: 18px 0 0;
+  font: 600 clamp(32px, 3.3vw, 52px) / 1 var(--serif);
+}
+#nest-intro p {
+  margin: 12px 0 32px;
+  color: var(--muted);
+}
+#nest-intro #nest-prize-note {
+  margin-bottom: 0;
+  font-size: 0.85rem;
+}
+#nest-prize {
+  display: block;
+  font-size: 1.8rem;
+}
+.in-clearing .bid-cover {
+  height: clamp(190px, 29dvh, 320px);
+}
+.in-clearing #bid-title {
+  font-size: 40px;
+}
+.in-clearing #auction-layout {
+  scroll-margin: 10px;
+}
+@media (min-width: 891px) {
+  .in-clearing #clearing {
+    position: sticky;
+    top: 10px;
+  }
+  .in-clearing #auction-layout,
+  .in-clearing #auction-layout.selecting {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(348px, 30vw, 422px);
+    align-items: start;
+    gap: 16px;
+  }
+}
+@media (max-width: 1120px) {
+  #nest-instructions {
+    display: none;
+  }
+}
+@media (max-width: 890px) {
+  .in-clearing #bid-panel {
+    margin-top: 12px;
+  }
+  #nest-intro {
+    display: none;
+  }
+  #nest-instructions {
+    display: none;
+  }
+  #nest-stage {
+    height: clamp(420px, 62svh, 670px);
+  }
+
+  #nest-controls {
+    padding: 8px;
+    gap: 6px;
+  }
+  #nest-list {
+    flex: 1;
+  }
+  #nest-stamp {
+    padding: 6px 10px;
+    left: 10px;
+    top: 10px;
+    font-size: 0.78rem;
+  }
+  #nest-stamp .label {
+    font-size: 0.55rem;
+  }
+
+  .heading {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 520px) {
+  #nest-wrap {
+    width: 94%;
+  }
+  #nest-mode {
+    display: none;
+  }
+  #nest-list {
+    padding: 0 4px;
+    font-size: 0.78rem;
+  }
+  .in-clearing .heading {
+    gap: 0;
+  }
+  .in-clearing .heading .tools {
+    width: 100%;
+  }
+  #nest-stamp .label {
+    display: none;
+  }
+}

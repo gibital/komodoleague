@@ -547,7 +547,7 @@ function createServer(options = {}) {
           return res.end();
         }
         const pathname = req.url.split('?', 1)[0];
-        const file = pathname === '/' ? '/index.html' : pathname;
+        const file = pathname === '/' || pathname === '/clearing' ? '/index.html' : pathname;
         if (models.has(file) || file === '/models/league.mjs') {
           const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
           const path = join(builds, file.slice('/models/'.length));
