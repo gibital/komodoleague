@@ -1,3 +1,4 @@
+import { wallets } from './wallet.mjs';
 import { parseTicks, seal } from './seal.mjs';
 const $ = (id) => document.getElementById(id);
 const modal = $('modal');
@@ -45,10 +46,26 @@ function accept(data) {
   if (!data.reader)
     throw Error('This tab is connected to an older rehearsal. Open the updated auction server.');
   const changed = state && state.phase !== data.phase;
+  const signedOut = state?.identity && state.identity.address !== data.identity?.address;
+  if (signedOut || state?.room !== data.room) {
+    unsubscribe?.();
+    unsubscribe = undefined;
+    activeRoom = undefined;
+    tradeKey = null;
+  }
+  if (changed || signedOut || state?.room !== data.room) {
+    walletPanel(false);
+    modal.close();
+    $('panel').replaceChildren();
+  }
   state = data;
   baseTime = Date.now();
-  if (changed) modal.close();
-  if (data.phase === 'closed' && changed) filter = false;
+
+  if (data.phase === 'closed' && changed) {
+    filter = false;
+    history.replaceState(null, '', '?room=' + data.room);
+    window.scrollTo(0, 0);
+  }
 }
 async function run(task) {
   if (busy) return;
@@ -70,10 +87,10 @@ function start(room, bots = true, authResult, ref) {
     const data = await request(room ? 'join' : 'create', { room, bots, ref });
     accept(data);
     filter = false;
-    history.replaceState(null, '', '/?room=' + data.room);
+    history.replaceState(null, '', '/?room=' + data.room + (room && data.results ? location.hash : ''));
     modal.close();
     window.scrollTo(0, 0);
-    if (authResult) {
+    if (authResult && !data.results) {
       const outcome = new Map([
         ['connected', 'Your X handle will appear alongside your wallet on any eggs you win.'],
         ['expired', 'The connection window closed. Your sealed bids are unchanged.'],
@@ -246,26 +263,206 @@ function renderX(container) {
   blurb.append(title, note);
   container.append(blurb, action);
 }
-function addWinner(button, result) {
-  const panel = document.createElement('span');
-  panel.className = 'winner';
-  const wallet = document.createElement('span');
-  wallet.className = 'winner-wallet';
-  const address = result.winner;
-  wallet.textContent = 'Winner · ' + address.slice(0, 5) + '…' + address.slice(-5);
-  wallet.title = address;
-  const balance = document.createElement('span');
-  const amount = document.createElement('strong');
-  amount.textContent = sol(result.trading);
-  balance.append('Starting balance ', amount);
-  panel.append(wallet);
-  if (result.xHandle) {
-    const handle = document.createElement('strong');
-    handle.textContent = '@' + result.xHandle;
-    panel.append(handle);
+let unsubscribe, tradeKey, activeRoom, visibleSeat;
+const short = (key) => key.slice(0, 5) + '…' + key.slice(-5);
+const usdc = (raw) =>
+  (Number(raw) / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+  ' USDC';
+const seats = () => state.mine.filter((b) => b.vault && b.holdings);
+function walletPanel(visible) {
+  $('wallet-panel').hidden = !visible;
+  $('wallet').setAttribute('aria-expanded', String(visible));
+}
+function walletAction(action, provider) {
+  return run(async () => {
+    const room = state.room;
+    let account;
+    if (provider) {
+      account = await provider.connect();
+      const challenge = await request('challenge', { address: account.address });
+      const signature = await account.sign(new TextEncoder().encode(challenge.message));
+      const hex = Array.from(signature, (b) => b.toString(16).padStart(2, '0')).join('');
+      accept(await request('verify', { signature: hex }));
+    } else accept(await request(action));
+    unsubscribe?.();
+    unsubscribe = account?.watch(() => {
+      if (state.room === room && state.identity?.address === account.address) disconnect();
+    });
+    walletPanel(false);
+    if (state.results) navigate(seats()[0]?.id, true);
+  });
+}
+function disconnect() {
+  if (busy) return setTimeout(disconnect, 100);
+  return walletAction('disconnect');
+}
+$('practice').onclick = () => walletAction('practice');
+$('wallet').onclick = () => {
+  if (state.identity) return disconnect();
+  if (!$('wallet-panel').hidden) return walletPanel(false);
+  const choices = wallets();
+  const locked = state.latest && !state.linked && !state.results;
+  $('wallet-hint').textContent = locked
+    ? 'Your bids use this browser’s practice wallet. Use it after settlement to reopen your seats.'
+    : (state.results
+        ? 'Sign in with the wallet you used before bidding.'
+        : 'Link a Solana wallet before your first bid to reopen winning seats on other devices.') +
+      ' Sign a message only. All funds are simulated.' +
+      (choices.length
+        ? ''
+        : ' No compatible wallet detected. Open this page in a browser with Solflare or Phantom.');
+  $('wallet-options').replaceChildren(
+    ...(locked
+      ? []
+      : choices.map((provider) => {
+          const button = document.createElement('button');
+          button.textContent = provider.name;
+          button.className = 'outline';
+          button.onclick = () => walletAction('verify', provider);
+          return button;
+        })),
+  );
+  walletPanel(true);
+};
+
+function navigate(id, replace = false) {
+  modal.close();
+  const hash = id == null ? '#standings' : '#vault-' + id;
+  history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+  render();
+  window.scrollTo(0, 0);
+  $('league-title').focus({ preventScroll: true });
+}
+window.addEventListener('hashchange', () => {
+  if (state?.results) {
+    modal.close();
+    render();
+    window.scrollTo(0, 0);
   }
-  panel.append(balance);
-  button.append(panel);
+});
+function portrait(card, entry, receipt) {
+  const { id, returnPpm, rank, value } = entry;
+  const egg = state.eggs[id];
+  const result = state.results[id];
+  const stage = state.league.hour < 240 ? 'hatchling' : state.league.hour < 480 ? 'juvenile' : 'adult';
+  if (!card.firstChild) {
+    card.className = 'competitor';
+    card.innerHTML =
+      '<span class="portrait"><img loading="lazy" alt=""></span>' +
+      '<span class="card-info"><span class="row"><span class="nameplate"><b></b><span class="creature"></span></span><strong></strong></span>' +
+      '<span class="row amounts"><span></span><span></span></span><span class="row owner"><span></span><span></span></span></span>';
+  }
+  const img = card.querySelector('img');
+  const path = '/portraits/' + egg.name.toLowerCase() + '-' + stage + '.webp?room=' + state.room;
+  if (img.getAttribute('src') !== path) {
+    img.className = stage;
+    img.src = path;
+    img.alt = egg.name + ' · ' + stage;
+  }
+  card.querySelector('b').textContent = '#' + rank;
+  card.querySelector('.creature').textContent = egg.name;
+  const performance = card.querySelector('strong');
+  performance.className = returnPpm < 0 ? 'negative' : returnPpm > 0 ? 'positive' : '';
+  performance.textContent = (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
+  card.querySelector('.amounts span').textContent = 'Start · ' + sol(result.trading);
+  card.querySelector('.amounts span:last-child').textContent = usdc(value);
+  const owner = card.querySelector('.owner span');
+  owner.title = result.winner;
+  owner.textContent = (result.xHandle ? '@' + result.xHandle + ' · ' : '') + short(result.winner);
+  card.querySelector('.owner span:last-child').textContent = receipt ? 'Result ↗' : lot(id);
+  if (receipt) card.onclick = () => showLot(id);
+}
+function renderLeague() {
+  const { hour, rate, board } = state.league;
+  const owned = seats();
+  const requested = owned.find((b) => location.hash === '#vault-' + b.id);
+  const seat = requested ?? (location.hash === '#standings' ? null : owned[0]);
+  const hash = seat ? '#vault-' + seat.id : '#standings';
+  if (location.hash !== hash) history.replaceState(null, '', hash);
+  const changed = activeRoom !== state.room || visibleSeat !== seat?.id;
+  if (activeRoom !== state.room) {
+    $('board').replaceChildren();
+    const unclaimed = state.eggs.filter((e) => !state.results[e.id].awarded);
+    $('unclaimed').hidden = !unclaimed.length;
+    $('unclaimed').querySelector('summary').textContent = unclaimed.length + ' unclaimed eggs';
+    $('unclaimed')
+      .querySelector('div')
+      .replaceChildren(
+        ...unclaimed.map((egg) => {
+          const button = document.createElement('button');
+          button.textContent = lot(egg.id) + ' · ' + egg.name;
+          button.onclick = () => showLot(egg.id);
+          return button;
+        }),
+      );
+  }
+  activeRoom = state.room;
+  visibleSeat = seat?.id;
+  $('overview').hidden = !!seat;
+  $('vault').hidden = !seat;
+  $('practice').hidden = !!state.identity || !state.canPractice;
+  $('season-time').textContent =
+    'Simulation · ' +
+    (hour === 720 ? 'Season complete' : 'Day ' + (Math.floor(hour / 24) + 1) + ' of 30 · Hour ' + hour);
+  if (changed) {
+    $('league-title').innerHTML = seat ? 'Trading <em>vault</em>' : 'League <em>standings</em>';
+    document.title = $('league-title').textContent + ' · Komodo League';
+    $('league-nav').hidden = !owned.length;
+    $('league-nav').textContent = seat ? '← Standings' : 'My vault →';
+    $('league-nav').onclick = () => navigate(seat ? undefined : owned[0]?.id);
+    $('seats').hidden = owned.length < 2;
+    $('seats').replaceChildren(
+      ...owned.map((b) => {
+        const button = document.createElement('button');
+        button.textContent = state.eggs[b.id].name;
+        button.setAttribute('aria-pressed', String(seat?.id === b.id));
+        button.onclick = () => navigate(b.id);
+        return button;
+      }),
+    );
+  }
+  $('access').textContent = owned.length
+    ? (state.identity.practice ? 'Practice wallet' : 'Connected wallet') +
+      ' · ' +
+      short(state.identity.address) +
+      ' · ' +
+      owned.length +
+      (owned.length === 1 ? ' seat' : ' seats')
+    : state.identity
+      ? 'This wallet won no seats in this auction. You’re watching the league.'
+      : state.canPractice
+        ? 'You bid in this browser. Use your practice wallet to see your results and access any winning seats.'
+        : 'Auction closed. Connect your winning wallet to open your trading vault.';
+  $('field-size').textContent = seat
+    ? state.eggs[seat.id].name + ' · ' + lot(seat.id)
+    : board.length
+      ? board.length + (board.length === 1 ? ' Komodo' : ' Komodos') + ' · Ranked by return'
+      : 'No eggs received bids. Start a new auction below.';
+  $('benchmark').textContent = '1 SOL = ' + usdc(rate) + ' · Simulated';
+  if (seat) {
+    portrait(
+      $('seat-card'),
+      board.find((row) => row.id === seat.id),
+      false,
+    );
+    const key = JSON.stringify([state.room, seat.id, seat.holdings, seat.canTrade]);
+    if (key !== tradeKey) {
+      tradeKey = key;
+      tradePanel(state.eggs[seat.id]);
+    }
+  } else {
+    tradeKey = null;
+    $('trade-body').replaceChildren();
+    $('seat-card').replaceChildren();
+    const grid = $('board');
+    const cards = new Map([...grid.children].map((card) => [Number(card.dataset.id), card]));
+    board.forEach((entry, index) => {
+      const card = cards.get(entry.id) || document.createElement('button');
+      card.dataset.id = entry.id;
+      portrait(card, entry, true);
+      if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] ?? null);
+    });
+  }
 }
 function render() {
   if (!state) return;
@@ -285,6 +482,11 @@ function render() {
     state.canSkipDay,
     state.xHandle,
     state.xEnabled,
+    state.identity,
+    state.linked,
+    state.canPractice,
+    state.league,
+    location.hash,
     filter,
   ]);
   if (key === revision) return;
@@ -310,7 +512,15 @@ function render() {
     });
     $('podium').replaceChildren(heading, note, ...rows);
   }
-  const wins = mine.filter((b) => b.outcome === 'won');
+  $('wallet').hidden = false;
+  $('wallet').textContent = state.identity
+    ? 'Disconnect · ' + short(state.identity.address)
+    : !results && !state.linked && state.latest
+      ? 'Practice wallet'
+      : 'Connect wallet';
+  $('league').hidden = !results;
+  $('auction-hero').hidden = $('catalogue').hidden = $('rules').hidden = $('mine').hidden = !!results;
+  $('brand').href = results ? '#standings' : '#top';
   $('mode').textContent =
     'Simulated SOL · ' +
     (state.bots ? 'Includes simulated rivals' : 'Players only') +
@@ -345,40 +555,34 @@ function render() {
     );
   }
   $('advance').textContent = 'Close bidding now';
-  $('jump').textContent = results ? 'View results ↓' : 'Explore eggs ↓';
+  if (results) {
+    $('grid').replaceChildren();
+    message('notice');
+    renderLeague();
+    return;
+  }
+  document.title = 'The first clutch · Komodo League';
+  $('trade-body').replaceChildren();
+  $('board').replaceChildren();
+  $('seat-card').replaceChildren();
   $('mine').textContent = 'My bids · ' + mine.length;
-  $('title').textContent = filter ? 'My bids' : results ? 'Results' : 'All eggs';
+  $('title').textContent = filter ? 'My bids' : 'All eggs';
   $('all').setAttribute('aria-pressed', String(!filter));
   $('filter').setAttribute('aria-pressed', String(filter));
-  let info = '';
-  if (results)
-    info = wins.length
-      ? 'You won ' +
-        wins.length +
-        (wins.length === 1 ? ' seat.' : ' seats.') +
-        ' Select a winning egg to open its trading vault.'
-      : 'Auction settled. Select an egg to see its result.';
-  else if (mine.length) info = 'Bid sealed. Your bids settle automatically when bidding closes.';
-  if (!results && state.referred)
+  let info = mine.length ? 'Bid sealed. Your bids settle automatically when bidding closes.' : '';
+  if (state.referred)
     info += ' You joined by referral. Each submission boosts your inviter’s bid by 0.025 SOL.';
   message('notice', info);
   const fees = mine.reduce((n, b) => n + (b.submissions ?? 0), 0);
   $('ledger').textContent =
     !filter || !mine.length
       ? ''
-      : results
-        ? 'Seat fees ' +
-          sol(mine.reduce((n, b) => n + b.price, 0)) +
-          '  ·  Trading balances ' +
-          sol(mine.reduce((n, b) => n + b.trading, 0)) +
-          '  ·  Returned ' +
-          sol(mine.reduce((n, b) => n + b.returned, 0))
-        : (read({ digest: state.latest })
-            ? sol(state.funded - read({ digest: state.latest }).free - fees)
-            : 'Balance unavailable') +
-          ' in simulated escrow across ' +
-          mine.length +
-          (mine.length === 1 ? ' egg.' : ' eggs.');
+      : (read({ digest: state.latest })
+          ? sol(state.funded - read({ digest: state.latest }).free - fees)
+          : 'Balance unavailable') +
+        ' in simulated escrow across ' +
+        mine.length +
+        (mine.length === 1 ? ' egg.' : ' eggs.');
   if (filter && fees) $('ledger').textContent += '  ·  Submission fees ' + sol(fees);
   const cards = state.eggs.flatMap(({ id, image, name }) => {
     const b = mine.find((x) => x.id === id);
@@ -393,10 +597,9 @@ function render() {
       '</span></span><span class="row"><span class="name">' +
       name +
       '</span><span class="go" aria-hidden="true">↗</span></span><small>' +
-      status(b, results?.[id]) +
-      bidderCount(results?.[id]) +
+      status(b) +
       '</small>';
-    if (results?.[id]?.winner) addWinner(button, results[id]);
+
     button.onclick = () => showLot(id);
     return [button];
   });
@@ -425,28 +628,26 @@ function tokenAmount(value, symbol) {
   const raw = String(value).padStart(decimals + 1, '0');
   return raw.slice(0, -decimals) + ('.' + raw.slice(-decimals)).replace(/\.?0+$/, '') + ' ' + symbol;
 }
-function tradePanel(egg, notice = '') {
+function tradePanel(egg) {
   const seat = state.mine.find((b) => b.id === egg.id);
   const detail = seat.canTrade
     ? '<p>The Jupiter router runs locally with two simulated Orca pools and practice prices. One minute represents a trading day.</p>' +
       '<label for="from">Spend</label><div class="field"><select id="from"><option>SOL</option><option>USDC</option></select><input id="quantity" inputmode="decimal" autocomplete="off" aria-label="Amount to trade" placeholder="0.00"><button id="max" class="inline">Max</button></div>' +
       '<div id="estimate" aria-live="polite"></div><button id="swap" class="submit">Preview swap</button>'
-    : '<p>Trading is unavailable in this rehearsal. Your simulated funds are held in this egg’s vault.</p>';
-  display(
-    egg.name,
-    '<span class="label">Trading vault · Simulated</span>' +
-      '<div class="winning-seat">' +
-      row('Wrapped SOL', tokenAmount(seat.holdings.SOL, 'SOL')) +
-      row('Devnet USDC', tokenAmount(seat.holdings.USDC, 'USDC')) +
-      '</div>' +
-      '<p id="fill" role="status"></p>' +
-      detail +
-      '<details><summary>Seat details</summary><p>Controlled by your winning practice wallet. Withdrawals unlock after 30 simulated days.</p><code id="seat-address"></code></details>' +
-      '<button class="inline" id="receipt">Back to auction receipt</button>',
-  );
+    : '<p>Trading is closed or unavailable in this rehearsal. Your simulated funds are held in this egg’s vault.</p>';
+  $('trade-body').innerHTML =
+    '<span class="label">Vault balances</span>' +
+    '<div class="winning-seat">' +
+    row('Wrapped SOL', tokenAmount(seat.holdings.SOL, 'SOL')) +
+    row('Simulated USDC', tokenAmount(seat.holdings.USDC, 'USDC')) +
+    '</div>' +
+    '<p id="fill" role="status"></p>' +
+    detail +
+    '<details><summary>Seat details</summary><p>A temporary local signer executes trades for your winning wallet. Withdrawals unlock after 30 simulated days.</p><code id="seat-address"></code></details>' +
+    '<button class="inline" id="receipt">View auction receipt ↗</button>';
   $('receipt').onclick = () => showLot(egg.id);
   $('seat-address').textContent = seat.vault;
-  $('fill').textContent = notice;
+
   if (!seat.canTrade) return;
   const side = $('from'),
     input = $('quantity'),
@@ -490,11 +691,12 @@ function tradePanel(egg, notice = '') {
           const after = data.mine.find((b) => b.id === egg.id);
           const spent = BigInt(seat.holdings[side.value]) - BigInt(after.holdings[side.value]);
           const received = BigInt(after.holdings[out]) - BigInt(seat.holdings[out]);
-          if (button.isConnected && modal.open)
-            tradePanel(
-              egg,
-              'Swapped ' + tokenAmount(spent, side.value) + ' for ' + tokenAmount(received, out) + '.',
-            );
+          if (button.isConnected) {
+            render();
+            if ($('fill'))
+              $('fill').textContent =
+                'Swapped ' + tokenAmount(spent, side.value) + ' for ' + tokenAmount(received, out) + '.';
+          }
         } else {
           const data = await request('quote', { id: egg.id, amount: String(amount), side: side.value });
           preview = data.preview;
@@ -510,7 +712,7 @@ function tradePanel(egg, notice = '') {
         estimate.textContent = error.message;
       } finally {
         button.disabled = side.disabled = input.disabled = false;
-        if (button.isConnected && modal.open) $('max').disabled = false;
+        if (button.isConnected) $('max').disabled = false;
       }
     });
 }
@@ -576,7 +778,7 @@ function showLot(id) {
         $('profile').textContent = '@' + result.xHandle + ' ↗';
       }
     }
-    if ($('open-seat')) $('open-seat').onclick = () => tradePanel(egg);
+    if ($('open-seat')) $('open-seat').onclick = () => navigate(egg.id);
     if ($('share')) {
       const text =
         'I won ' +
@@ -615,7 +817,11 @@ function showLot(id) {
       (fee
         ? 'Each bid or raise costs an extra 0.1 SOL, even if you lose. A losing bid returns your maximum.'
         : 'Losing bids are returned in full.') +
-      ' Winning wallets and starting balances are public after settlement.</p><button class="submit" id="seal">Seal ' +
+      ' Winning wallets and starting balances are public after settlement. ' +
+      (!state.identity && !state.latest
+        ? 'This bid will use a practice wallet in this browser. To use your own wallet, connect before sealing.'
+        : '') +
+      '</p><button class="submit" id="seal">Seal ' +
       (old ? 'higher ' : '') +
       'bid</button></form>',
     egg,
@@ -752,8 +958,8 @@ $('advance').onclick = () => {
 };
 setInterval(tick, 1000);
 setInterval(() => {
-  if (state && state.phase !== 'closed') refresh();
-}, 4000);
+  if (!document.hidden && (!state?.results || state.identity || state.league.hour < 720)) refresh();
+}, 3000);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });

@@ -195,6 +195,7 @@ figcaption {
   display: none;
 }
 .image {
+  position: relative;
   display: block;
   padding: 0;
   border-radius: 9px;
@@ -202,6 +203,23 @@ figcaption {
   width: 100%;
   cursor: zoom-in;
   border: none;
+}
+.revision {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: var(--lime);
+  color: var(--ink);
+  border-radius: 20px;
+  font-weight: 650;
+  font-size: 0.8rem;
+  padding: 4px 10px;
+}
+.comparisons {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto 8px;
 }
 .image img {
   display: block;

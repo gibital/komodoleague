@@ -21,9 +21,15 @@ const eggs = order.map((num, id) => {
   const name = file.split('-')[1].split('.')[0];
   return { id, name: name[0].toUpperCase() + name.slice(1), image: '/art/' + file };
 });
-class Invalid extends Error {}
-function check(ok, msg) {
-  if (!ok) throw new Invalid(msg);
+const { Identity, Invalid, check } = require('./identity.cjs');
+const { standings, openRivalPositions } = require('./standings.cjs');
+const catalog = require('./review/catalog.js');
+const portraits = new Map();
+for (const { name, sources } of catalog) {
+  for (const [index, stage] of ['hatchling', 'juvenile', 'adult'].entries()) {
+    const stem = name.toLowerCase() + '-' + stage;
+    portraits.set('/portraits/' + stem + '.webp', join(__dirname, 'review', sources[index + 1]));
+  }
 }
 const funded = 25000; // Disposable practice balance, in tenths. No per-bid collateral.
 class Room {
@@ -45,6 +51,8 @@ class Room {
     this.pool = new Pool(this.chainTime(this.close), this.chainTime(this.close) + 3600, this.start);
     this.market = Boolean(marketDir);
     if (this.market) market.installMarket(this.pool.vm, marketDir);
+    this.identity = new Identity();
+    this.winners = new Map();
     this.players = new Map();
     this.orders = new Map();
     this.invites = new Map();
@@ -108,7 +116,8 @@ class Room {
           // in 0.025 SOL units here, including exact half units.
           seatPrizeUnits += r.price * 2;
           egg.awarded = true;
-          egg.winner = bid.player.publicKey.toBase58();
+          this.winners.set(bid.id, bid);
+          egg.winner = bid.player.linked || bid.player.publicKey.toBase58();
           egg.trading = r.trading;
           if (bid.player.xHandle) egg.xHandle = bid.player.xHandle;
         } else {
@@ -130,13 +139,15 @@ class Room {
       this.results = results;
       this.totalBid = totalBid;
       this.runnerUp = runnerUp;
+      this.winners = new Map([...this.winners].sort(([a], [b]) => a - b));
+      openRivalPositions(this);
     }
     return time;
   }
   // Internal settlement adapter. Never accept ranks or payout addresses from HTTP.
   award(standings, chainTime) {
     if (!this.results || this.economics.paid || this.podium) throw Error('Prize unavailable');
-    const eligible = new Set(this.results.filter((e) => e.awarded).map((e) => e.winner));
+    const eligible = new Set([...this.winners.values()].map((b) => b.player.publicKey.toBase58()));
     if (
       standings.length !== eligible.size ||
       new Set(standings.map((r) => r.owner)).size !== eligible.size ||
@@ -154,34 +165,74 @@ class Room {
     }));
     return this.podium;
   }
-  handle(user, action, body = {}) {
+  handle(session, action, body = {}, origin = 'http://localhost') {
     let time = this.sync();
-    if (!this.players.has(user)) {
+    const now = this.clock();
+    const auth = this.identity;
+    const local = this.players.get(session);
+    if (action === 'challenge') return auth.challenge(session, this.id, origin, body.address, now);
+    if (action === 'verify') {
+      const key = auth.verify(session, origin, body.signature, now);
+      let target = auth.bound.get(key);
+      if (!this.results) {
+        check(
+          local && (!local.latest || target === session) && (!local.linked || local.linked === key),
+          'Use your original bidding wallet. Wallet selection locks at the first bid.',
+        );
+        check(!target || target === session, 'Continue bidding in the original browser.');
+        target = session;
+        local.linked = key;
+        auth.bound.set(key, target);
+      }
+      auth.connect(session, target, key, false, now);
+      action = 'state';
+    } else if (action === 'practice') {
       check(
-        (action === 'join' && this.players.size < 12) ||
-          (this.results && ['join', 'state'].includes(action)),
-        'Open your auction again.',
+        this.results && local?.latest && !local.linked,
+        'Use the original practice browser or sign in with your bidding wallet.',
       );
-      if (this.results)
-        return {
-          room: this.id,
-          eggs,
-          reader: this.pool.reader.reader,
-          time,
-          close: this.close,
-          solo: false,
-          bots: this.bots,
-          mine: [],
-          feeTicks: 1,
-          splitHostFee: true,
-          summary: { totalBid: this.totalBid },
-          results: this.results,
-          rivalStats: this.rivalStats,
-          economics: this.economics,
-          podium: this.podium,
-          exampleNote: this.exampleNote,
-          phase: 'closed',
-        };
+      auth.connect(session, session, local.publicKey.toString(), true, now);
+      action = 'state';
+    } else if (action === 'disconnect') {
+      auth.disconnect(session);
+      if (local?.linked && !local.latest && !this.results) {
+        auth.bound.delete(local.linked);
+        delete local.linked;
+      }
+      action = 'state';
+    }
+    const connected = auth.current(session, now);
+    const user = connected ? connected.player : session;
+    const identity = connected ? { address: connected.key, practice: connected.practice } : null;
+    const canPractice = () => Boolean(this.results && local && !local.linked && local.latest);
+    const publicView = () => ({
+      room: this.id,
+      eggs,
+      reader: this.pool.reader.reader,
+      time,
+      close: this.close,
+      solo: false,
+      bots: this.bots,
+      mine: [],
+      feeTicks: 1,
+      splitHostFee: true,
+      summary: { totalBid: this.totalBid },
+      results: this.results,
+      rivalStats: this.rivalStats,
+      economics: this.economics,
+      podium: this.podium,
+      exampleNote: this.exampleNote,
+      phase: 'closed',
+      identity,
+      canPractice: canPractice(),
+      league: standings(this, time),
+    });
+    if (this.results && (!this.players.has(user) || (!connected && local?.linked))) {
+      check(['join', 'state'].includes(action), 'Connect the winning wallet first.');
+      return publicView();
+    }
+    if (!this.players.has(user)) {
+      check(action === 'join' && this.players.size < 12, 'Open your auction again.');
       const ref = body.ref ? this.invites.get(body.ref) : undefined;
       check(!body.ref || ref, 'This referral link is invalid for this auction.');
       const p = this.pool.player();
@@ -199,7 +250,10 @@ class Room {
           !this.podium &&
           Number.isInteger(body.id) &&
           bid &&
-          this.results[body.id]?.winner === player.publicKey.toString() &&
+          connected &&
+          this.winners.get(body.id) === bid &&
+          this.results[body.id]?.winner === connected.key &&
+          (player.linked || player.publicKey.toString()) === connected.key &&
           time < this.close + 30 * this.daySeconds,
         'Only a winning seat can trade during the season.',
       );
@@ -228,11 +282,20 @@ class Room {
           received: String(order.received),
           key: token(),
         };
-        player.order = { ...preview, instruction: order.instruction, until: time + 30 };
+        player.order = {
+          ...preview,
+          session: connected.nonce,
+          instruction: order.instruction,
+          until: time + 30,
+        };
       } else {
         const order = player.order;
         check(
-          order && order.id === body.id && order.key === body.key && order.until > time,
+          order &&
+            order.session === connected.nonce &&
+            order.id === body.id &&
+            order.key === body.key &&
+            order.until > time,
           'Preview the trade again.',
         );
         player.order = null;
@@ -254,8 +317,10 @@ class Room {
       check(this.players.size === 1 && !this.results, 'Shared auctions use the clock.');
       this.offset += this.close - time;
       time = this.sync();
+      if (!connected && player.linked) return publicView();
     } else if (action === 'bid') {
       check(time < this.close, 'Bidding has closed.');
+      check(!player.linked || connected?.key === player.linked, 'Reconnect your bidding wallet.');
       const { id, range, validity, previous } = body;
       check(Number.isInteger(id) && id >= 0 && id < eggs.length, 'Unknown egg.');
       check(
@@ -298,6 +363,12 @@ class Room {
         Object.assign(receipt, this.pool.result(bid), { credits });
         if (receipt.outcome === 'won') {
           receipt.runnerUp = this.runnerUp[id] || null;
+          if (!connected || connected.key !== this.results[id].winner) {
+            delete receipt.vault;
+            delete receipt.unlockAt;
+            mine.push(receipt);
+            continue;
+          }
           const vault = seats.inspect(this.pool, this.pool.address(player, id));
           receipt.holdings = {
             SOL: String(vault.positions[0].units),
@@ -322,6 +393,10 @@ class Room {
       latest: player.latest,
       season: hex(this.pool.season.toBuffer()),
       owner: hex(player.publicKey.toBuffer()),
+      identity,
+      canPractice: canPractice(),
+      linked: Boolean(player.linked),
+      league: this.results ? standings(this, time) : undefined,
       preview,
       time,
       close: this.close,
@@ -394,6 +469,12 @@ function createServer(options = {}) {
         }
         const pathname = req.url.split('?', 1)[0];
         const file = pathname === '/' ? '/index.html' : pathname;
+        if (portraits.has(file)) {
+          const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
+          if (!room?.results) return send(404, { error: 'Unavailable' });
+          res.writeHead(200, { 'Content-Type': 'image/webp' });
+          return res.end(readFileSync(portraits.get(file)));
+        }
         if (file === '/prover.wasm') {
           const data = readFileSync(
             join(__dirname, 'prover/target/wasm32-wasip1/release/komodo-proof.wasm'),
@@ -436,6 +517,10 @@ function createServer(options = {}) {
       if (action === 'x-connect' || action === 'x-disconnect') {
         const player = room.players.get(user);
         check(
+          !player?.linked || room.identity.current(user, room.clock())?.key === player.linked,
+          'Reconnect your wallet.',
+        );
+        check(
           player?.latest && !room.results && room.clock() + room.offset < room.close,
           'Connect after bidding and before the auction closes.',
         );
@@ -447,7 +532,7 @@ function createServer(options = {}) {
         delete player.xHandle;
         action = 'state';
       }
-      send(200, { ...room.handle(user, action, body), xEnabled: x.enabled });
+      send(200, { ...room.handle(user, action, body, origin), xEnabled: x.enabled });
     } catch (e) {
       if (e instanceof Invalid || e instanceof SyntaxError) return send(400, { error: e.message });
       console.error(e.message);

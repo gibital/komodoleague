@@ -31,6 +31,8 @@
           <div class="buttons">
             <select id="show" aria-label="Filter review status">
               <option value="all">All 30</option>
+              <option value="hatchlings">Latest hatchling review</option>
+              <option value="updated">Updated art</option>
               <option>Pending</option>
               <option>Revise</option>
               <option>Approved</option>
@@ -56,6 +58,10 @@
         <button id="close" aria-label="Close">×</button>
       </div>
       <img id="large" alt="" />
+      <div class="comparisons">
+        <button id="previousArt" hidden>Show previous</button>
+        <button id="compare" hidden>Show original</button>
+      </div>
       <div class="line">
         <button id="prev">← Previous</button><span id="position"></span><button id="next">Next →</button>
       </div>

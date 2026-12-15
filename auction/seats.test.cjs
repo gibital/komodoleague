@@ -205,6 +205,8 @@ test(
     const request = { id: 0, side: 'SOL', amount: '1000000' };
     assert.throws(() => room.handle('alice', 'quote', request));
     time = captureTime;
+    assert.throws(() => room.handle('alice', 'quote', request));
+    room.handle('alice', 'practice');
     const first = room.handle('alice', 'quote', request);
     const key = first.preview.key;
     assert.throws(() => room.handle('bob', 'swap', { id: 0, key }));

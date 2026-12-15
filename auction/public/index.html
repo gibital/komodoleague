@@ -12,16 +12,64 @@
   <body>
     <header>
       <div class="wrap bar">
-        <a href="#top" class="brand"
+        <a href="#top" class="brand" id="brand"
           ><img src="/art/mark.png" width="40" height="36" alt="" />Komodo League</a
         >
         <div class="tools">
           <button id="rules">How it works</button><button class="outline" id="mine">My bids · 0</button>
+          <button id="wallet" class="primary" aria-expanded="false" aria-controls="wallet-panel" hidden>
+            Connect wallet
+          </button>
         </div>
+      </div>
+      <div id="wallet-panel" class="wrap" hidden>
+        <p id="wallet-hint"></p>
+        <div class="tools" id="wallet-options"></div>
       </div>
     </header>
     <main id="top">
-      <section class="hero">
+      <div class="wrap"><div role="alert" id="error" hidden></div></div>
+      <section id="league" hidden>
+        <div class="league-head">
+          <div class="wrap">
+            <div class="tag"><i></i> Season 01 &nbsp; / &nbsp; <span id="season-time"></span></div>
+            <div class="flex">
+              <h1 id="league-title" tabindex="-1">League <em>standings</em></h1>
+              <button class="outline" id="league-nav" hidden></button>
+            </div>
+            <div class="flex">
+              <p id="access"></p>
+              <button class="primary" id="practice" hidden>Use practice wallet</button>
+            </div>
+          </div>
+        </div>
+        <div class="wrap">
+          <div class="flex" id="market-line">
+            <strong id="field-size"></strong>
+            <span id="benchmark"></span>
+          </div>
+          <div id="overview">
+            <div id="board"></div>
+            <details id="unclaimed" hidden>
+              <summary></summary>
+              <div></div>
+            </details>
+          </div>
+          <div id="vault" hidden>
+            <nav id="seats" aria-label="Your seats"></nav>
+            <div class="vault-layout">
+              <div id="seat-card"></div>
+              <section id="trade-body" class="copy" aria-label="Trade in this vault"></section>
+            </div>
+          </div>
+          <p class="league-note">
+            Returns compare each portfolio’s current USDC value with its starting value at 150 USDC per
+            SOL. The simulated hourly SOL price can differ from swap quotes. One minute represents a day.
+            Portraits use concept art.
+          </p>
+        </div>
+      </section>
+      <section id="auction-hero" class="hero">
         <div class="wrap intro">
           <div class="tag"><i></i> SEASON 01 &nbsp; / &nbsp; SEALED AUCTION</div>
           <h1>The first <em>clutch</em></h1>
@@ -60,13 +108,12 @@
         <div class="wrap flex">
           <span id="mode">Local simulation · No real SOL</span>
           <div class="tools">
-            <button id="next-day" hidden>Next day</button><button id="advance" hidden>Close bidding</button
-            ><button id="new">New auction</button>
+            <button id="next-day" hidden>Next day</button
+            ><button id="advance" hidden>Close bidding</button><button id="new">New auction</button>
           </div>
         </div>
       </div>
       <div class="wrap">
-        <div role="alert" id="error" hidden></div>
         <div id="notice" role="status" hidden></div>
         <section id="rivals" hidden aria-label="Simulated rival activity"></section>
         <section id="podium" hidden aria-label="Simulated prize payouts"></section>
@@ -83,8 +130,8 @@
           <div id="grid"></div>
         </section>
         <footer>
-          Komodo League &nbsp; / &nbsp; Local auction rehearsal &nbsp; · &nbsp; All balances are simulated.
-          Each shell offers a clue to the Komodo inside.
+          Komodo League &nbsp; / &nbsp; Local auction rehearsal &nbsp; · &nbsp; All balances are
+          simulated. Each shell offers a clue to the Komodo inside.
         </footer>
       </div>
     </main>

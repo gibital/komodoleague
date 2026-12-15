@@ -98,6 +98,7 @@ class Rivals {
         wallet.player = player;
       }
       position.bid = room.pool.bid(wallet.player, id, ticks, position.bid);
+      position.bid.rival = true;
       room.orders.set('rival:' + wallet.index + ':' + id, position.bid);
       this.cursor++;
     }

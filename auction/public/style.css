@@ -623,31 +623,6 @@ input {
 #grid {
   align-items: start;
 }
-.winner {
-  display: grid;
-  gap: 4px;
-  padding-top: 10px;
-  margin-top: 12px;
-  border-top: 1px solid var(--rule);
-  font-size: 0.9rem;
-  overflow-wrap: anywhere;
-  color: var(--muted);
-}
-.winner strong {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.winner > span:last-child {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 8px;
-}
-.winner-wallet {
-  font:
-    0.85rem/1.55 ui-monospace,
-    monospace;
-}
 .winning-seat .row:first-child {
   padding: 0;
   border: 0;
@@ -667,16 +642,6 @@ input {
   box-sizing: border-box;
 }
 @media (max-width: 660px) {
-  .winner,
-  .winner-wallet {
-    font-size: 0.78rem;
-  }
-  .winner > span:last-child {
-    display: grid;
-  }
-  .winner strong {
-    font-size: 0.88rem;
-  }
   #invite,
   .winning-seat {
     padding: 12px;
@@ -825,5 +790,212 @@ input {
   }
   dialog {
     max-height: calc(100dvh - 30px);
+  }
+}
+
+/* The trading season replaces the auction catalogue at settlement. */
+#wallet-panel {
+  padding: 0 0 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+#wallet-panel p {
+  max-width: 62ch;
+  margin: 0;
+}
+#wallet-options {
+  flex-wrap: wrap;
+}
+.league-head {
+  background: radial-gradient(ellipse at 82% 120%, #314933, transparent 60%), var(--pine);
+  color: var(--paper);
+  padding: clamp(28px, 5vw, 60px) 0 32px;
+}
+.league-head h1 {
+  font-size: clamp(44px, 7vw, 94px);
+  outline: none;
+  margin: 14px 0;
+}
+.league-head .flex,
+#market-line {
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+#access {
+  margin: 6px 0;
+  color: #e2e9d9;
+  max-width: 67ch;
+}
+#market-line {
+  padding: 28px 0 18px;
+}
+#benchmark,
+.league-note {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.league-note {
+  margin: 24px 0 40px;
+  max-width: 85ch;
+}
+#board,
+.vault-layout {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+.competitor {
+  border: 1px solid var(--rule);
+  background: #fffcf4;
+  border-radius: 16px;
+  padding: 0;
+  text-align: left;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+button.competitor:hover {
+  border-color: var(--ink);
+  box-shadow: 0 6px 18px #21392417;
+}
+.portrait {
+  display: block;
+  position: relative;
+  background: var(--pine);
+}
+.portrait img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2/1;
+  object-fit: cover;
+  object-position: center top;
+}
+.portrait .hatchling {
+  object-position: center 22%;
+}
+.portrait .juvenile {
+  object-position: center 18%;
+}
+.nameplate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.nameplate b {
+  background: var(--pine);
+  color: var(--lime);
+  padding: 4px 9px;
+  border-radius: 30px;
+  font-size: 0.8rem;
+}
+.card-info {
+  display: block;
+  padding: 16px 20px 12px;
+}
+.creature {
+  font: 600 clamp(30px, 3vw, 42px) / 1 var(--serif);
+  letter-spacing: -0.04em;
+}
+.card-info strong {
+  font-weight: 620;
+  font-size: 1.2rem;
+}
+.card-info .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.amounts,
+.owner {
+  font-size: 0.86rem;
+  color: var(--muted);
+  padding-top: 10px;
+}
+.owner {
+  border-top: 1px solid var(--rule);
+  margin-top: 15px;
+}
+.positive {
+  color: #216a42;
+}
+.negative {
+  color: #a13e25;
+}
+#unclaimed {
+  margin-top: 28px;
+}
+#unclaimed summary {
+  cursor: pointer;
+}
+#unclaimed div,
+#seats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+#seats {
+  margin-bottom: 20px;
+}
+#seats button {
+  border: 1px solid var(--rule);
+  border-radius: 24px;
+  padding: 8px 18px;
+}
+#seats [aria-pressed='true'] {
+  background: var(--pine);
+  color: var(--lime);
+}
+.vault-layout {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+#trade-body {
+  background: #fffcf4;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+}
+#seat-address {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1020px) {
+  #board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 780px) {
+  .bar,
+  .bar .tools {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .bar {
+    padding: 10px 0;
+  }
+  .bar .primary {
+    padding: 8px 12px;
+    min-height: 40px;
+  }
+  .bar .tools {
+    margin-left: auto;
+  }
+  .vault-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 660px) {
+  #board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .league-head .tag {
+    letter-spacing: 0.07em;
+    font-size: 0.66rem;
+  }
+  .card-info {
+    padding: 14px 16px;
+  }
+  .creature {
+    font-size: 36px;
   }
 }

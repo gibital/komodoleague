@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { existsSync, readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const catalog = require('./review/catalog.js');
 const { Pool, TICK } = require('./chain.cjs');
 const { createServer, Room } = require('./server.cjs');
 const { parseTicks, seal } = require('./public/seal.mjs');
@@ -198,6 +201,7 @@ test('two browsers submit only proofs, replay safely, settle and receive private
     assert.equal(egg.image.slice(10), egg.name.toLowerCase() + '.webp');
   }
   for (const file of [
+    '/portraits/pumice-adult.webp?room=' + A.room,
     '/review/',
     '/review/catalog.js',
     '/stages/pumice-adult.webp',
@@ -212,6 +216,7 @@ test('two browsers submit only proofs, replay safely, settle and receive private
     '/style.css',
     '/app.js',
     '/seal.mjs',
+    '/wallet.mjs',
     ...A.eggs.map((e) => e.image),
   ]) {
     const res = await fetch(origin + path);
@@ -244,6 +249,22 @@ test('two browsers submit only proofs, replay safely, settle and receive private
   t0 = 900;
   const finish = await a('state'),
     lost = await b('state');
+  for (const egg of A.eggs) {
+    const entry = catalog.find(({ name }) => name === egg.name);
+    for (const [index, stage] of ['hatchling', 'juvenile', 'adult'].entries()) {
+      const response = await fetch(
+        origin + '/portraits/' + egg.name.toLowerCase() + '-' + stage + '.webp?room=' + A.room,
+      );
+      assert.equal(response.status, 200);
+      const image = Buffer.from(await response.arrayBuffer());
+      assert.equal(image.toString('ascii', 8, 12), 'WEBP');
+      const stem = join(__dirname, 'review/stages', egg.name.toLowerCase() + '-' + stage);
+      const expected = join(__dirname, 'review', entry.sources[index + 1]);
+      assert.ok(existsSync(stem + '.webp'), stem);
+      assert.equal(expected.replace(/-v\d+\.webp$/, '.webp'), stem + '.webp');
+      assert.ok(image.equals(readFileSync(expected)), expected);
+    }
+  }
   assert.deepEqual(finish.summary, { totalBid: 52 });
   const wallet = (key) => require('@solana/kit').getAddressDecoder().decode(Buffer.from(key, 'hex'));
   assert.deepEqual(finish.results[0], {
