@@ -219,6 +219,7 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
     '/style.css',
     '/app.js',
     '/seal.mjs',
+    '/egg-profiles.mjs',
     '/wallet.mjs',
     ...A.eggs.map((e) => e.image),
   ]) {
@@ -242,7 +243,7 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   assert.deepEqual((await a('bid', post)).mine, sealed.mine);
   assert.equal(sealed.xEnabled, false);
   await a('x-connect', {}, 400);
-  assert.deepEqual(Object.keys(sealed.mine[0]), ['id', 'digest', 'order', 'submissions', 'invite']);
+  assert.deepEqual(Object.keys(sealed.mine[0]), ['id', 'digest', 'order', 'submissions', 'invite', 'credits']);
   await b('bid', await prepare(B, 0, 10, new Map()));
   const higher = await prepare(sealed, 0, 35, store);
   await a('bid', higher);
@@ -517,7 +518,11 @@ test('one fee per accepted submission, wallet-bound attribution, boosted ranking
   const raised = await bid('inviter', 0, 9);
   assert.equal(raised.invite, invite.invite);
   assert.equal(raised.submissions, 2);
-  assert.equal(raised.credits, undefined);
+  assert.equal(raised.credits, 1);
+  assert.equal(raised.max, undefined);
+  assert.equal(raised.runnerUp, undefined);
+  assert.equal(room.handle('early', 'state').mine[0].credits, 0);
+  assert.equal(room.handle('friend', 'state').mine[0].credits, 0);
   await bid('friend', 1, 6);
   await bid('friend', 2, 1);
   const losing = await bid('early', 3, 10);

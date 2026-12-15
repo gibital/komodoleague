@@ -1,6 +1,7 @@
 import { showPortfolio, clearDrafts } from './portfolio.mjs';
 import { renderVote } from './referendum.mjs';
 import { wallets } from './wallet.mjs';
+import { profiles } from './egg-profiles.mjs';
 import { parseTicks, seal } from './seal.mjs';
 const $ = (id) => document.getElementById(id);
 const modal = $('modal');
@@ -58,6 +59,14 @@ function accept(data) {
     unsubscribe = undefined;
     activeRoom = undefined;
     tradeKey = null;
+  }
+  if (state && (changed || signedOut || state.room !== data.room || state.owner !== data.owner)) {
+    bidDrafts.clear();
+    closeBidPanel();
+  }
+  if (state && state.latest !== data.latest && $('seal') && modal.open) {
+    modal.close();
+    $('panel').replaceChildren();
   }
   if (changed || signedOut || state?.room !== data.room) {
     walletPanel(false);
@@ -152,6 +161,7 @@ function status(b, result) {
   if (b?.outcome === 'won') return 'You won';
   if (b?.outcome === 'lost') return 'Outbid · Refunded';
   if (state.results) return result && result.awarded !== false ? 'Awarded' : 'Unclaimed';
+  if (b && state.linked && !state.identity) return 'Sealed · Reconnect wallet';
   if (b) return read(b) ? 'Sealed · ' + sol(read(b).ticks) : 'Sealed on another device';
   return state.phase === 'bidding' ? 'From 0.1 SOL' : 'Bidding closed';
 }
@@ -254,7 +264,7 @@ function inviteLink(bid, egg) {
     }
   };
   box.append(title, desc, button);
-  $('panel').querySelector('.copy').append(box);
+  $('bid-details').append(box);
 }
 function renderX(container) {
   container.replaceChildren();
@@ -589,6 +599,7 @@ function render() {
   const key = JSON.stringify([
     state.room,
     state.mine,
+    state.latest,
     state.phase,
     state.solo,
     state.canSkipDay,
@@ -693,18 +704,24 @@ function render() {
   $('ledger').textContent =
     !filter || !mine.length
       ? ''
-      : (read({ digest: state.latest })
+      : ((!state.linked || state.identity) && read({ digest: state.latest })
           ? sol(state.funded - read({ digest: state.latest }).free - fees)
           : 'Balance unavailable') +
         ' in simulated escrow across ' +
         mine.length +
         (mine.length === 1 ? ' egg.' : ' eggs.');
   if (filter && fees) $('ledger').textContent += '  ·  Submission fees ' + sol(fees);
+  const gridKey = JSON.stringify([state.room, filter, state.identity?.address, mine.map(b => b.digest)]);
+  if (cardRevision === gridKey) return syncBidPanel();
+  cardRevision = gridKey;
   const cards = state.eggs.flatMap(({ id, image, name }) => {
     const b = mine.find((x) => x.id === id);
     if (filter && !b) return [];
     const button = document.createElement('button');
     button.className = 'lot';
+    button.dataset.egg = id;
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', 'bid-panel');
     button.innerHTML =
       '<span class="frame"><img loading="lazy" src="' +
       image +
@@ -716,10 +733,11 @@ function render() {
       status(b) +
       '</small>';
 
-    button.onclick = () => showLot(id);
+    button.onclick = () => selectEgg(id);
     return [button];
   });
   $('grid').replaceChildren(...cards);
+  syncBidPanel();
   if (!cards.length) {
     $('grid').innerHTML =
       '<p>No bids in this auction. <button id="browse" class="inline">Browse the eggs</button></p>';
@@ -842,192 +860,283 @@ function tradePanel(egg) {
 
 function showLot(id) {
   const egg = state.eggs[id],
-    b = state.mine.find((b) => b.id === id),
-    old = read(b);
-  if (state.phase !== 'bidding') {
-    const result = state.results?.[id];
-    let content = '<p>' + status(b, result) + bidderCount(result) + '</p>';
-    if (result?.winner) {
+    b = state.mine.find((b) => b.id === id);
+  const result = state.results?.[id];
+  let content = '<p>' + status(b, result) + bidderCount(result) + '</p>';
+  if (result?.winner) {
+    content +=
+      '<div class="winning-seat"><div class="row"><strong>Winning wallet</strong><button id="copy-wallet" class="inline">Copy</button></div><code id="address"></code>' +
+      (result.xHandle
+        ? '<a class="inline" target="_blank" rel="noopener noreferrer" id="profile"></a>'
+        : '') +
+      row('Starting balance', sol(result.trading)) +
+      (b?.vault ? '<button id="open-seat" class="submit">' +
+        (state.league.preparing ? 'Choose coins' : 'Open trading vault') + '</button>' : '') +
+      '</div>';
+  }
+  if (b?.outcome) {
+    content += '<h3>Your bid</h3>';
+    content +=
+      row('Your maximum', sol(b.max)) +
+      (b.submissions ? row('Submission fees × ' + b.submissions, sol(b.submissions)) : '') +
+      (b.credits
+        ? row('Referral boosts', sol(b.credits / 4)) + row('Effective bid', sol(b.max + b.credits / 4))
+        : '') +
+      (b.credits && b.outcome === 'lost' ? row('Boosts to prize pool', sol(b.credits / 4)) : '') +
+      (b.outcome === 'won' && 'runnerUp' in b
+        ? row('Runner-up bid', b.runnerUp === null ? 'None' : sol(b.runnerUp))
+        : '') +
+      row('Seat fee', sol(b.price)) +
+      (state.splitHostFee && b.outcome === 'won'
+        ? row('Host and prize pool', sol(b.price / 2) + ' each')
+        : '') +
+      (result?.winner ? '' : row('Starting balance', sol(b.trading))) +
+      row('Back to you', sol(b.returned));
+    if (b.trading)
       content +=
-        '<div class="winning-seat"><div class="row"><strong>Winning wallet</strong><button id="copy-wallet" class="inline">Copy</button></div><code id="address"></code>' +
-        (result.xHandle
-          ? '<a class="inline" target="_blank" rel="noopener noreferrer" id="profile"></a>'
-          : '') +
-        row('Starting balance', sol(result.trading)) +
-        (b?.vault ? '<button id="open-seat" class="submit">' +
-          (state.league.preparing ? 'Choose coins' : 'Open trading vault') + '</button>' : '') +
-        '</div>';
-    }
-    if (b?.outcome) {
-      content += '<h3>Your bid</h3>';
-      content +=
-        row('Your maximum', sol(b.max)) +
-        (b.submissions ? row('Submission fees × ' + b.submissions, sol(b.submissions)) : '') +
-        (b.credits
-          ? row('Referral boosts', sol(b.credits / 4)) + row('Effective bid', sol(b.max + b.credits / 4))
-          : '') +
-        (b.credits && b.outcome === 'lost' ? row('Boosts to prize pool', sol(b.credits / 4)) : '') +
-        (b.outcome === 'won' && 'runnerUp' in b
-          ? row('Runner-up bid', b.runnerUp === null ? 'None' : sol(b.runnerUp))
-          : '') +
-        row('Seat fee', sol(b.price)) +
-        (state.splitHostFee && b.outcome === 'won'
-          ? row('Host and prize pool', sol(b.price / 2) + ' each')
-          : '') +
-        (result?.winner ? '' : row('Starting balance', sol(b.trading))) +
-        row('Back to you', sol(b.returned));
-      if (b.trading)
-        content +=
-          '<p>This balance is reserved for ' +
-          egg.name +
-          '’s competition seat. Withdrawals unlock after 30 simulated days.</p>';
-    }
-    if (b?.outcome === 'won')
-      content +=
-        '<a id="share" class="submit" target="_blank" rel="noopener noreferrer">Draft a post on X ↗</a>';
-    display(egg.name, content, egg);
-    if (result?.awarded && state.models && !state.league.preparing) {
-      const view = document.createElement('button');
-      view.className = 'submit';
-      view.id = 'view-model';
-      view.textContent = 'View ' + egg.name + ' in 3D';
-      view.onclick = () => {
-        modal.close();
-        showModel(state.league.board.find((row) => row.id === id), visibleSeat !== undefined);
-        $('creature').scrollIntoView({ block: 'start' });
-        $('creature').querySelector('canvas')?.focus({ preventScroll: true });
-      };
-      $('panel').querySelector('.copy h2').after(view);
-    }
-    if (result?.winner) {
-      $('address').textContent = result.winner;
-      $('copy-wallet').onclick = async (event) => {
-        const button = event.currentTarget;
-        try {
-          await navigator.clipboard.writeText(result.winner);
-          button.textContent = 'Copied';
-        } catch {
-          button.textContent = 'Select address below';
-        }
-      };
-      if (result.xHandle) {
-        $('profile').href = 'https://x.com/' + encodeURIComponent(result.xHandle);
-        $('profile').textContent = '@' + result.xHandle + ' ↗';
-      }
-    }
-    if ($('open-seat')) $('open-seat').onclick = () => navigate(egg.id);
-    if ($('share')) {
-      const text =
-        'I won ' +
+        '<p>This balance is reserved for ' +
         egg.name +
-        ' in the Komodo League auction rehearsal! My simulated starting balance is ' +
-        sol(b.trading) +
-        '.';
-      $('share').href = 'https://x.com/intent/tweet?text=' + encodeURIComponent(text);
+        '’s competition seat. Withdrawals unlock after 30 simulated days.</p>';
+  }
+  if (b?.outcome === 'won')
+    content +=
+      '<a id="share" class="submit" target="_blank" rel="noopener noreferrer">Draft a post on X ↗</a>';
+  display(egg.name, content, egg);
+  if (result?.awarded && state.models && !state.league.preparing) {
+    const view = document.createElement('button');
+    view.className = 'submit';
+    view.id = 'view-model';
+    view.textContent = 'View ' + egg.name + ' in 3D';
+    view.onclick = () => {
+      modal.close();
+      showModel(state.league.board.find((row) => row.id === id), visibleSeat !== undefined);
+      $('creature').scrollIntoView({ block: 'start' });
+      $('creature').querySelector('canvas')?.focus({ preventScroll: true });
+    };
+    $('panel').querySelector('.copy h2').after(view);
+  }
+  if (result?.winner) {
+    $('address').textContent = result.winner;
+    $('copy-wallet').onclick = async (event) => {
+      const button = event.currentTarget;
+      try {
+        await navigator.clipboard.writeText(result.winner);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Select address below';
+      }
+    };
+    if (result.xHandle) {
+      $('profile').href = 'https://x.com/' + encodeURIComponent(result.xHandle);
+      $('profile').textContent = '@' + result.xHandle + ' ↗';
     }
+  }
+  if ($('open-seat')) $('open-seat').onclick = () => navigate(egg.id);
+  if ($('share')) {
+    const text =
+      'I won ' +
+      egg.name +
+      ' in the Komodo League auction rehearsal! My simulated starting balance is ' +
+      sol(b.trading) +
+      '.';
+    $('share').href = 'https://x.com/intent/tweet?text=' + encodeURIComponent(text);
+  }
+}
+
+const bidPanel = $('bid-panel');
+const narrowCatalogue = window.matchMedia?.('(max-width: 890px)');
+const bidDrafts = new Map();
+let selectedEgg, panelRevision, cardRevision, lastSeal;
+
+function selectedCard() {
+  return $('grid').querySelector('[data-egg="' + selectedEgg + '"]');
+}
+
+function placeBidPanel() {
+  const card = selectedCard();
+  if (!card) return;
+  if (narrowCatalogue?.matches) {
+    // Continue the selected card below its two-column row, even in My bids.
+    const cards = [...$('grid').querySelectorAll('.lot')];
+    const index = cards.indexOf(card);
+    const end = cards[index + 1 - index % 2] ?? card;
+    if (end.nextElementSibling !== bidPanel) end.after(bidPanel);
+  } else if (bidPanel.parentNode !== $('auction-layout')) {
+    $('auction-layout').append(bidPanel);
+  }
+}
+narrowCatalogue?.addEventListener('change', placeBidPanel);
+
+function closeBidPanel(focus = false) {
+  const card = selectedCard();
+  card?.setAttribute('aria-expanded', 'false');
+  bidPanel.hidden = true;
+  $('auction-layout').classList.remove('selecting');
+  $('auction-layout').append(bidPanel);
+  $('bid-details').replaceChildren();
+  selectedEgg = panelRevision = lastSeal = undefined;
+  if (focus) card?.focus();
+}
+$('close-bid').onclick = () => closeBidPanel(true);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !modal.open && !bidPanel.hidden) closeBidPanel(true);
+});
+
+function selectEgg(id) {
+  if (id === selectedEgg) return closeBidPanel(true);
+  selectedCard()?.setAttribute('aria-expanded', 'false');
+  selectedEgg = id;
+  lastSeal = undefined;
+  syncBidPanel();
+  bidPanel.scrollTop = 0;
+  $('bid-title').focus({ preventScroll: true });
+  if (narrowCatalogue?.matches) bidPanel.scrollIntoView({ block: 'start' });
+  else {
+    selectedCard().scrollIntoView({ block: 'nearest' });
+    if (bidPanel.getBoundingClientRect().bottom > window.innerHeight)
+      bidPanel.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function syncBidPanel() {
+  if (selectedEgg === undefined) return;
+  const card = selectedCard();
+  if (!card) return closeBidPanel();
+  card.setAttribute('aria-expanded', 'true');
+  placeBidPanel();
+  const egg = state.eggs[selectedEgg];
+  const bid = state.mine.find(b => b.id === selectedEgg);
+  const key = JSON.stringify([selectedEgg, state.latest, state.linked, state.identity, state.xHandle, bid?.digest]);
+  if (key !== panelRevision) {
+    const [gender, story] = profiles[egg.name];
+    $('auction-layout').classList.add('selecting');
+    $('bid-egg').src = egg.image;
+    $('bid-lot').textContent = lot(egg.id) + ' · ' + gender;
+    $('bid-title').textContent = egg.name;
+    $('egg-story').textContent = story;
+    bidPanel.hidden = false;
+    panelRevision = key;
+    renderBidForm(egg, bid);
+  }
+  // A referral can arrive while the player is typing. Never reset the input.
+  if ($('bid-boost')) {
+    const bonus = bid.credits / 4;
+    $('bid-boost').textContent = '+' + sol(bonus);
+    $('bid-effective').textContent = sol(read(bid).ticks + bonus);
+  }
+}
+
+function renderBidForm(egg, bid) {
+  const id = egg.id;
+  const host = $('bid-details');
+  const old = read(bid);
+  const wallet = state.latest ? read({ digest: state.latest }) : { free: state.funded };
+  if (state.linked && !state.identity) {
+    host.innerHTML = '<p>Reconnect your bidding wallet to manage this egg.</p><button id="reconnect-bid" class="submit">Connect wallet</button>';
+    $('reconnect-bid').onclick = () => {
+      if ($('wallet-panel').hidden) $('wallet').click();
+      $('wallet').focus();
+    };
     return;
   }
-  const wallet = state.latest ? read({ digest: state.latest }) : { free: state.funded };
-  if (!wallet || (b && !old)) {
-    display(
-      egg.name,
-      '<p>Return to the original browser to bid. Your existing bids will settle automatically.</p>',
-      egg,
-    );
+  if (!wallet || (bid && !old)) {
+    host.innerHTML = '<p>Return to the original browser to bid. Your existing bids settle automatically.</p>';
     return;
   }
   const fee = state.feeTicks ?? 0;
-  if (wallet.free <= fee) {
-    display(egg.name, '<p>Insufficient balance for another submission.</p>', egg);
-    inviteLink(b, egg);
-    return;
+  const previous = old?.ticks ?? 0;
+  const limit = wallet.free - fee + previous;
+  const min = previous + 1;
+  const sealed = bid && lastSeal === bid.digest;
+  host.innerHTML =
+    (sealed ? '<div id="bid-success" role="status" tabindex="-1">Bid sealed · ' + sol(previous) + ' on ' + egg.name + '</div>' : '') +
+    (old ? '<div class="sealed-amounts">' +
+      row('Your sealed maximum', sol(previous)) +
+      (bid.credits != null ? row('Referral boosts', '<span id="bid-boost"></span>') +
+        row('Effective bid', '<span id="bid-effective"></span>') : '') + '</div>' : '') +
+    row('Available to bid and pay fees', sol(wallet.free)) +
+    (limit < min ? '<p>Insufficient balance for another submission.</p>' :
+      '<form id="bid"><label for="amount">' + (old ? 'New maximum bid' : 'Your maximum bid') + '</label>' +
+      '<div class="field"><button type="button" id="less" aria-label="Decrease by 0.1 SOL">−</button>' +
+      '<input id="amount" inputmode="decimal" autocomplete="off" required aria-describedby="warning">' +
+      '<strong>SOL</strong><button type="button" id="more" aria-label="Increase by 0.1 SOL">+</button></div>' +
+      '<div id="warning" role="alert"></div><div id="estimate"></div>' +
+      '<button class="submit" id="review-bid">Review ' + (old ? 'raise' : 'bid') + '</button>' +
+      '<p class="bid-note">Simulated SOL · ' + (fee ? 'The 0.1 SOL fee applies even if you lose.' : 'Losing bids are refunded.') +
+      '</p></form>');
+  inviteLink(bid, egg);
+  if (sealed && state.mine.length === 1) {
+    const invite = document.createElement('div');
+    invite.id = 'invite';
+    host.append(invite);
+    renderX(invite);
   }
-  const limit = wallet.free - fee + (old?.ticks || 0);
-  const min = (old?.ticks || 0) + 1;
-  display(
-    egg.name,
-    (old ? row('Your sealed maximum', sol(old.ticks)) : '') +
-      '<form id="bid"><label for="amount">Your maximum bid</label><div class="field"><button type="button" id="less" aria-label="Decrease by 0.1 SOL">−</button><input id="amount" inputmode="decimal" autocomplete="off" required value="' +
-      (min / 10).toFixed(1) +
-      '" aria-describedby="warning"><strong>SOL</strong><button type="button" id="more" aria-label="Increase by 0.1 SOL">+</button></div>' +
-      '<div id="warning" role="alert"></div><div id="estimate"></div><p>' +
-      (fee
-        ? 'Each bid or raise costs an extra 0.1 SOL, even if you lose. A losing bid returns your maximum.'
-        : 'Losing bids are returned in full.') +
-      ' Winning wallets and starting balances are public after settlement. ' +
-      (!state.identity && !state.latest
-        ? 'This bid will use a practice wallet in this browser. To use your own wallet, connect before sealing.'
-        : '') +
-      '</p><button class="submit" id="seal">Seal ' +
-      (old ? 'higher ' : '') +
-      'bid</button></form>',
-    egg,
-  );
-  inviteLink(b, egg);
+  if (sealed) {
+    bidPanel.scrollTop = 0;
+    $('bid-success').focus({ preventScroll: true });
+    $('bid-success').scrollIntoView({ block: 'nearest' });
+  }
+  if (limit < min) return;
   const field = $('amount');
-  const validate = () => {
+  field.value = bidDrafts.get(id) ?? (min / 10).toFixed(1);
+  function validate() {
     const ticks = parseTicks(field.value, limit);
     const ok = ticks !== null && ticks >= min;
-    $('seal').disabled = !ok;
-    $('warning').textContent = ok
-      ? ''
-      : 'Use 0.1 SOL steps from ' + sol(min) + ' to ' + sol(limit) + '.';
+    $('review-bid').disabled = !ok;
+    field.setAttribute('aria-invalid', String(!ok));
+    $('less').disabled = ok && ticks === min;
+    $('more').disabled = ok && ticks === limit;
+    $('warning').textContent = ok ? '' : 'Use 0.1 SOL steps from ' + sol(min) + ' to ' + sol(limit) + '.';
     $('estimate').innerHTML = ok
-      ? row('Reserve now', sol(ticks - (old?.ticks || 0))) +
-        (fee
-          ? row('Nonrefundable fee', sol(fee)) +
-            row('Total due now', sol(ticks - (old?.ticks || 0) + fee))
-          : '') +
+      ? row(old ? 'Additional escrow' : 'To escrow', sol(ticks - previous)) +
+        (fee ? row('Submission fee', sol(fee)) + row('Total due now', sol(ticks - previous + fee)) : '') +
         row('Minimum to trade if you win', sol(Math.min(ticks, 10))) +
         row('Seat fee cap before boosts', sol(Math.max(0, ticks - 10)))
       : '';
     return ok ? ticks : null;
+  }
+  field.oninput = () => {
+    bidDrafts.set(id, field.value);
+    validate();
   };
-  field.oninput = validate;
-  for (const [key, step] of [
-    ['less', -1],
-    ['more', 1],
-  ])
+  for (const [key, step] of [['less', -1], ['more', 1]]) {
     $(key).onclick = () => {
-      field.value = (
-        Math.min(limit, Math.max(min, (parseTicks(field.value, limit) ?? min) + step)) / 10
-      ).toFixed(1);
-      validate();
+      const next = (parseTicks(field.value, limit) ?? min) + step;
+      field.value = (Math.min(limit, Math.max(min, next)) / 10).toFixed(1);
+      field.oninput();
     };
-  $('bid').onsubmit = (event) => {
+  }
+  $('bid').onsubmit = event => {
     event.preventDefault();
     const ticks = validate();
     if (ticks === null || busy) return;
-    $('seal').disabled = true;
-    run(async () => {
-      const first = !state.mine.length;
-      const bid = await seal(state, id, ticks, read);
-      remember(bid.record);
-      accept(await request('bid', bid.request));
-      display(
-        'Bid sealed',
-        row(egg.name, sol(ticks)) +
-          row('Added to escrow', sol(ticks - (old?.ticks || 0))) +
-          (fee ? row('Submission fee', sol(fee)) : '') +
-          (first
-            ? '<div id="invite"></div>'
-            : '<p>You can bid on more eggs or close this page. Settlement is automatic.</p>') +
-          '<button class="submit" id="again">Back to eggs</button>',
-        egg,
-      );
-      if (first) renderX($('invite'));
-      inviteLink(
-        state.mine.find((item) => item.id === id),
-        egg,
-      );
-      $('again').onclick = () => {
-        modal.close();
-        showMine(false);
-      };
+    const due = ticks - previous + fee;
+    display('Seal ' + (old ? 'raise' : 'bid') + ' for ' + egg.name + '?',
+      row(lot(id) + ' · Maximum bid', sol(ticks)) +
+      (old ? row('Additional escrow', sol(ticks - previous)) : '') +
+      (fee ? row('Submission fee', sol(fee)) : '') +
+      row('Total due now', sol(due)) + row('Remaining balance', sol(wallet.free - due)) +
+      '<p>Your maximum stays locked until settlement. You can raise it but cannot lower or withdraw it.' +
+      (fee ? ' You pay the fee even if you lose.' : '') + '</p>' +
+      '<p>' + (state.identity ? 'Wallet ' + short(state.identity.address) : 'Practice wallet in this browser') +
+      ' · Simulated SOL. Winning wallets and starting balances become public after settlement.</p>' +
+      '<button class="submit" id="seal">Seal ' + sol(ticks) + ' bid</button>' +
+      '<button class="inline" id="edit-bid">Edit amount</button>');
+    $('edit-bid').onclick = () => { modal.close(); field.focus(); };
+    $('seal').onclick = () => run(async () => {
+      const button = $('seal');
+      button.disabled = true;
+      $('edit-bid').disabled = true;
+      button.textContent = 'Sealing…';
+      const proof = await seal(state, id, ticks, read);
+      remember(proof.record);
+      accept(await request('bid', proof.request));
+      bidDrafts.delete(id);
+      lastSeal = proof.record.digest;
+      modal.close();
     });
   };
   validate();
-  field.select();
 }
 $('dismiss').onclick = () => modal.close();
 $('mine').onclick = $('filter').onclick = () => showMine(true);

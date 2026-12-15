@@ -50,6 +50,21 @@ function bid(r, user, id, ticks) {
   r.orders.set(user + ':' + id, position);
   p.latest = 'submitted';
 }
+test('a linked bidder must reconnect to read live referral credits', () => {
+  const room = new Room({ bots: false, clock: () => 1800000000 });
+  const alice = signer();
+  room.handle('a', 'join');
+  login(room, 'a', alice);
+  bid(room, 'a', 0, 35);
+  room.invites.set('invitation', room.orders.get('a:0'));
+  room.handle('b', 'join', { ref: 'invitation' });
+  bid(room, 'b', 1, 5);
+  assert.equal(room.handle('a', 'state').mine[0].credits, 1);
+  assert.equal(room.handle('a', 'disconnect').mine[0].credits, undefined);
+  assert.equal(room.handle('b', 'state').mine[0].credits, 0);
+  assert.equal(login(room, 'a', alice).mine[0].credits, 1);
+});
+
 test('hourly growth catches up without polling and a swap cannot rewrite earlier hours', () => {
   let now = 1800000000;
   const room = new Room({ bots: false, clock: () => now });

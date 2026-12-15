@@ -41,7 +41,7 @@ The local operator has the private key in memory and in the private rehearsal sn
 
 ## Referral visibility and payouts
 
-The native aggregate proof certifies the sum of the unboosted bids. The website adds the funded referral count from the season to compute effective total bids. The site withholds live credit counts, ranks and individual boosted maxima. Public program accounts would disclose referral relationships, counts and credit timing. A referral link is a room invitation and can be forwarded. A different wallet or browser profile can belong to the same person. Same-account checks cannot prevent that abuse.
+The native aggregate proof certifies the sum of the unboosted bids. The website adds the funded referral count from the season to compute effective total bids. The bidder’s private receipt includes the number of referral credits earned on that egg. A rise in the count reveals that someone they invited submitted a bid or raise. It gives no amount, target egg or rank. The browser combines the credits with its locally stored maximum. Other bidders cannot see those private receipts through the site. Public program accounts would disclose referral relationships, counts and credit timing. A referral link is a room invitation and can be forwarded. A different wallet or browser profile can belong to the same person. Same-account checks cannot prevent that abuse.
 
 The season host is trusted to provide authentic standings after 30 days. The program validates the recipients against the winning wallets and prevents repeat payment. It cannot verify real trading returns. No payout is exposed to web callers.
 

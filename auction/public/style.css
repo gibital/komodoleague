@@ -1143,3 +1143,106 @@ button.competitor:hover {
   .result-text { width: 100%; }
   #referendum.compact svg { height: 76px; }
 }
+
+/* Egg selection stays in the catalogue. The two-column mobile grid
+   hosts the same panel directly after the selected row. */
+#auction-layout.selecting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(348px, 33vw, 422px);
+  align-items: start;
+  gap: clamp(20px, 2.5vw, 36px);
+}
+.selecting #grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lot[aria-expanded=true] .frame {
+  box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--pine);
+}
+.lot[aria-expanded=true] .number, .lot[aria-expanded=true] .go {
+  background: var(--pine);
+  color: var(--lime);
+}
+.lot[aria-expanded=true] .go { transform: rotate(90deg); }
+#bid-panel {
+  min-width: 0;
+  position: sticky;
+  top: 14px;
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  border-radius: 18px;
+  background: #fffcf4;
+  box-shadow: 0 0 0 1px var(--rule), 0 12px 36px #18351e10;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-block: 14px;
+}
+.bid-cover {
+  display: flex;
+  align-items: flex-end;
+  position: relative;
+  isolation: isolate;
+  background: var(--pine);
+  color: var(--paper);
+  height: clamp(160px, 26dvh, 270px);
+}
+#bid-egg, .bid-cover::after {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  z-index: -1;
+  object-fit: cover;
+}
+.bid-cover::after {
+  content: '';
+  background: linear-gradient(15deg, #071911f2, #07191180 31%, transparent 62%);
+}
+.bid-caption { padding: 20px; }
+#bid-lot { color: var(--lime); }
+#bid-title { margin: 4px 0 0; font-size: clamp(40px, 4vw, 54px); outline: none; }
+#close-bid {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: #fffcf4f2;
+  color: var(--pine);
+  font-size: 1.65rem;
+  line-height: 1;
+}
+#close-bid:hover { background: var(--lime); }
+#bid-panel .copy { padding: 16px 20px 20px; font-size: .9rem; }
+#egg-story { margin: 0 0 12px; line-height: 1.45; }
+#bid-panel .row { padding: 7px 0; gap: 4px 12px; flex-wrap: wrap; }
+#bid-details > .row { color: var(--muted); font-size: .84rem; border-top: 1px solid var(--rule); }
+#bid-details > .row strong { color: var(--pine); }
+#bid-success { padding: 10px 12px; background: #dbefb8; border-radius: 8px; font-weight: 650; }
+.sealed-amounts { margin: 8px 0; }
+.sealed-amounts .row:last-child { color: #246140; border-bottom: 0; }
+#bid { margin-top: 14px; }
+#bid label { font-weight: 625; }
+#bid .field { gap: 8px; margin-bottom: 8px; }
+#bid .field:focus-within { box-shadow: 0 0 0 2px var(--pine); }
+#bid .field strong { font-size: .85rem; }
+#bid #estimate { margin: 0; font-size: .84rem; }
+#bid #estimate .row { padding: 4px 0; border: 0; }
+#bid #estimate .row:nth-child(3) { border-top: 1px solid var(--rule); margin: 4px 0; padding-top: 8px; font-weight: 650; }
+#bid .bid-note { text-align: center; margin: 9px 0 0; font-size: .78rem; }
+#bid-panel .referral { padding: 12px 14px 4px; }
+#bid-panel .referral p { font-size: .82rem; }
+#edit-bid { display: block; margin: 6px auto 0; }
+@media (max-width: 1040px) {
+  .selecting .lot .name { font-size: 2rem; }
+}
+@media (max-width: 890px) {
+  #auction-layout.selecting { display: block; }
+  #bid-panel { grid-column: 1 / -1; position: static; max-height: none; overflow: hidden; }
+  .bid-cover { height: clamp(170px, 45vw, 260px); }
+  .selecting .lot .name { font-size: clamp(22px, 6vw, 36px); }
+  .lot[aria-expanded=true] .go { transform: rotate(135deg); }
+}
+@media (max-width: 415px) {
+  #bid-panel .copy { padding: 14px; }
+  #bid .field button { width: 40px; }
+  #bid .field { gap: 5px; }
+}

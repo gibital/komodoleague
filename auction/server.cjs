@@ -420,7 +420,11 @@ class Room {
       const receipt = { id, digest: bid.digest, order: bid.order };
       const { submissions, credits } = this.pool.charges(bid);
       receipt.submissions = submissions;
-      if (!this.results) receipt.invite = bid.invite;
+      if (!this.results) {
+        receipt.invite = bid.invite;
+        // Only this bidder's private receipt gets the running referral bonus.
+        if (!player.linked || connected?.key === player.linked) receipt.credits = credits;
+      }
       if (this.results) {
         Object.assign(receipt, this.pool.result(bid), { credits });
         if (receipt.outcome === 'won') {

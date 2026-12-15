@@ -178,7 +178,23 @@
             </div>
           </div>
           <div id="ledger"></div>
-          <div id="grid"></div>
+          <div id="auction-layout">
+            <div id="grid"></div>
+            <aside id="bid-panel" aria-labelledby="bid-title" hidden>
+              <div class="bid-cover">
+                <img id="bid-egg" alt="">
+                <div class="bid-caption">
+                  <span class="label" id="bid-lot"></span>
+                  <h2 id="bid-title" tabindex="-1"></h2>
+                </div>
+                <button type="button" id="close-bid" aria-label="Close egg details">×</button>
+              </div>
+              <div class="copy">
+                <p id="egg-story"></p>
+                <div id="bid-details"></div>
+              </div>
+            </aside>
+          </div>
         </section>
         <footer>
           Komodo League &nbsp; / &nbsp; Local auction rehearsal &nbsp; · &nbsp; All balances are
