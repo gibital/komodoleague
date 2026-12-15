@@ -7,16 +7,19 @@
     <title>Habitat — Komodo League</title>
     <link rel="icon" href="../public/art/mark.png" />
     <link rel="stylesheet" href="../public/coast/habitat.css" />
+    <link rel="stylesheet" href="habitat-nav.css" />
     <script defer src="build/viewer.js"></script>
   </head>
   <body class="headland">
     <main data-habitat-preview data-live>
       <header>
         <a href="index.html">← Komodo League</a>
-        <nav aria-label="Habitats">
-          <a href="pumice.html">Pumice</a> &nbsp; / &nbsp; <a href="fresco.html">Fresco</a> &nbsp; / &nbsp; <a href="mosaic.html">Mosaic</a>
-        </nav>
+        <nav class="habitat-tour" aria-label="Browse habitats"></nav>
       </header>
+      <details class="habitat-list">
+        <summary>All habitats</summary>
+        <nav data-habitat-links aria-label="All habitats"></nav>
+      </details>
       <div class="habitat-title">
         <div>
           <small>Habitat study</small>

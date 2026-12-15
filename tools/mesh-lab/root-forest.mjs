@@ -45,7 +45,8 @@ function light(x, y, z) {
   return 0.27 + 0.98 * smooth(0.06, 1.68, gaps) + 0.46 * exp(-0.51 * (x * x + z * z));
 }
 
-export function rootForest(maps, software = false) {
+export function rootForest(maps, software = false, site = {}, track = forest) {
+  const { bed } = track;
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(31, 1, 0.015, 155);
   const sun = new T.DirectionalLight(0xffd690, 3.6);
@@ -57,7 +58,7 @@ export function rootForest(maps, software = false) {
   fill.position.set(2, 3, -4);
   scene.add(sun, sun.target, fill, new T.HemisphereLight(0xfff7de, 0xb68e64, 1.36));
   scene.fog = new T.FogExp2(0xbab783, 0.047);
-  let seed = 64017;
+  let seed = site.seed ?? 64017;
   const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const sky = layer(
     scene,
@@ -103,6 +104,7 @@ export function rootForest(maps, software = false) {
     put(x, y, z, x * 0.64, z * 0.64, k * (1 - 0.32 * edge), k * (0.81 + 0.38 * edge), k * 0.58);
   });
   const ground = floor.finish();
+  if (site.effect === 'mud' || site.effect === 'drizzle') ground.material.roughness = 0.36;
   ground.receiveShadow = true;
   const moss = layer(scene, material('moss', 0.95));
   function boulder(x, z, size, h) {
@@ -197,7 +199,11 @@ export function rootForest(maps, software = false) {
   for (let i = 0; i < 27; i++) {
     const a = ((i + rand() * 0.72) * tau) / 27,
       r = 10.4 + rand() * 4.9;
-    tree(r * cos(a), radius + r * sin(a), 0.37 + rand() * 0.87);
+    tree(
+      r * cos(a),
+      radius + r * sin(a),
+      (site.effect === 'bamboo' ? 0.43 : site.effect === 'pine' ? 0.71 : 1) * (0.37 + rand() * 0.87),
+    );
   }
   for (let i = 0; i < 195; i++) {
     const a = rand() * tau,
@@ -224,6 +230,7 @@ export function rootForest(maps, software = false) {
   function plant(x, z, size, fern) {
     const y = bed(x, z) - 0.018,
       phase = rand() * tau;
+    if (fern) size *= site.fronds ?? 1;
     const shade = light(x, y, z) * (0.68 + 0.46 * rand());
     const count = fern ? 6 : 8;
     for (let j = 0; j < count; j++) {
@@ -385,7 +392,8 @@ export function rootForest(maps, software = false) {
       for (const { start, end, x, y, z, dx, dz, len, rise } of blades) {
         // A gentle breeze and local contact are the only inputs. Keep each
         // stem fixed and preserve the distances between all leaflet vertices.
-        const breeze = 0.038 * sin(1.5 * f.time - 0.59 * x + 0.96 * z + dx);
+        const breeze =
+          (site.effect === 'drizzle' ? 0.066 : 0.038) * sin(1.5 * f.time - 0.59 * x + 0.96 * z + dx);
         const X = x + 0.78 * len * dx - f.x,
           Z = z + 0.78 * len * dz - f.z;
         const along = (X * c + Z * s) / scale,

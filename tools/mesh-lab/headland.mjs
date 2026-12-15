@@ -24,10 +24,11 @@ export const coast = circuit(3.35, bed);
 const { radius } = coast;
 
 export const sources = ['lookout', 'seaside_rock', 'seaside_rock-normal', 'cliff_side-normal'];
-export function headland(maps, software = false) {
+export function headland(maps, software = false, site = {}, track = coast) {
+  const { bed } = track;
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(31, 1, 0.015, 245);
-  let seed = 31305;
+  let seed = site.seed ?? 31305;
   const rand = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const sky = layer(
     scene,
@@ -90,6 +91,7 @@ export function headland(maps, software = false) {
     put(x, y, z, x * 0.63, z * 0.63 + y * 0.3, k * 0.83, k * 0.91, k * 0.99);
   });
   const ground = shelf.finish();
+  if (site.effect === 'rain') ground.material.roughness = 0.19;
   // Polar rows run clockwise from above. Use outward normals on the shelf.
   const indices = ground.geometry.index.array;
   for (let i = 0; i < indices.length; i += 3)
@@ -146,7 +148,7 @@ export function headland(maps, software = false) {
     const high = bed(x, z) + 0.23 * rough(x, z) - 0.56 * (r - 4.24);
     column(pillars, x, z, -2.25, 2.25 + high, s, 7, 0.81);
   }
-  for (let i = 0; i < 590; i++) {
+  for (let i = 0; i < (site.effect === 'scree' ? 1280 : 590); i++) {
     const a = rand() * tau,
       r = 4.23 * Math.sqrt(rand());
     const x = r * cos(a),
@@ -185,7 +187,7 @@ export function headland(maps, software = false) {
     stack(r * cos(a), radius + r * sin(a), 1.2 + 2.3 * rand(), 0.4 + rand() ** 2 * 2.1, 11, 0.6);
   }
   for (let i = 0; i < 43; i++) {
-    const a = 2.22 + i * 0.036,
+    const a = (site.effect === 'scree' ? 3.55 : 2.22) + i * 0.036,
       r = 41 + 12 * cos(3 * a) + 4 * rand();
     stack(r * cos(a), radius + r * sin(a), 3.3 + rand() * 3, 3 + rand() * 4.2 + 1.8 * sin(a * 4), 9, 1.6);
   }
@@ -233,10 +235,19 @@ export function headland(maps, software = false) {
     }
   }
   const { water, update: tide } = waterSurface(scene, {
-    level: sea, cols: 210, rows: 110, sunAxis, software,
+    level: sea,
+    cols: 210,
+    rows: 110,
+    sunAxis,
+    software,
+    tint: site.water,
+    speed: site.speed,
+    amplitude: site.effect === 'rain' ? 1.58 : 1,
     point(u, v) {
-      const a = tau * u, r = 3.96 + v * 9.5 + v ** 4 * 102;
-      const x = r * cos(a), z = radius + r * sin(a);
+      const a = tau * u,
+        r = 3.96 + v * 9.5 + v ** 4 * 102;
+      const x = r * cos(a),
+        z = radius + r * sin(a);
       let gap = r - 5.07;
       for (const [cx, cz, size] of breakers) gap = Math.min(gap, hypot(x - cx, z - cz) - size);
       return [x, z, gap];
@@ -269,7 +280,7 @@ export function headland(maps, software = false) {
     const lift = (1 - smooth(1.68, 2.52, clearance)) * 1.08;
     position.y = Math.max(position.y, aim.y + (lift - aim.y) / u);
   }
-  const tracking = {camera, sun, dome, sunAxis, bed, clear};
+  const tracking = { camera, sun, dome, sunAxis, bed, clear };
   function update(f, percent, head, view, aspect) {
     follow(tracking, f, percent, head, view, aspect);
     tide(f.time, camera);

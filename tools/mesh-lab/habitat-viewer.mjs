@@ -6,46 +6,48 @@ import { inlet, tidalInlet } from './tidal-inlet.mjs';
 import { growthAt } from './review-growth.mjs';
 import { habitatPixels } from './habitat-cpu.mjs';
 
-export const habitats = new Map([
-  [
-    'Pumice',
-    {
-      title: 'Black Headland',
-      subtitle: 'Volcanic coast',
-      folder: 'coast',
-      sources: shoreMaps,
-      track: coast,
-      build: headland,
-      view: { yaw: 0.78, pitch: 0.13, zoom: 1.02 },
-    },
-  ],
-  [
-    'Fresco',
-    {
-      title: 'Root Forest',
-      subtitle: 'Rainforest trail',
-      folder: 'forest',
-      sources: forestMaps,
-      sharedMaps: { understory: 'clearing' },
-      track: forest,
-      build: rootForest,
-      view: { yaw: 2.52, pitch: 0.095, zoom: 1.02 },
-    },
-  ],
-  [
-    'Mosaic',
-    {
-      title: 'Tidal Inlet',
-      subtitle: 'Water study',
-      folder: 'coast',
-      sources: ['lookout', 'seaside_rock', 'seaside_rock-normal', 'bark', 'canopy'],
-      sharedMaps: { bark: 'forest', canopy: 'forest' },
-      track: inlet,
-      build: tidalInlet,
-      view: { yaw: 0.59, pitch: 0.16, zoom: 1.02 },
-    },
-  ],
-]);
+import { sites } from './habitat-roster.mjs';
+import { siteTrack, dressSite } from './habitat-sites.mjs';
+
+const families = {
+  headland: { title: 'Black Headland', folder: 'coast', sources: shoreMaps, track: coast, build: headland },
+  forest: {
+    title: 'Root Forest',
+    folder: 'forest',
+    sources: forestMaps,
+    sharedMaps: { understory: 'clearing' },
+    track: forest,
+    build: rootForest,
+  },
+  inlet: {
+    title: 'Tidal Inlet',
+    folder: 'coast',
+    sources: ['lookout', 'seaside_rock', 'seaside_rock-normal', 'bark', 'canopy'],
+    sharedMaps: { bark: 'forest', canopy: 'forest' },
+    track: inlet,
+    build: tidalInlet,
+  },
+};
+export const habitats = new Map(
+  Object.entries(sites).map(([name, site]) => {
+    const family = families[site.family];
+    const track = siteTrack(family.track, site);
+    return [
+      name,
+      {
+        ...family,
+        track,
+        subtitle: site.subtitle,
+        view: { yaw: site.yaw, pitch: site.pitch ?? 0.115, zoom: 1.02 },
+        build(maps, software = false) {
+          const world = family.build(maps, software, site, track);
+          if (site.seed) dressSite(world, site, track, maps);
+          return world;
+        },
+      },
+    ];
+  }),
+);
 
 export function actionBar(host, paused, refresh, track) {
   const controller = behaviour(track);

@@ -40,6 +40,8 @@ export function habitatPixels(world, shared, actor, skin, maps) {
       if (m.visible && m !== world.shallows && !(mirror && m === ground))
         raster(m, eye, image, z, maps[m.material.map?.name], scratch, null, mirror && m !== world.dome);
     rasterize(shared.mesh, eye, skin, image, z, skinned, true);
+    if (mirror)
+      for (const m of rays) if (m.visible && m.userData.reflect) raster(m, eye, image, z, null, scratch);
     for (const m of actor.face.surfaces) if (m.visible) raster(m, eye, image, z, null, scratch);
   }
   const p = ground.geometry.attributes.position,

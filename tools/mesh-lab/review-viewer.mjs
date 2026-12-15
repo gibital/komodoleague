@@ -191,7 +191,11 @@ export function mount(panel, live) {
   let canvas = find('canvas');
   const habitat = live && habitats.get(name);
   const sky = live && !habitat && find('.habitat-sky');
-  if(habitat)panel.dataset.habitat=habitat.folder;
+  if (habitat) {
+    panel.dataset.habitat = habitat.folder;
+    const label = find('.live-info .label');
+    if (label) label.textContent = habitat.title + ' · ' + habitat.subtitle;
+  }
   let weather, lastSky = -Infinity;
   function paintSky(now) {
     if (!sky || !sky.clientWidth || !sky.clientHeight) return;
@@ -515,11 +519,40 @@ export function mount(panel, live) {
 }
 for (const panel of document.querySelectorAll('[data-rig]:not([data-live])')) mount(panel);
 
+function habitatLink(name, label = name) {
+  const link = document.createElement('a');
+  link.href = name.toLowerCase() + '.html';
+  link.title = habitats.get(name).subtitle;
+  link.textContent = label;
+  return link;
+}
+for (const nav of document.querySelectorAll('[data-habitat-links]')) {
+  const regions = new Map();
+  for (const [name, { title }] of habitats) {
+    if (!regions.has(title)) {
+      const row = document.createElement('div');
+      const region = document.createElement('strong');
+      region.textContent = title;
+      row.append(region);
+      nav.append(row);
+      regions.set(title, row);
+    }
+    const link = habitatLink(name);
+    if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page');
+    regions.get(title).append(link);
+  }
+}
+
 for (const panel of document.querySelectorAll('[data-habitat-preview]')) {
   const slug = location.pathname.split('/').pop().split('.')[0];
   const [name, habitat] = [...habitats].find(([key]) => key.toLowerCase() === slug);
   panel.dataset.rig = name;
-  panel.querySelector('a[href="'+slug+'.html"]').setAttribute('aria-current','page');
+  const names = [...habitats.keys()];
+  const i = names.indexOf(name);
+  const prev = names.at(i - 1), next = names[(i + 1) % names.length];
+  panel.querySelector('.habitat-tour').append(
+    habitatLink(prev, '← ' + prev), (i + 1) + ' / ' + names.length, habitatLink(next, next + ' →'));
+  panel.querySelector('.habitat-list summary').textContent = 'All ' + names.length + ' habitats';
   document.title = name + ' · ' + habitat.title + ' — Komodo League';
   panel.querySelector('h1').textContent = name;
   panel.querySelector('small').textContent = habitat.title + ' · ' + habitat.subtitle;

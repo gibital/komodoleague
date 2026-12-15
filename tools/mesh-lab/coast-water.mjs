@@ -67,6 +67,7 @@ export function waterSurface(
     speed = 1,
     tint = [0.068, 0.171, 0.245],
     foam = 1,
+    glintColor = [2.1, 1.33, 0.55],
     shallows = false,
   },
 ) {
@@ -147,9 +148,9 @@ export function waterSurface(
         const sun = glint * 1.06;
         color.setXYZW(
           i,
-          tint[0] * shimmer + sun * 2.1,
-          tint[1] * shimmer + sun * 1.33,
-          tint[2] * shimmer + sun * 0.55,
+          tint[0] * shimmer + sun * glintColor[0],
+          tint[1] * shimmer + sun * glintColor[1],
+          tint[2] * shimmer + sun * glintColor[2],
           smooth(-0.001, 0.012, shore[i] + amplitude * wave) *
             Math.min(0.99, 0.14 + 0.79 * deep + 0.72 * fresnel + 0.22 * sun),
         );

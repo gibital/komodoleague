@@ -269,3 +269,24 @@
     letter-spacing: 0.12em;
   }
 }
+
+.habitat-tour {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 2vw, 26px);
+  color: #a9bcbb;
+  font-variant-numeric: tabular-nums;
+}
+.habitat-tour a {
+  color: var(--paper);
+  padding-block: 10px;
+}
+.habitat-list {
+  border-bottom: 1px solid #ffffff26;
+}
+.habitat-list summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--lime);
+  padding: 12px 0;
+}

@@ -206,10 +206,11 @@ function coastline(scene, maps, random) {
   return dome;
 }
 
-export function tidalInlet(maps, software = false) {
+export function tidalInlet(maps, software = false, site = {}, track = inlet) {
+  const { bed } = track;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(31, 1, 0.015, 180);
-  let seed = 8431;
+  let seed = site.seed ?? 8431;
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const sun = new T.DirectionalLight(0xffcc88, 3.5);
   sun.castShadow = true;
@@ -272,14 +273,14 @@ export function tidalInlet(maps, software = false) {
     });
   }
   // Small shell and gravel fans follow the wet margin of the bar.
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < (site.effect === 'shingle' ? 165 : 48); i++) {
     const a = random() * tau,
       d = radius + (i % 2 ? 1 : -1) * (0.75 + 0.38 * random());
     for (let j = 0; j < 16; j++) {
       const x = d * cos(a) + 0.46 * (random() - 0.5),
         z = radius + d * sin(a) + 0.46 * (random() - 0.5);
       const y = bed(x, z),
-        w = 0.005 + 0.031 * random() ** 3,
+        w = site.effect === 'shingle' ? 0.018 + 0.042 * random() ** 2 : 0.005 + 0.031 * random() ** 3,
         k = 0.45 + random() ** 2 * 3.6;
       outcrops.grid(5, 2, (u, v, put) => {
         const r = w * (1 - v * v);
@@ -306,8 +307,9 @@ export function tidalInlet(maps, software = false) {
     software,
     shallows: true,
     amplitude: 0.038,
-    speed: 0.69,
-    tint: [0.057, 0.355, 0.351],
+    speed: site.speed ?? 0.69,
+    tint: site.water ?? [0.057, 0.355, 0.351],
+    glintColor: site.effect === 'moonlight' ? [0.31, 0.76, 1.21] : undefined,
 
     point(u, v) {
       const a = -tau * u,

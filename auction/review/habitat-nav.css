@@ -1,0 +1,38 @@
+[data-habitat-links] {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0 16px;
+}
+[data-habitat-links] div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+[data-habitat-links] strong {
+  min-width: 150px;
+  color: var(--lime);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+[data-habitat-links] a {
+  padding: 8px 12px;
+  font-size: 14px;
+  color: var(--paper);
+  text-decoration: none;
+  background: #ffffff09;
+  border: 1px solid #ffffff25;
+  border-radius: 20px;
+}
+[data-habitat-links] a:is(:hover, :focus-visible, [aria-current]) {
+  border-color: var(--lime);
+  color: var(--lime);
+  background: #ffffff14;
+}
+@media (max-width: 720px) {
+  [data-habitat-links] strong {
+    width: 100%;
+    margin: 6px 0;
+  }
+}

@@ -54,7 +54,7 @@ function project(mesh, camera, width, height, vertices) {
     const rim = Math.max(0, -.37*n.x + .46*n.y - .8*n.z);
     const facing = Math.abs(n.transformDirection(view).z);
     vertices[k+5] = .56 + .68*sun + .12*facing;
-    vertices[k+6] = rim * (1-facing) * 85;
+    vertices[k+6] = rim * (1-facing) * 85 + (camera.userData.rim ?? 0) * (1-facing)**2 * (24 + 72*sun);
   }
 }
 

@@ -286,6 +286,27 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       adult.boneInverses[adult.bones.findIndex((b) => b.name === bone.name)].clone().invert(),
     );
   });
+  // Some exports end with a joint whose influence is entirely secondary.
+  // Keep the original vertex partition for weights and use the strongest
+  // secondary influences for positional measurements at such joints.
+  const weights = mesh.geometry.attributes.skinWeight;
+  const samplesByJoint = tailSamples.map((samples, j) => {
+    if (samples.length) return samples;
+    const joint = bones.indexOf(tailBones[j]);
+    const candidates = [];
+    let peak = 0;
+    for (let i = 0; i < position.count; i++)
+      for (let slot = 1; slot < 4; slot++) {
+        if (skinIndex.getComponent(i, slot) !== joint) continue;
+        const weight = weights.getComponent(i, slot);
+        if (weight > 0) {
+          candidates.push([i, weight]);
+          peak = Math.max(peak, weight);
+        }
+      }
+    if (!peak) throw Error('No skin weights for ' + tailBones[j].name);
+    return candidates.filter(([, w]) => w >= 0.8 * peak).map(([i]) => i);
+  });
   const headings = pivots.map((pivot, i) => {
     const direction =
       i + 1 < pivots.length ? pivots[i + 1].clone().sub(pivot) : pivot.clone().sub(pivots[i - 1]);
@@ -293,10 +314,22 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
   });
   // The younger tails arc farther to one side than the adult bind pose.
   // Follow that centerline at the same stations as the tail joints.
-  const stations = [...pivots.map((p) => p.x), Math.min(...tailSamples.at(-1).map((i) => position.getX(i)))];
-  const sections = stations.map((x) =>
-    tailSamples.flat().filter((i) => Math.abs(position.getX(i) - x) < 0.024),
-  );
+  const stations = [
+    ...pivots.map((p) => p.x),
+    Math.min(...samplesByJoint.at(-1).map((i) => position.getX(i))),
+  ];
+  const tailVertices = tailSamples.flat();
+  const sectionAt = (x) => {
+    const indices = tailVertices.filter((i) => Math.abs(position.getX(i) - x) < 0.024);
+    return indices.length
+      ? indices
+      : [
+          tailVertices.reduce((a, b) =>
+            Math.abs(position.getX(a) - x) < Math.abs(position.getX(b) - x) ? a : b,
+          ),
+        ];
+  };
+  const sections = stations.map(sectionAt);
   const centersAtAge = stations.map(() => new V());
   let tailVersion;
   function fitTail() {
@@ -310,11 +343,45 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
   }
   // The five rigid tail sections have narrow weight seams. Broaden these
   // only during a curl. Leave the hip transition and ordinary gait intact.
-  const weights = mesh.geometry.attributes.skinWeight;
   const segments = tailBones.map((b) => bones.indexOf(b));
-  const centers = tailSamples.map(
+  const centers = samplesByJoint.map(
     (samples) => samples.reduce((acc, i) => acc + position.getX(i), 0) / samples.length,
   );
+  const curlStations = stations.map((x, i) =>
+    i && i < centers.length ? (centers[i - 1] + centers[i]) * 0.5 : x,
+  );
+  const curlSections = curlStations.map(sectionAt);
+  const curlPath = curlStations.map(() => new V());
+  const turns = [0.32, 1.16, 2.14, 2.84, 3.31];
+  // Evaluate the fully settled pose once per growth value. Basing the fit on
+  // the current animation frame would switch paths halfway through a curl.
+  let curlVersion, curlFit;
+  function fitCurl(fullCurl) {
+    if (curlVersion === position.version && curlFit.fullCurl === fullCurl) return curlFit;
+    let x = 0,
+      z = 0,
+      length = 0;
+    for (const [i, indices] of curlSections.entries()) {
+      const point = curlPath[i].set(0, 0, 0);
+      for (const k of indices) point.add(temp.fromBufferAttribute(position, k));
+      point.divideScalar(indices.length);
+      if (i === 0) {
+        x = point.x;
+        z = point.z;
+        continue;
+      }
+      const prev = curlPath[i - 1],
+        dx = point.x - prev.x,
+        dz = point.z - prev.z;
+      const angle = turns[i - 1] * fullCurl - headings[i - 1] * Math.min(1, fullCurl);
+      x += dx * cos(angle) + dz * sin(angle);
+      z += dz * cos(angle) - dx * sin(angle);
+      length += Math.hypot(dx, dz);
+    }
+    const gain = Math.max(1 - smooth(-0.32, -0.14, x), 1 - smooth(0.27, 0.39, z - alignment.center));
+    curlVersion = position.version;
+    return (curlFit = { gain, length, fullCurl });
+  }
   const bends = [];
   for (const samples of tailSamples)
     for (const i of samples) {
@@ -420,7 +487,7 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       0.18 * bank,
     );
   }
-  function tailPose(curl, run, bound, moving) {
+  function tailPose(curl, run, bound, moving, fullCurl) {
     const weight = Math.min(1, curl + run + bound);
     const blend = smooth(0, 0.8, curl);
     if (lastCurl !== blend) {
@@ -434,6 +501,8 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       fitTail();
       arc.copy(trunk[0]);
     } else arc.identity();
+    const refit = !moving && curl ? fitCurl(fullCurl).gain * blend : 0;
+    let arcLength = 0;
     for (const [i, b] of tailBones.entries()) {
       const pivot = pivots[i];
       // Remove idle tail sway before applying the bend, keeping rigid
@@ -445,10 +514,22 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       const section = centersAtAge[i],
         next = centersAtAge[i + 1];
       const heading = moving ? Math.atan2(next.z - section.z, section.x - next.x) : headings[i];
-      const turn = [0.32, 1.16, 2.14, 2.84, 3.31][i] * curl - heading * weight;
+      let turn = turns[i] * curl - heading * weight;
       const x = i ? mix(pivot.x, (centers[i - 1] + centers[i]) * 0.5, blend) : pivot.x;
       if (moving) origin.copy(section);
-      else origin.set(x, pivot.y, pivot.z);
+      else {
+        origin.set(x, pivot.y, pivot.z);
+        if (refit) {
+          const from = curlPath[i],
+            to = curlPath[i + 1];
+          const len = Math.hypot(to.x - from.x, to.z - from.z);
+          const midpoint = arcLength + len * 0.5;
+          arcLength += len;
+          const arcTurn = Math.min(3.38, 0.14 + (3.87 * midpoint) / curlFit.length);
+          turn = mix(turn, arcTurn * curl - Math.atan2(to.z - from.z, from.x - to.x) * weight, refit);
+          origin.lerp(from, refit);
+        }
+      }
       const phase = 2 * PI * (frame.cycles - 0.185) - i * 0.66;
       // Successive links trail the pelvis through propulsion and recoil.
       const delay = 0.045 * i;
@@ -576,7 +657,8 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
     scene.rotation.set(0, 0, 0);
     scene.scale.setScalar(1);
     const settle = smooth(0.24, 0.98, f.rest);
-    const curl = smooth(0.36, 1, f.rest) * (1.11 - 0.17 * smooth(0.21, 1.75, scale));
+    const fullCurl = 1.11 - 0.17 * smooth(0.21, 1.75, scale);
+    const curl = smooth(0.36, 1, f.rest) * fullCurl;
     const leaping = Math.min(1, f.load + f.bound + f.catchFront + f.catchRear);
     const run = f.fast * (1 - leaping);
     const moving = Math.max(leaping, f.fast) > 0.001 && f.rest < 0.24;
@@ -598,7 +680,7 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
     const drop = Math.max(0, minClearance(belly) - 0.006) * sink - 0.013 * run * (1 - load);
     const pitch = -0.088 * settle;
     if (moving) bodyPose(f, run, drop);
-    tailPose(curl, run, leaping, moving);
+    tailPose(curl, run, leaping, moving, fullCurl);
     for (const b of bones) {
       const name = b.name;
       if (moving && name.startsWith('spine')) apply(b, trunk[name === 'spine_01' ? 0 : 1]);
@@ -714,7 +796,7 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
     if (settle || moving) {
       for (const [i, b] of tailBones.entries()) {
         // Only correct penetration. Pinning to the ground erases the follow-through.
-        const gap = minClearance(tailSamples[i]);
+        const gap = minClearance(samplesByJoint[i]);
         const delta = moving ? Math.max(0, 0.003 - gap) : (0.004 - gap) * settle;
         change(b, 0, delta * (i === 0 ? 0.42 : 1), 0);
       }

@@ -6,6 +6,7 @@ import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { decode } from './surface-check.mjs';
 import { growthAt, maxPercent } from './review-growth.mjs';
 import { behaviour, performer } from './habitat-motion.mjs';
+import { habitats } from './habitat-viewer.mjs';
 import { forest, rootForest } from './root-forest.mjs';
 import { inlet, tidalInlet } from './tidal-inlet.mjs';
 import { headland, coast } from './headland.mjs';
@@ -283,7 +284,7 @@ test('fern contact responds to the height of the body and repeats without drift'
   assert.deepEqual(positions.array, first);
 });
 
-for (const [name, track] of pilots) {
+for (const [name, { track }] of habitats) {
   const { bed, route } = track;
   const slug = name.toLowerCase();
   test(
@@ -343,7 +344,10 @@ for (const [name, track] of pilots) {
           chin = Math.min(chin, (p.y - bed(p.x, p.z)) / growthAt(age).scale);
         }
         shared.mesh.getVertexPosition(tip, p);
-        assert.ok(p.z > 0.24 && p.x > -0.35, 'tail did not curl back');
+        assert.ok(
+          p.z - shared.alignment.center > 0.24 && p.x > -0.35,
+          'tail did not curl back at ' + age + '%',
+        );
         assert.ok(chin > -0.01 && chin < 0.035, 'jaw did not settle on the ground');
         brain.choose('Run');
         const running = advance(brain, age, 180);
@@ -362,7 +366,10 @@ for (const [name, track] of pilots) {
           sweep.push(p.z);
           for (const [i, bone] of spine.entries()) axes[i].set(1, 0, 0).transformDirection(bone.matrix);
           flex.push(axes[0].z - axes[1].z);
-          assert.ok(p.x < -0.74 && Math.abs(p.z) < 0.18, 'running tail should straighten');
+          assert.ok(
+            p.x < -0.74 && Math.abs(p.z - shared.alignment.center) < 0.18,
+            'running tail should straighten',
+          );
           let planted = 0;
           for (const foot of actor.feet) {
             let gap = Infinity;
