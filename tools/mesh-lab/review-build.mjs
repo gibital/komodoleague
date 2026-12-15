@@ -98,7 +98,7 @@ if (!process.argv.includes('--ui')) {
   for (const name of selected ? [selected] : reviewRigs) {
     const inputs=[...registrationSources,dir+'/'+name+'.morph','tools/mesh-lab/review-build.mjs',
       ...ages.flatMap(age=>[dir+'/'+name+'-'+age+'-body.glb',dir+'/playable/'+name+'-'+age+'.glb'])];
-    if (surfaceRigs.includes(name)) inputs.push(...['surface-fit','surface-build','surface-repair','surface-limbs','anatomy'].map(x=>'tools/mesh-lab/'+x+'.mjs'));
+    if (surfaceRigs.includes(name)) inputs.push(...['surface-fit','surface-build','surface-repair','surface-limbs','surface-tail','anatomy'].map(x=>'tools/mesh-lab/'+x+'.mjs'));
     if (name==='mosaic') inputs.push('tools/mesh-lab/stage-iris.mjs');
     if (!process.argv.includes('--missing') || changed(dest+'/'+name+'.js',inputs)) await pack(name);
   }

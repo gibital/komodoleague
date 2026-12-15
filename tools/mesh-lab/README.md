@@ -12,9 +12,9 @@ The slider isolates development from trading signals and earned ornaments. The 1
 
 The first 20 entries, from Pumice through Amber, each have separate hatchling, juvenile and adult rigs. The 60 source files live in `rigs/`. [Dewdrop](http://127.0.0.1:4198/review/index.html#row-5) starts the second batch. The review keeps the two most recently viewed offscreen previews loaded. Returning to an older row reloads the meshes and restores the camera, growth, motion and renderer choice. The art catalog’s `rigged` flag enables a preview in the build, local server and tests. Everything in `artifacts/trio/` stays local. See the [growth rules and limitations](../../docs/design/creature-evolution.md).
 
-### Shared skin pilot
+### Shared skin review
 
-[Compare all eight rigs](http://127.0.0.1:4198/review/index.html#surfaces) or [focus on the four stress cases](http://127.0.0.1:4198/review/index.html#stress). The Original and Shared skin controls preserve the current camera and age up to 132.5%. This experiment runs only in the reviewer and the comparison reel. The source GLBs stay unchanged.
+[Compare all 20 rigs](http://127.0.0.1:4198/review/index.html#surfaces) or [focus on the four stress cases](http://127.0.0.1:4198/review/index.html#stress). The Original and Shared skin controls preserve the current camera and age up to 132.5%. This experiment runs only in the reviewer and the comparison reel. The source GLBs stay unchanged.
 
 After building the review, run these offline checks from the repository root.
 
@@ -34,7 +34,11 @@ The adult's spots, stripes and iris detail stay on the same vertices. The earlie
 
 The fitter checks limb widths against the younger scans. The reviewer checks the adult stance, bone assignments near each sole and deformation at the limit. These rules use geometry and bone positions across the roster. The catalog’s `stress` flag only selects the review group.
 
-At each younger age the fitter also checks the outside of every shoulder and thigh. When over 6% of the sampled outward-facing triangles turn inward, it smooths the local displacement across the boundary between leg and torso. The threshold is a screening heuristic. A plausible silhouette and equal strides can still hide a fold. The regression checks sample seven growth positions on all shared skins and 16 walk phases at three ages on Minnow.
+At each younger age the fitter checks the outside of every shoulder and thigh. If more than 6% of the sampled shoulder triangles or 2.5% of the thigh triangles turn inward, the fitter smooths displacement across the boundary between leg and torso and rechecks width against the younger scan. Hind legs need more room to flex during a step. When an adult rear joint bends backward and the younger joint bends forward, the fit redistributes the curve between hip and ankle. During walking the viewer limits excessive thigh rotation on high knees by following the direction from hip to foot. This can reduce knee flexion. The correction fades out by adulthood.
+
+The knee adjustment eases the ankle's lateral influence up the thigh and rounds the attachment to the pelvis. The tail fit extends the curved centerline back to the pelvis, then measures width and height perpendicular to the path at both younger ages. It adjusts each cross section twice, with a smaller second pass. The fit excludes low vertices under the pelvis to protect the heels. These changes are baked into the two younger shapes. The reviewer interpolates their vertex positions, so intermediate contours can still differ from the scans.
+
+The regression checks cover every baked walk sample at nine growth positions on each shared skin. The fraction of outward-facing triangles that turn inward is a screening heuristic. The stride check separately tracks sole positions. The contour tests compare both edges of the tail with the younger scans and check the slope of each upper thigh on Flint and Minnow. Inspect [Flint](http://127.0.0.1:4198/review/index.html#row-12) from behind at 0% and 50%, then check the visible hind knee during a walk at 44%, 50% and 56% from an oblique view. Check [Vellum](http://127.0.0.1:4198/review/index.html#row-14) from above at 50%. A small crease can be visible even if stride lengths match.
 
 | Rig | What to inspect in the `--stress` reel |
 | --- | --- |

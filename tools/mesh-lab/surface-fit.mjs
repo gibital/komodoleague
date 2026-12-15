@@ -4,7 +4,8 @@ import {Vector3,Quaternion} from '../../mobile/node_modules/three/build/three.mo
 import {describe,tailProfile,skeletonField,smooth} from './stage-map.mjs';
 import {faceGuide} from './stage-face.mjs';
 import {repairFeet} from './surface-repair.mjs';
-import {unfoldLimbs} from './surface-limbs.mjs';
+import {matchKnees,unfoldLimbs} from './surface-limbs.mjs';
+import {fitTail} from './surface-tail.mjs';
 import {anatomy} from './anatomy.mjs';
 
 const sat=x=>Math.min(1,Math.max(0,x));
@@ -256,8 +257,8 @@ function fitWidth(field,a,b){
   const source=profile(field,mid,b),target=profile(b.p,center(b),b);
   const gains=source.map((s,i)=>s>.08&&target[i]>.06?Math.min(1,Math.max(.72,(target[i]+.006)/s)):1);
   // Ignore isolated outliers and minor differences in muscle definition.
-  const body=gains.slice(10,35);
-  if(body.reduce((s,v)=>s+1-v,0)/body.length<.07)return;
+  const excess=(lo,hi)=>gains.slice(lo,hi).reduce((s,v)=>s+1-v,0)/(hi-lo);
+  if(excess(10,35)<.07&&excess(12,24)<.055&&excess(30,42)<.18)return;
   for(const v of field){
     const t=v.y*100,i=Math.floor(t);
     if(i<0||i+1>=gains.length)continue;
@@ -322,6 +323,11 @@ export function fit(a,b){
     v.addScaledVector(edge,-change);
   }
   unfoldLimbs(a,field);
+  // Smoothing across the shoulder can restore too much adult width.
+  // Recheck the corrected field against the younger scan.
+  fitWidth(field,a,b);
+  matchKnees(a,b,field);
+  fitTail(a,b,field);
   a.indexOf.forEach((i,j)=>field[i].toArray(out,3*j));
   return out;
 }

@@ -8,4 +8,3 @@ export const reviewRigs = catalog.filter(entry => entry.rigged).map(({name}) => 
 });
 
 export const surfaceRigs = catalog.filter(r=>r.rigged&&r.surface).map(r=>r.name.toLowerCase());
-export const stressRigs = catalog.filter(r=>r.stress).map(r=>r.name.toLowerCase());

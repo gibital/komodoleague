@@ -79,6 +79,44 @@ export function sharedSurface(rigs,data){
     matrix.multiplyMatrices(bone.matrixWorld,inverse).decompose(point,turn,scale);
     point.z-=origins[age];
   }
+  // A high knee close to the pelvis can rotate the adult thigh into
+  // the belly. Transfer the stride between the fitted hip and foot anchors
+  // instead of applying that younger knee rotation directly.
+  const links=[];
+  for(const side of ['L','R']){
+    const index=name=>bones.findIndex(b=>b.name===name);
+    const top=index('rearLeg'+side+'_01'),lower=index('rearLeg'+side+'_02');
+    const foot=index('rearFoot'+side+'_01');
+    const anchors=sources.map((source,age)=>{
+      const pivot=i=>new Vector3().setFromMatrixPosition(source[i].inverse.clone().invert());
+      const hip=pivot(top),knee=pivot(lower),ankle=pivot(foot);
+      const height=hip.y-ankle.y;
+      const ratio=height>1e-6?(knee.y-ankle.y)/height:0;
+      // Fade out the correction at the adult bind pose. Below 56% of
+      // leg height keep the original knee bend, above 68% use the
+      // direction of the planted or swinging foot throughout the stride.
+      const weight=age===2?0:Math.min(1,Math.max(0,(ratio-.56)/.12));
+      return {hip,ankle,weight};
+    });
+    links.push({top,lower,foot,anchors});
+  }
+  const start=new Vector3(),end=new Vector3(),travel=new Vector3(),step=new Vector3();
+  const turn=new Quaternion(),offset=new Vector3();
+  function guideLeg({top,lower,foot,anchors},a,b,f){
+    const strength=(1-f)*anchors[a].weight+f*anchors[b].weight;
+    if(!strength)return;
+    start.lerpVectors(anchors[a].hip,anchors[b].hip,f);
+    end.lerpVectors(anchors[a].ankle,anchors[b].ankle,f);
+    const root=bones[top],ankle=bones[foot];
+    travel.copy(start).applyQuaternion(root.quaternion).add(root.position);
+    step.copy(end).applyQuaternion(ankle.quaternion).add(ankle.position).sub(travel);
+    turn.setFromUnitVectors(end.sub(start).normalize(),step.normalize());
+    offset.copy(start).applyQuaternion(turn).negate().add(travel);
+    for(const i of [top,lower]){
+      bones[i].position.lerp(offset,strength);
+      bones[i].quaternion.slerp(turn,strength);
+    }
+  }
   // Correct floor penetration with a common vertical root offset.
   // The reference pose can have a small stagger or a raised tail.
   const sole=[];
@@ -131,6 +169,7 @@ export function sharedSurface(rigs,data){
         bone.quaternion.slerp(q,weight);
       }
     }
+    if(mode==='Walk'&&percent<100)for(const link of links)guideLeg(link,a,b,f);
     scene.updateMatrixWorld(true);
     let floor=0;
     for(const i of sole)floor=Math.min(floor,mesh.getVertexPosition(i,p).y);

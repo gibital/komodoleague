@@ -4,7 +4,7 @@ import {Box3,PerspectiveCamera,Vector3} from '../../mobile/node_modules/three/bu
 import {anatomy,playable,inspect} from './anatomy.mjs';
 import {applyLayer,drawAtScale,frameGrowth,growthAt,maxPercent} from './review-growth.mjs';
 import {decode,renderCheck,mismatch} from './surface-check.mjs';
-import {surfaceRigs,stressRigs} from './review-roster.mjs';
+import {surfaceRigs} from './review-roster.mjs';
 
 test('geometric sole sampling distinguishes misassigned weights from origin offset',async()=>{
   const broken=inspect(await playable('flint','adult'));
@@ -121,7 +121,9 @@ for(const name of surfaceRigs){
     for(const pct of [100,115,maxPercent]){
       for(const mode of ['Still','Walk']){
         const result=frame(pct,false,.64,mode,.4);
-        if(!stressRigs.includes(name)){
+        const adjusted=shared.alignment.center||shared.alignment.lean||shared.repaired.length||
+          (pct>100&&shared.guard.gain!==1);
+        if(!adjusted){
           const expected=frame(pct,true,.64,mode,.4);
           assert.ok(result.every((v,i)=>v===expected[i]),'pilot adult changed at '+pct+'%');
         }else {

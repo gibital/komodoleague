@@ -14,6 +14,7 @@ const catalog = [
   {
     id: 2,
     name: 'Fresco',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A064-fresco.webp',
@@ -25,6 +26,7 @@ const catalog = [
   {
     id: 3,
     name: 'Mosaic',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A084-mosaic.webp',
@@ -36,6 +38,7 @@ const catalog = [
   {
     id: 4,
     name: 'Pebble',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A001-pebble.webp',
@@ -47,6 +50,7 @@ const catalog = [
   {
     id: 5,
     name: 'Dewdrop',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A003-dewdrop.webp',
@@ -83,6 +87,7 @@ const catalog = [
   {
     id: 8,
     name: 'Clove',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A008-clove.webp',
@@ -94,6 +99,7 @@ const catalog = [
   {
     id: 9,
     name: 'Mica',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A010-mica.webp',
@@ -105,6 +111,7 @@ const catalog = [
   {
     id: 10,
     name: 'Sprig',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A012-sprig.webp',
@@ -141,6 +148,7 @@ const catalog = [
   {
     id: 13,
     name: 'Wisp',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A020-wisp.webp',
@@ -165,6 +173,7 @@ const catalog = [
   {
     id: 15,
     name: 'Dapple',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A024-dapple.webp',
@@ -176,6 +185,7 @@ const catalog = [
   {
     id: 16,
     name: 'Tamarind',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A028-tamarind.webp',
@@ -199,6 +209,7 @@ const catalog = [
   {
     id: 18,
     name: 'Saffron',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A036-saffron.webp',
@@ -223,6 +234,7 @@ const catalog = [
   {
     id: 20,
     name: 'Amber',
+    surface: true,
     rigged: true,
     sources: [
       '../public/art/A048-amber.webp',
