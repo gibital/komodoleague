@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "mpc:setup": "python3 -m venv ../artifacts/prize-mpc && ../artifacts/prize-mpc/bin/python -m pip install -r mpc/requirements.txt",
+    "mpc:arcis": "cargo test --locked --manifest-path mpc/encrypted-ixs/Cargo.toml -- --include-ignored",
     "build": "cd ../programs/komodo-auction && NO_DNA=1 cargo build-sbf && cd ../komodo-vault && NO_DNA=1 cargo build-sbf && cd ../../auction && npm run prover",
     "jupiter:check": "node jupiter-preflight.mjs",
     "fixtures": "node jupiter-fixtures.cjs",
@@ -14,7 +16,7 @@
     "devnet": "node devnet.mjs",
     "preflight": "node preflight.mjs",
     "example": "node example.cjs",
-    "rivals": "node rival-preview.cjs"
+    "prestart": "node ../tools/mesh-lab/review-build.mjs --game"
   },
   "engines": {
     "node": ">=24"

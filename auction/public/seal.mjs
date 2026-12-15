@@ -76,7 +76,7 @@ export async function seal(state, id, ticks, read, wasm) {
   const delta = ticks - old.ticks;
   if (!Number.isSafeInteger(delta) || delta <= 0 || delta + fee > wallet.free)
     throw Error('Check your available balance.');
-  const { range, validity, mask } = await proveLock(
+  const { range, validity, mask, shares } = await proveLock(
     {
       op: 'lock',
       season: state.season,
@@ -84,6 +84,7 @@ export async function seal(state, id, ticks, read, wasm) {
       id,
       order: previous?.order ?? 0,
       reader: state.reader,
+      parties: state.parties,
       free: wallet.free - fee,
       mask: wallet.mask,
       delta,
@@ -95,6 +96,6 @@ export async function seal(state, id, ticks, read, wasm) {
   );
   return {
     record: { digest, mask, ticks, free: wallet.free - delta - fee },
-    request: { id, previous: state.latest, range, validity },
+    request: { id, previous: state.latest, range, validity, ...(shares && { shares }) },
   };
 }

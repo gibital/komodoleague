@@ -169,7 +169,7 @@ async function prepare(state, id, ticks, store) {
   store.set(record.digest, record);
   return request;
 }
-test('two browsers submit only proofs, replay safely, settle and receive private receipts', async (t) => {
+test('two browsers submit proofs and sealed shares, replay safely and receive private receipts', async (t) => {
   let t0 = 0;
   const server = createServer({ seconds: 900, clock: () => t0, x: {} });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -202,6 +202,8 @@ test('two browsers submit only proofs, replay safely, settle and receive private
   }
   for (const file of [
     '/portraits/pumice-adult.webp?room=' + A.room,
+    '/models/pumice.js?room=' + A.room,
+    '/models/league.mjs?room=' + A.room,
     '/review/',
     '/review/catalog.js',
     '/stages/pumice-adult.webp',
@@ -227,7 +229,13 @@ test('two browsers submit only proofs, replay safely, settle and receive private
 
   const store = new Map();
   const post = await prepare(A, 0, 15, store);
-  assert.deepEqual(Object.keys(post).sort(), ['id', 'previous', 'range', 'validity']);
+  assert.deepEqual(Object.keys(post).sort(), ['id', 'previous', 'range', 'shares', 'validity']);
+  assert.equal(A.parties.length, 3);
+  assert.ok(A.parties.every(k => /^[0-9a-f]{64}$/.test(k)));
+  const different = await prepare(A, 0, 21, new Map());
+  await a('bid', { ...post, shares: different.shares }, 400);
+  await a('bid', { ...post, shares: undefined }, 400);
+  await a('bid', { ...post, shares: { ...post.shares, boxes: [...post.shares.boxes].reverse() } }, 400);
   await a('bid', { ...post, ticks: 15 }, 400);
   const sealed = await a('bid', post);
   assert.deepEqual((await a('bid', post)).mine, sealed.mine);
@@ -245,10 +253,21 @@ test('two browsers submit only proofs, replay safely, settle and receive private
   assert.equal(viewer.summary.collateral, null);
   await C('bid', await prepare(viewer, 1, 7, new Map()));
   t0 = 60;
-  assert.equal((await a('state')).summary.collateral, 52);
+  const snapshot = (await a('state')).summary;
+  assert.equal(snapshot.collateral, 52);
+  assert.equal(snapshot.prizeUnits, 30); // Four submissions plus half the 1.1 SOL fee.
   t0 = 900;
   const finish = await a('state'),
     lost = await b('state');
+  assert.equal((await fetch(origin + '/models/mosaic.js?room=' + A.room)).status, 404);
+  if (finish.models) {
+    for (const file of ['league.mjs', 'pumice.js']) {
+      const response = await fetch(origin + '/models/' + file + '?room=' + A.room);
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('content-type'), /javascript/);
+      await response.body.cancel();
+    }
+  }
   for (const egg of A.eggs) {
     const entry = catalog.find(({ name }) => name === egg.name);
     for (const [index, stage] of ['hatchling', 'juvenile', 'adult'].entries()) {
@@ -265,6 +284,7 @@ test('two browsers submit only proofs, replay safely, settle and receive private
     }
   }
   assert.deepEqual(finish.summary, { totalBid: 52 });
+  assert.equal(finish.economics.prizeUnits, snapshot.prizeUnits);
   const wallet = (key) => require('@solana/kit').getAddressDecoder().decode(Buffer.from(key, 'hex'));
   assert.deepEqual(finish.results[0], {
     awarded: true,
@@ -288,7 +308,36 @@ test('two browsers submit only proofs, replay safely, settle and receive private
   assert.equal(lost.mine[0].runnerUp, undefined);
   await a('bid', higher, 400);
 });
-test('first snapshot is pending and small subsequent batches stay hidden', async () => {
+test('a single bidder gets daily prize updates without opening the bid or publishing escrow', async () => {
+  let t = 0;
+  const room = new Room({ clock: () => t, bots: false });
+  const store = new Map();
+  const state = room.handle('a', 'join');
+  const open = room.pool.opening;
+  room.pool.opening = () => { throw Error('No bid or escrow opening expected'); };
+  t = 60;
+  assert.deepEqual(room.handle('a', 'state').summary, {
+    asOf: null, collateral: null, daySeconds: 60, prizeAsOf: 60, prizeUnits: 0,
+  });
+  const bid = room.handle('a', 'bid', await prepare(state, 0, 9, store));
+  assert.equal(bid.summary.prizeUnits, 0);
+  t = 120;
+  const day = room.handle('a', 'state');
+  assert.equal(day.summary.prizeUnits, 2);
+  const raise = room.handle('a', 'bid', await prepare(day, 0, 50, store));
+  assert.equal(raise.summary.prizeUnits, 2);
+  t = 180;
+  const raised = room.handle('a', 'state').summary;
+  assert.deepEqual(raised, {
+    asOf: null, collateral: null, daySeconds: 60, prizeAsOf: 180, prizeUnits: 6,
+  });
+  t = 240;
+  assert.deepEqual(room.handle('a', 'state').summary, { ...raised, prizeAsOf: 240 });
+  room.pool.opening = open;
+  assert.equal(room.handle('a', 'advance').economics.prizeUnits, 6);
+});
+
+test('daily prize includes raises while small escrow batches stay hidden', async () => {
   let t = 0;
   const room = new Room({ clock: () => t, bots: false, seconds: 86400 * 5 });
   const states = ['a', 'b', 'c'].map((x) => room.handle(x, 'join'));
@@ -300,9 +349,12 @@ test('first snapshot is pending and small subsequent batches stay hidden', async
   t = 86400;
   const a = room.handle('a', 'state');
   assert.equal(a.summary.collateral, 39);
+  assert.equal(a.summary.prizeUnits, 14);
   room.handle('a', 'bid', await prepare(a, 0, 19, store));
   t = 172800;
-  assert.deepEqual(room.handle('b', 'state').summary, a.summary);
+  assert.deepEqual(room.handle('b', 'state').summary, {
+    ...a.summary, prizeAsOf: t, prizeUnits: 26,
+  });
   t = 86400 * 5;
   assert.equal(room.handle('c', 'state').summary.totalBid, 46);
 });
@@ -461,7 +513,7 @@ test('one fee per accepted submission, wallet-bound attribution, boosted ranking
   assert.equal(room.handle('friend', 'state').economics, undefined);
   now = 60;
   const snap = room.handle('friend', 'state').summary;
-  assert.equal(snap.prizeUnits, 16);
+  assert.equal(snap.prizeUnits, 39.5);
   assert.equal(snap.boostUnits, 4);
   now = 900;
   const end = room.handle('inviter', 'state');

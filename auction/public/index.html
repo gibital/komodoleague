@@ -48,6 +48,7 @@
             <strong id="field-size"></strong>
             <span id="benchmark"></span>
           </div>
+          <section id="creature" hidden aria-label="Live Komodo"></section>
           <div id="overview">
             <div id="board"></div>
             <details id="unclaimed" hidden>
@@ -65,7 +66,7 @@
           <p class="league-note">
             Returns compare each portfolio’s current USDC value with its starting value at 150 USDC per
             SOL. The simulated hourly SOL price can differ from swap quotes. One minute represents a day.
-            Portraits use concept art.
+            Select a Komodo to see its auction receipt and live 3D model.
           </p>
         </div>
       </section>
@@ -104,12 +105,14 @@
           </div>
         </div>
       </section>
-      <div class="sandbox">
+      <div class="sandbox" id="sandbox">
         <div class="wrap flex">
           <span id="mode">Local simulation · No real SOL</span>
           <div class="tools">
             <button id="next-day" hidden>Next day</button
-            ><button id="advance" hidden>Close bidding</button><button id="new">New auction</button>
+            ><button id="advance" hidden>Close bidding</button>
+            <a id="new" href="/">New auction</a>
+            <a id="empty" href="/?players=only">Players only</a>
           </div>
         </div>
       </div>
@@ -135,6 +138,38 @@
         </footer>
       </div>
     </main>
+    <template id="live-model">
+      <article data-live>
+        <div class="rig-stage">
+          <canvas tabindex="0"></canvas>
+          <p class="rig-status" role="status">Loading the 3D model…</p>
+          <div class="rig-camera" hidden>
+            <button data-zoom="0.8" aria-label="Zoom out">−</button>
+            <button data-zoom="1.25" aria-label="Zoom in">+</button>
+            <button class="rig-reset">Reset view</button>
+          </div>
+        </div>
+        <div class="rig-notice" hidden>
+          <strong class="rig-failure" role="alert"></strong>
+          <p class="rig-info"></p>
+          <details class="rig-diagnostic" hidden><summary>Browser error</summary><p></p></details>
+          <button class="outline rig-retry">Retry WebGL 2</button>
+          <button class="outline rig-cpu">Use CPU renderer</button>
+        </div>
+        <div class="live-info">
+          <span class="label">Live evolution</span>
+          <h2></h2>
+          <p class="live-performance"></p>
+          <div class="row"><span>Growth</span><output></output></div>
+          <div class="row"><span>Length</span><strong class="rig-length"></strong></div>
+          <fieldset disabled>
+            <label>Motion <select class="rig-motion"></select></label>
+          </fieldset>
+          <p>Drag to rotate. Each simulated hour adds growth based on time and portfolio performance.</p>
+          <button class="outline back-to-board">All Komodos ↓</button>
+        </div>
+      </article>
+    </template>
     <dialog id="modal" aria-labelledby="dialogTitle">
       <button id="dismiss" aria-label="Close">×</button>
       <div id="panel"></div>

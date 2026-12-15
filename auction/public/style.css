@@ -244,9 +244,16 @@ h2 {
 .sandbox .flex {
   padding: 6px 0;
 }
-.sandbox button {
+.sandbox button,
+.sandbox a {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.sandbox a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 550;
 }
 #catalogue {
   padding-top: 32px;
@@ -998,4 +1005,58 @@ button.competitor:hover {
   .creature {
     font-size: 36px;
   }
+}
+
+#creature {
+  margin-bottom: 24px;
+  border-radius: 18px;
+  overflow: hidden;
+  color: var(--paper);
+  background: var(--pine);
+}
+#creature article {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+}
+.rig-stage {
+  position: relative;
+  min-height: 350px;
+  background:
+    radial-gradient(ellipse at 50% 68%, #07160d99, transparent 37%),
+    radial-gradient(ellipse at 50% 40%, #45624d, #1a3529 77%, var(--pine));
+}
+.rig-stage canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.rig-status {
+  position: absolute;
+  inset: 40% 12px auto;
+  text-align: center;
+}
+.rig-camera {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  background: #0c211ada;
+  border-radius: 30px;
+}
+.rig-camera button { min-width: 44px; padding: 6px 14px; }
+.live-info { padding: clamp(20px, 3vw, 38px); grid-column: 2; grid-row: 1; }
+.live-info h2 { font: 600 44px/1.1 var(--serif); margin: 8px 0; }
+.live-info .label, .live-performance { color: var(--lime); }
+.live-info .row { border-top: 1px solid #fff3; padding: 8px 0; }
+.live-info fieldset { border: 0; padding: 0; margin: 0; }
+.live-info label { display: flex; align-items: center; justify-content: space-between; }
+.live-info select { font: inherit; color: var(--ink); border-radius: 22px; padding: 9px 16px; }
+.live-info p { font-size: 0.92rem; }
+.rig-notice { grid-column: 1 / -1; padding: 20px; overflow-wrap: anywhere; }
+.rig-notice button { margin: 8px 8px 0 0; }
+@media (max-width: 780px) {
+  #creature article { display: block; }
+  .rig-stage { min-height: 0; aspect-ratio: 1.36; }
+  .rig-camera { bottom: 6px; right: 6px; }
 }

@@ -1,6 +1,6 @@
 // This local-only example advances a separate rehearsal clock and supplies
 // invented standings. No HTTP request can submit a podium or move real funds.
-const { Room, createServer } = require('./server.cjs');
+const { Room } = require('./server.cjs');
 const { seal } = require('./public/seal.mjs');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -46,10 +46,5 @@ async function example() {
   return room;
 }
 if (require.main === module)
-  example().then((sample) => {
-    const port = Number(process.env.KOMODO_AUCTION_PORT || 4207);
-    createServer({ sample }).listen(port, '127.0.0.1', () =>
-      console.log('Komodo League · http://127.0.0.1:' + port + '/?room=' + sample.id),
-    );
-  });
+  example().then(({economics, podium}) => console.log({ economics, podium }));
 module.exports = { example };

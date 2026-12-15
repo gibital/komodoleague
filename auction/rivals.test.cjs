@@ -100,15 +100,21 @@ test('blind rehearsal processes missed snapshots, a human bid and every schedule
   assert.equal(live.summary.collateral, null);
   const next = room.handle('tester', 'day');
   assert.equal(next.time, 60);
-  assert.equal(next.summary.prizeUnits, 2 * (1 + events.filter((e) => e.at < 60).length));
+  assert.equal(next.summary.prizeAsOf, 60);
+  assert.ok(next.summary.prizeUnits > 2 * (1 + events.filter((e) => e.at < 60).length));
   assert.equal(next.rivalStats, undefined);
   time = 181;
   const missed = room.handle('tester', 'state');
   assert.equal(missed.summary.asOf, 240);
-  assert.equal(missed.summary.prizeUnits, 2 * (1 + events.filter((e) => e.at < 240).length));
+  assert.equal(missed.summary.prizeAsOf, 240);
+  assert.ok(missed.summary.prizeUnits > 2 * (1 + events.filter((e) => e.at < 240).length));
   assert.deepEqual(room.handle('tester', 'state').summary, missed.summary);
   assert.equal(missed.results, undefined);
+  // Freeze the final book just before close to compare MPC against real settlement.
+  room.rivals.playThrough(room, 899);
+  const prize = require('./mpc/index.cjs').dailyPrize(room.pool, room.orders.values());
   const end = room.handle('tester', 'advance');
+  assert.equal(end.economics.prizeUnits, prize);
   const final = new Map(events.map((e) => [e.position, e.ticks]));
   assert.equal(end.phase, 'closed');
   assert.equal(end.mine[0].outcome, 'won');

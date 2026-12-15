@@ -1,5 +1,6 @@
 //! Private inputs enter over stdin, never through process arguments.
 //! Only the proof bytes (not the openings) belong on Solana.
+use crypto_box::{aead::OsRng, PublicKey, SecretKey};
 use curve25519_dalek::scalar::Scalar;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -7,7 +8,7 @@ use solana_zk_sdk::{
     encryption::{
         elgamal::{ElGamalCiphertext, ElGamalKeypair, ElGamalPubkey},
         grouped_elgamal::GroupedElGamal,
-        pedersen::{Pedersen, PedersenOpening, G},
+        pedersen::{Pedersen, PedersenCommitment, PedersenOpening, G},
     },
     zk_elgamal_proof_program::{
         build_batched_range_proof_u64_data, build_grouped_ciphertext_2_handles_validity_proof_data,
@@ -18,6 +19,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let v: Value = serde_json::from_reader(std::io::stdin())?;
     let bytes = |name: &str| hex::decode(v[name].as_str().unwrap_or(""));
     let output = match v["op"].as_str() {
+        Some("party") => {
+            let key = SecretKey::generate(&mut OsRng);
+            json!({"public":hex::encode(key.public_key().to_bytes()),"private":hex::encode(key.to_bytes())})
+        }
+        Some("verify_share") => {
+            let key = SecretKey::from_slice(&bytes("key")?)?;
+            let share = key.unseal(&bytes("box")?).map_err(|_| "invalid box")?;
+            let index = v["index"]
+                .as_u64()
+                .filter(|n| (1..=3).contains(n))
+                .ok_or("index")?;
+            let constant = PedersenCommitment::from_bytes(&bytes("commit")?).ok_or("constant")?;
+            let slope = PedersenCommitment::from_bytes(&bytes("slope")?).ok_or("slope")?;
+            if share.len() != 64 {
+                return Err("invalid share".into());
+            }
+            let value = PedersenOpening::from_bytes(&share[..32]).ok_or("value")?;
+            let mask = PedersenOpening::from_bytes(&share[32..]).ok_or("mask")?;
+            let actual = Pedersen::with(*value.get_scalar(), &mask);
+            if *actual.get_point() != constant.get_point() + Scalar::from(index) * slope.get_point()
+            {
+                return Err("share does not match bid".into());
+            }
+            json!(true)
+        }
         Some("key") => {
             let key = ElGamalKeypair::new_rand();
             json!({"reader":hex::encode(key.pubkey().to_bytes()),"secret":hex::encode(<[u8;64]>::from(&key))})
@@ -88,7 +114,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 commitment: commit,
                 handle: reader.decrypt_handle(&opening),
             };
-            json!({"mask":hex::encode(next.to_bytes()),"cipher":hex::encode(cipher.to_bytes()),"range":hex::encode(bytemuck::bytes_of(&range)),"validity":hex::encode(bytemuck::bytes_of(&validity))})
+            let mut out = json!({"mask":hex::encode(next.to_bytes()),"cipher":hex::encode(cipher.to_bytes()),"range":hex::encode(bytemuck::bytes_of(&range)),"validity":hex::encode(bytemuck::bytes_of(&validity))});
+            if let Some(keys) = v["parties"].as_array() {
+                if keys.len() != 3 {
+                    return Err("three parties required".into());
+                }
+                // Degree-one Shamir shares over the Ristretto scalar field. The
+                // constant commitment is already authenticated by the lock proof.
+                let a = PedersenOpening::new_rand();
+                let b = PedersenOpening::new_rand();
+                let slope = Pedersen::with(*a.get_scalar(), &b);
+                let mut boxes = Vec::new();
+                for (i, key) in keys.iter().enumerate() {
+                    let pk = PublicKey::from_slice(&hex::decode(key.as_str().ok_or("party")?)?)?;
+                    let x = Scalar::from(i as u64 + 1);
+                    let y = Scalar::from(delta) + x * a.get_scalar();
+                    let r = opening.get_scalar() + x * b.get_scalar();
+                    let share = [y.to_bytes(), r.to_bytes()].concat();
+                    boxes.push(hex::encode(
+                        pk.seal(&mut OsRng, &share).map_err(|_| "seal")?,
+                    ));
+                }
+                out["shares"] = json!({"slope":hex::encode(slope.to_bytes()),"boxes":boxes});
+            }
+            out
         }
         _ => return Err("request".into()),
     };

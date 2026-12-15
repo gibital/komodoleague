@@ -43,7 +43,7 @@ async function request(action, body = {}) {
   return data;
 }
 function accept(data) {
-  if (!data.reader)
+  if (!data.reader || (data.results && !data.league))
     throw Error('This tab is connected to an older rehearsal. Open the updated auction server.');
   const changed = state && state.phase !== data.phase;
   const signedOut = state?.identity && state.identity.address !== data.identity?.address;
@@ -87,7 +87,7 @@ function start(room, bots = true, authResult, ref) {
     const data = await request(room ? 'join' : 'create', { room, bots, ref });
     accept(data);
     filter = false;
-    history.replaceState(null, '', '/?room=' + data.room + (room && data.results ? location.hash : ''));
+    history.replaceState(null, '', '/?room=' + data.room + (room && data.league ? location.hash : ''));
     modal.close();
     window.scrollTo(0, 0);
     if (authResult && !data.results) {
@@ -152,7 +152,9 @@ function renderPool() {
       : summary.collateral + (summary.boostUnits ?? 0) / 4;
   $('prizes').hidden = !state.feeTicks;
   if (state.feeTicks) {
-    const prize = settled ? state.economics.prizeUnits : summary.prizeUnits;
+    const prize = settled
+      ? state.economics.prizeUnits
+      : summary.prizeAsOf == null ? null : summary.prizeUnits;
     $('jackpot').textContent = prize == null ? 'Pending' : sol(prize / 4);
     $('shares').textContent = [70, 25, 5]
       .map(
@@ -168,9 +170,14 @@ function renderPool() {
       $('prizeNote').textContent =
         sources.join(' · ') + '. Separate developer fees total ' + sol(developerUnits / 4) + '.';
     } else {
+      const stamp = prize == null ? 'Updates daily' : 'If bidding closed at ' +
+        new Date(summary.prizeAsOf * 1000).toLocaleTimeString('en-GB', {
+          hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
+        }) + ' UTC';
       $('prizeNote').textContent =
-        'Every bid and raise adds 0.05 SOL. Updated daily.' +
-        (state.splitHostFee ? ' Half of each seat fee and losing boosts join the pool at close.' : '');
+        (summary.prizeUnavailable ? 'Daily prize update unavailable. ' : '') +
+        stamp + ' · Includes 0.05 SOL per bid or raise, half of seat fees and losing boosts. ' +
+        'The total can change until bidding closes.';
     }
   }
   const formatted = (amount / 10).toLocaleString('en-US', { maximumFractionDigits: 3 });
@@ -334,7 +341,7 @@ function navigate(id, replace = false) {
   $('league-title').focus({ preventScroll: true });
 }
 window.addEventListener('hashchange', () => {
-  if (state?.results) {
+  if (state?.league) {
     modal.close();
     render();
     window.scrollTo(0, 0);
@@ -344,7 +351,7 @@ function portrait(card, entry, receipt) {
   const { id, returnPpm, rank, value } = entry;
   const egg = state.eggs[id];
   const result = state.results[id];
-  const stage = state.league.hour < 240 ? 'hatchling' : state.league.hour < 480 ? 'juvenile' : 'adult';
+  const stage = entry.growth < 50 ? 'hatchling' : entry.growth < 100 ? 'juvenile' : 'adult';
   if (!card.firstChild) {
     card.className = 'competitor';
     card.innerHTML =
@@ -369,9 +376,52 @@ function portrait(card, entry, receipt) {
   const owner = card.querySelector('.owner span');
   owner.title = result.winner;
   owner.textContent = (result.xHandle ? '@' + result.xHandle + ' · ' : '') + short(result.winner);
-  card.querySelector('.owner span:last-child').textContent = receipt ? 'Result ↗' : lot(id);
+  card.querySelector('.owner span:last-child').textContent = receipt
+    ? (state.models ? 'Result & 3D ↗' : 'Result ↗') : lot(id);
   if (receipt) card.onclick = () => showLot(id);
 }
+
+let model, selected;
+function showModel(entry, vault) {
+  const host = $('creature');
+  if (!entry || !state.models) {
+    model?.dispose();
+    model = selected = undefined;
+    host.replaceChildren();
+    host.hidden = true;
+    return;
+  }
+  const { id, growth, rank, returnPpm } = entry;
+  const name = state.eggs[id].name;
+  if (selected?.id !== id || selected.room !== state.room || selected.vault !== vault) {
+    model?.dispose();
+    model = undefined;
+    const target = { id, room: state.room, vault, growth };
+    selected = target;
+    const panel = $('live-model').content.firstElementChild.cloneNode(true);
+    panel.dataset.rig = name;
+    panel.querySelector('h2').textContent = name;
+    panel.querySelector('canvas').setAttribute('aria-label', name + ' · Drag or use arrow keys to rotate');
+    const back = panel.querySelector('.back-to-board');
+    back.hidden = vault;
+    back.onclick = () => {
+      showModel(null);
+      $('board').querySelector('[data-id="' + id + '"]')?.focus();
+    };
+    host.hidden = false;
+    host.replaceChildren(panel);
+    import('/models/league.mjs?room=' + state.room).then(({ mount }) => {
+      if (selected === target) model = mount(panel, target);
+    }).catch(() => {
+      panel.querySelector('.rig-status').textContent = '3D viewer unavailable. Reload to retry.';
+    });
+  }
+  selected.growth = growth;
+  model?.grow(growth);
+  host.querySelector('.live-performance').textContent =
+    'Rank ' + rank + '  ·  ' + (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
+}
+
 function renderLeague() {
   const { hour, rate, board } = state.league;
   const owned = seats();
@@ -437,8 +487,10 @@ function renderLeague() {
     ? state.eggs[seat.id].name + ' · ' + lot(seat.id)
     : board.length
       ? board.length + (board.length === 1 ? ' Komodo' : ' Komodos') + ' · Ranked by return'
-      : 'No eggs received bids. Start a new auction below.';
+      : 'No eggs received bids. Select New auction to try again.';
   $('benchmark').textContent = '1 SOL = ' + usdc(rate) + ' · Simulated';
+  const focus = seat?.id ?? (selected?.vault ? undefined : selected?.id);
+  showModel(board.find((row) => row.id === focus), !!seat);
   if (seat) {
     portrait(
       $('seat-card'),
@@ -519,8 +571,11 @@ function render() {
       ? 'Practice wallet'
       : 'Connect wallet';
   $('league').hidden = !results;
-  $('auction-hero').hidden = $('catalogue').hidden = $('rules').hidden = $('mine').hidden = !!results;
+  $('auction-hero').hidden = $('rules').hidden = $('mine').hidden = !!results;
+  $('catalogue').hidden = !!results;
   $('brand').href = results ? '#standings' : '#top';
+  // Keep the restart controls above a long standings table after settlement.
+  if (results && $('league').previousElementSibling !== $('sandbox')) $('league').before($('sandbox'));
   $('mode').textContent =
     'Simulated SOL · ' +
     (state.bots ? 'Includes simulated rivals' : 'Players only') +
@@ -762,6 +817,19 @@ function showLot(id) {
       content +=
         '<a id="share" class="submit" target="_blank" rel="noopener noreferrer">Draft a post on X ↗</a>';
     display(egg.name, content, egg);
+    if (result?.awarded && state.models) {
+      const view = document.createElement('button');
+      view.className = 'submit';
+      view.id = 'view-model';
+      view.textContent = 'View ' + egg.name + ' in 3D';
+      view.onclick = () => {
+        modal.close();
+        showModel(state.league.board.find((row) => row.id === id), visibleSeat !== undefined);
+        $('creature').scrollIntoView({ block: 'start' });
+        $('creature').querySelector('canvas')?.focus({ preventScroll: true });
+      };
+      $('panel').querySelector('.copy h2').after(view);
+    }
     if (result?.winner) {
       $('address').textContent = result.winner;
       $('copy-wallet').onclick = async (event) => {
@@ -903,6 +971,7 @@ $('rules').onclick = () =>
       (state?.feeTicks
         ? '<p><strong>Submission fee.</strong> Every accepted bid and raise costs 0.1 SOL extra. Half goes to the top three traders, split 70% / 25% / 5%. Direct bids send the other half to the developer.</p><p><strong>Referral links.</strong> Each egg you bid on has its own link. Each submission by a new player who joins through that link sends 0.025 SOL to the developer and adds 0.025 SOL to your bid before ranking. Losing boosts go to the prize pool. Your own submission fees are returned only if the auction is cancelled.</p>'
         : '') +
+      '<p><strong>Daily prize pool.</strong> Once a day, see what the top three would share if bidding closed then. The total includes half of seat fees and losing boosts across all eggs. On quiet days, changes may give clues about other bids.</p>' +
       '<p><strong>Daily escrow.</strong> The total includes all eggs. It updates only after at least three wallets have bid or raised since the last update. Standings stay hidden.</p>' +
       '<p><strong>Settlement.</strong> Bids open automatically after closing. The earliest bid to reach its final boosted amount wins ties. Losing bidders recover their own maximum. Everyone sees the total, bidder counts, winning wallets and starting balances. Winners see the runner-up bid. Connecting X is optional and displays your handle only on eggs you win.</p>' +
       '<p><strong>Local test.</strong> The operator controls the decryption key and could read bids early. Keep browser storage to make further bids.</p>' +
@@ -917,14 +986,6 @@ $('rules').onclick = () =>
       row('Trading balance', '3.9 SOL') +
       '<p>To try a shared auction on this Mac, open this page’s full URL in another browser profile. Shared auctions follow the timer.</p>',
   );
-$('new').onclick = () => {
-  display(
-    'New auction',
-    '<p>Start a new 15-minute auction. Each new field has 36–54 rivals competing across 30 eggs. Some join by referral or raise their bids. Choose Players only to play without simulated rivals.</p><button class="submit" id="bots">With simulated rivals</button><button class="submit" id="empty">Players only</button>',
-  );
-  $('bots').onclick = () => start(null, true);
-  $('empty').onclick = () => start(null, false);
-};
 $('next-day').onclick = () =>
   run(async () => {
     const button = $('next-day');
@@ -958,10 +1019,12 @@ $('advance').onclick = () => {
 };
 setInterval(tick, 1000);
 setInterval(() => {
-  if (!document.hidden && (!state?.results || state.identity || state.league.hour < 720)) refresh();
+  if (!document.hidden && (!state?.results || state.identity || state.league?.hour < 720)) refresh();
 }, 3000);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });
 const params = new URLSearchParams(location.search);
-start(params.get('room'), true, params.get('x'), params.get('ref'));
+// A fresh page gives each auction its own URL and leaves the previous room
+// in browser history. Background refreshes cannot swallow the navigation.
+start(params.get('room'), params.get('players') !== 'only', params.get('x'), params.get('ref'));

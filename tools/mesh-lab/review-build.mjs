@@ -96,6 +96,9 @@ if (!process.argv.includes('--ui')) {
   const selected=process.argv.find(arg=>arg.startsWith('--name='))?.slice(7);
   if (selected!==undefined && !reviewRigs.includes(selected)) throw Error('Unknown preview name');
   for (const name of selected ? [selected] : reviewRigs) {
+    // Game startup reuses complete local rig packs. The artwork review
+    // command also rebuilds packs after offline solver edits.
+    if (process.argv.includes('--game') && existsSync(dest+'/'+name+'.js')) continue;
     const inputs=[...registrationSources,dir+'/'+name+'.morph','tools/mesh-lab/review-build.mjs',
       ...ages.flatMap(age=>[dir+'/'+name+'-'+age+'-body.glb',dir+'/playable/'+name+'-'+age+'.glb'])];
     if (surfaceRigs.includes(name)) inputs.push(...['surface-fit','surface-build','surface-repair','surface-limbs','surface-tail','anatomy'].map(x=>'tools/mesh-lab/'+x+'.mjs'));
@@ -104,6 +107,8 @@ if (!process.argv.includes('--ui')) {
   }
 }
 if (!process.argv.includes('--assets')) {
-  await build({absWorkingDir:process.cwd(),entryPoints:['tools/mesh-lab/review-viewer.mjs'],outfile:dest+'/viewer.js',
-    bundle:true,format:'iife',minify:true,legalComments:'inline',target:'es2020'});
+  for (const [file,format] of [['viewer.js','iife'],['league.mjs','esm']]) {
+    await build({absWorkingDir:process.cwd(),entryPoints:['tools/mesh-lab/review-viewer.mjs'],outfile:dest+'/'+file,
+      bundle:true,format,minify:true,legalComments:'inline',target:'es2020'});
+  }
 }

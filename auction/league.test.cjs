@@ -50,6 +50,36 @@ function bid(r, user, id, ticks) {
   r.orders.set(user + ':' + id, position);
   p.latest = 'submitted';
 }
+test('hourly growth catches up without polling and a swap cannot rewrite earlier hours', () => {
+  let now = 1800000000;
+  const room = new Room({ bots: false, clock: () => now });
+  room.handle('a', 'join');
+  bid(room, 'a', 0, 40);
+  now = room.close;
+  const growth = () => room.handle('a', 'state').league.board[0].growth;
+  assert.equal(growth(), 0);
+  now += 120;
+  const partial = growth();
+  assert.ok(partial > 0 && partial < 10);
+  const past = room.observations.get(0).slice();
+  assert.equal(past.length, 49);
+  if (room.market) {
+    room.handle('a', 'practice');
+    const { preview } = room.handle('a', 'quote', { id: 0, side: 'SOL', amount: '1000000000' });
+    now += 10;
+    room.handle('a', 'swap', preview);
+  }
+  now = room.close + 1800;
+  const end = growth();
+  assert.ok(end > 95 && end < 110);
+  assert.equal(growth(), end);
+  const path = room.observations.get(0);
+  assert.equal(path.length, 721);
+  assert.deepEqual(path.slice(0, past.length), past);
+  for (let h = 1; h <= 52; h++)
+    assert.equal(path[h], Number(((mark(h) - mark(0)) * 10000n) / mark(0)));
+  if (room.market) assert.notEqual(path[53], Number(((mark(53) - mark(0)) * 10000n) / mark(0)));
+});
 test('only the linked winner can open their own seats across browsers after close', () => {
   let now = 1800000000;
   const room = new Room({ bots: false, clock: () => now });

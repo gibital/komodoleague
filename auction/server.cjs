@@ -1,12 +1,14 @@
 const http = require('node:http');
-const { readFileSync, readdirSync } = require('node:fs');
+const { readFileSync, readdirSync, existsSync, createReadStream } = require('node:fs');
 const { join, extname } = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
 const { createX, callback } = require('./x.cjs');
 const { Pool } = require('./chain.cjs');
+const { dailyPrize } = require('./mpc/index.cjs');
 const market = require('./market.cjs');
 const seats = require('./seats.cjs');
 const { Rivals } = require('./rivals.cjs');
+const { rehearsalStore } = require('./rehearsal-store.cjs');
 const token = () => randomBytes(16).toString('hex');
 const hex = (b) => b.toString('hex');
 const now = () => Math.floor(Date.now() / 1000);
@@ -22,7 +24,7 @@ const eggs = order.map((num, id) => {
   return { id, name: name[0].toUpperCase() + name.slice(1), image: '/art/' + file };
 });
 const { Identity, Invalid, check } = require('./identity.cjs');
-const { standings, openRivalPositions } = require('./standings.cjs');
+const { standings, openRivalPositions, beforeSwap } = require('./standings.cjs');
 const catalog = require('./review/catalog.js');
 const portraits = new Map();
 for (const { name, sources } of catalog) {
@@ -53,6 +55,7 @@ class Room {
     if (this.market) market.installMarket(this.pool.vm, marketDir);
     this.identity = new Identity();
     this.winners = new Map();
+    this.observations = new Map();
     this.players = new Map();
     this.orders = new Map();
     this.invites = new Map();
@@ -75,17 +78,32 @@ class Room {
       const boundary = this.checked + this.daySeconds;
       this.rivals?.playThrough(this, boundary - this.start - 1);
       this.pool.time(this.chainTime(boundary));
+      // Prize snapshots never reset the contract's escrow contributor count.
+      const { submissions, referred } = this.pool.economics();
+      const snapshot = { ...this.snapshot };
+      if (this.pool.parties) {
+        try {
+          if (this.prizeSerial !== submissions) {
+            snapshot.prizeUnits = dailyPrize(this.pool, this.orders.values());
+            this.prizeSerial = submissions;
+          }
+          snapshot.prizeAsOf = boundary;
+          delete snapshot.prizeUnavailable;
+        } catch {
+          // A worker outage must not block bidding, escrow updates or settlement.
+          console.error('Daily prize MPC failed. Retaining the previous snapshot.');
+          snapshot.prizeUnavailable = true;
+        }
+      } else {
+        // Existing rooms have no encrypted shares. Never decrypt them to backfill.
+        delete snapshot.prizeUnits;
+        snapshot.prizeUnavailable = true;
+      }
       const collateral = this.pool.snapshot();
       if (collateral !== null) {
-        const { submissions, referred } = this.pool.economics();
-        this.snapshot = {
-          asOf: boundary,
-          collateral,
-          daySeconds: this.daySeconds,
-          prizeUnits: submissions * 2,
-          boostUnits: referred,
-        };
+        Object.assign(snapshot, { asOf: boundary, collateral, boostUnits: referred });
       }
+      this.snapshot = snapshot;
       this.checked = boundary;
     }
     this.rivals?.playThrough(this, time - this.start);
@@ -299,6 +317,7 @@ class Room {
           'Preview the trade again.',
         );
         player.order = null;
+        beforeSwap(this, bid, time);
         try {
           this.pool.send(player, [order.instruction]);
         } catch {
@@ -321,10 +340,10 @@ class Room {
     } else if (action === 'bid') {
       check(time < this.close, 'Bidding has closed.');
       check(!player.linked || connected?.key === player.linked, 'Reconnect your bidding wallet.');
-      const { id, range, validity, previous } = body;
+      const { id, range, validity, previous, shares } = body;
       check(Number.isInteger(id) && id >= 0 && id < eggs.length, 'Unknown egg.');
       check(
-        Object.keys(body).every((k) => ['room', 'id', 'range', 'validity', 'previous'].includes(k)) &&
+        Object.keys(body).every((k) => ['room', 'id', 'range', 'validity', 'previous', 'shares'].includes(k)) &&
           typeof range === 'string' &&
           /^[0-9a-f]{1872}$/.test(range) &&
           typeof validity === 'string' &&
@@ -340,7 +359,7 @@ class Room {
         check(previous === player.latest, 'Your balance changed. Refresh before bidding.');
         let bid;
         try {
-          bid = this.pool.lock(player, id, { range, validity }, old);
+          bid = this.pool.lock(player, id, { range, validity, shares }, old);
         } catch {
           throw new Invalid('Escrow could not verify this bid. Refresh before retrying.');
         }
@@ -390,6 +409,7 @@ class Room {
       economics: this.economics,
       podium: this.podium,
       reader: this.pool.reader.reader,
+      parties: this.pool.parties?.map((p) => p.public),
       latest: player.latest,
       season: hex(this.pool.season.toBuffer()),
       owner: hex(player.publicKey.toBuffer()),
@@ -428,8 +448,12 @@ const types = {
   '.txt': 'text/plain',
 };
 function createServer(options = {}) {
-  const rooms = new Map();
-  if (options.sample) rooms.set(options.sample.id, options.sample);
+  const clock = options.clock ?? now;
+  const store = options.directory && rehearsalStore(options.directory, Room, clock);
+  const rooms = store?.rooms ?? new Map();
+  const builds = join(__dirname, 'review/build');
+  const models = new Map(eggs.map(({name,id}) => ['/models/' + name.toLowerCase() + '.js', id]));
+  const ready = existsSync(join(builds, 'league.mjs'));
   const x = createX(options.x);
   const dir = join(__dirname, 'public');
   const files = new Set(
@@ -445,7 +469,7 @@ function createServer(options = {}) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; connect-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     );
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -464,11 +488,23 @@ function createServer(options = {}) {
             return send(400, {
               error: 'This X connection is invalid or expired. Return to your auction.',
             });
+          const room = rooms.get(new URL(target, origin).searchParams.get('room'));
+          if (room) store?.save(room);
           res.writeHead(303, { Location: target });
           return res.end();
         }
         const pathname = req.url.split('?', 1)[0];
         const file = pathname === '/' ? '/index.html' : pathname;
+        if (models.has(file) || file === '/models/league.mjs') {
+          const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
+          const path = join(builds, file.slice('/models/'.length));
+          if (!room?.results || (models.has(file) && !room.winners.has(models.get(file))) ||
+              !existsSync(path)) return send(404, { error: 'Unavailable' });
+          res.writeHead(200, { 'Content-Type': 'text/javascript' });
+          const stream = createReadStream(path);
+          res.on('close', () => stream.destroy());
+          return stream.on('error', () => res.destroy()).pipe(res);
+        }
         if (portraits.has(file)) {
           const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
           if (!room?.results) return send(404, { error: 'Unavailable' });
@@ -504,17 +540,20 @@ function createServer(options = {}) {
       res.setHeader('Set-Cookie', 'kl=' + user + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400');
       let action = req.url.slice(1),
         room = rooms.get(body.room);
-      if (action === 'create') {
+      const creating = action === 'create';
+      if (creating) {
         for (const [id, existing] of rooms)
-          if (existing !== options.sample && existing.end - existing.offset < now() - 3600)
-            rooms.delete(id);
-        check(rooms.size < 32, 'Local room limit reached. Restart the demo to clear old rooms.');
+          if (existing.end - existing.offset < clock() - 3600) {
+            if (store) store.remove(id);
+            else rooms.delete(id);
+          }
+        check(rooms.size < 32, 'All local rooms are in use. Try again when older rehearsals expire.');
         room = new Room({ ...options, bots: body.bots !== false });
-        rooms.set(room.id, room);
         action = 'join';
       }
       if (!room) return send(404, { error: 'This local auction has expired. Start a new auction.' });
-      if (action === 'x-connect' || action === 'x-disconnect') {
+      const disconnectX = action === 'x-disconnect';
+      if (action === 'x-connect' || disconnectX) {
         const player = room.players.get(user);
         check(
           !player?.linked || room.identity.current(user, room.clock())?.key === player.linked,
@@ -532,7 +571,14 @@ function createServer(options = {}) {
         delete player.xHandle;
         action = 'state';
       }
-      send(200, { ...room.handle(user, action, body, origin), xEnabled: x.enabled });
+      // Save mutations and clock-driven auction changes, not every poll.
+      const cursor = room.rivals?.cursor, checked = room.checked, closed = !!room.results;
+      const result = room.handle(user, action, body, origin);
+      if (disconnectX || !['state', 'quote', 'challenge', 'practice'].includes(action) ||
+          cursor !== room.rivals?.cursor || checked !== room.checked || closed !== !!room.results)
+        store?.save(room);
+      if (creating) rooms.set(room.id, room);
+      send(200, { ...result, xEnabled: x.enabled, models: ready && !!result.league });
     } catch (e) {
       if (e instanceof Invalid || e instanceof SyntaxError) return send(400, { error: e.message });
       console.error(e.message);
@@ -541,8 +587,8 @@ function createServer(options = {}) {
   });
 }
 if (require.main === module) {
-  const port = Number(process.env.KOMODO_AUCTION_PORT || 4207);
-  createServer().listen(port, '127.0.0.1', () =>
+  const port = 4207;
+  createServer({ directory: join(__dirname, '../artifacts/auction-rooms') }).listen(port, '127.0.0.1', () =>
     console.log('Komodo League · http://127.0.0.1:' + port),
   );
 }

@@ -7,10 +7,11 @@ import { applyLayer, drawAtScale, frameGrowth, growthAt, maxPercent, shareMotion
 const landmarks = [[0, 'Hatchling'], [50, 'Juvenile'], [100, 'Adult'], [maxPercent, 'Limit']];
 const poses = ['Still', 'Idle', 'Walk'];
 
-async function loadRigs(name, current) {
+async function loadRigs(name, current, room) {
   const script = document.createElement('script');
   const assets = await new Promise((resolve, reject) => {
-    script.src = 'build/' + name.toLowerCase() + '.js';
+    script.src = room ? '/models/' + name.toLowerCase() + '.js?room=' + encodeURIComponent(room)
+      : 'build/' + name.toLowerCase() + '.js';
     script.onload = () => script.rigs ? resolve(script.rigs) : reject(Error('Missing rig data'));
     script.onerror = () => reject(Error('Missing local preview build'));
     document.head.append(script);
@@ -181,7 +182,7 @@ function studio(canvas, rigs, engine, software) {
 // Keep only the last two offscreen previews warm. A long scroll through the
 // catalog would otherwise keep dozens of decoded textures and GL contexts.
 const offscreen = new Set();
-function mount(panel) {
+export function mount(panel, live) {
   const name = panel.dataset.rig;
   const find = selector => panel.querySelector(selector);
   let canvas = find('canvas');
@@ -189,18 +190,18 @@ function mount(panel) {
   const play = find('.rig-play');
   const view = {yaw:.64,pitch:.17,zoom:1};
   const state = {...view, percent:0,time:0,mode:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Still' : 'Idle'};
-  const pilot = panel.dataset.surface === 'true';
+  const pilot = !!live || panel.dataset.surface === 'true';
   const method = find('.rig-method');
   state.shared = pilot;
-  method.hidden = !pilot;
-  for (const button of method.querySelectorAll('button')) {
+  if (method) method.hidden = !pilot;
+  for (const button of method?.querySelectorAll('button') ?? []) {
     button.onclick = () => {
       state.shared = button.dataset.method === 'shared';
       seek(state.percent);
     };
   }
   const marks = find('.rig-marks');
-  for (const [value,label] of landmarks) {
+  if (!live) for (const [value,label] of landmarks) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
@@ -214,6 +215,11 @@ function mount(panel) {
   motion.onchange = () => {state.mode = motion.value;state.time = 0;request();};
   let render, started = false, visible = false, pending = 0, last = 0, playing = false;
   function update() {
+    if (live) {
+      find('output').textContent = state.percent.toFixed(1)+'%';
+      find('.rig-length').textContent = growthAt(state.percent).meters.toFixed(2)+' m';
+      return;
+    }
     slider.max = maxPercent;
     for (const b of method.querySelectorAll('button'))
       b.setAttribute('aria-pressed',String((b.dataset.method === 'shared') === state.shared));
@@ -263,8 +269,8 @@ function mount(panel) {
     }
     if (playing || state.mode !== 'Still') request();
   }
-  slider.oninput = () => seek(slider.valueAsNumber);
-  play.onclick = () => {
+  if (slider) slider.oninput = () => seek(slider.valueAsNumber);
+  if (play) play.onclick = () => {
     if (state.percent === Number(slider.max)) state.percent = 0;
     playing = !playing;
     update();
@@ -385,7 +391,7 @@ function mount(panel) {
       }
       engine = useCPU ? cpuStudio(canvas) : webglStudio(canvas);
       phase = 'Rig loading';
-      const loaded = rigs ?? await loadRigs(name,current);
+      const loaded = rigs ?? await loadRigs(name,current,live?.room);
       if (!current()) return;
       rigs = loaded;
       update();
@@ -410,7 +416,7 @@ function mount(panel) {
   }
   retry.onclick = () => load(phase === 'Rig loading' && software);
   cpu.onclick = () => load(true);
-  new IntersectionObserver(([entry])=>{
+  const observer = new IntersectionObserver(([entry])=>{
     visible = entry.isIntersecting;
     last = 0;
     if (visible) {
@@ -425,8 +431,23 @@ function mount(panel) {
         oldest();
       }
     }
-  }).observe(panel);
+  });
+  observer.observe(panel);
   document.addEventListener('visibilitychange',request);
-  update();
+  seek(live?.growth ?? 0);
+  return {
+    grow(percent) {
+      if (percent !== state.percent) seek(percent);
+    },
+    dispose() {
+      visible = false;
+      observer.disconnect();
+      resize.disconnect();
+      document.removeEventListener('visibilitychange',request);
+      offscreen.delete(release);
+      if (pending) cancelAnimationFrame(pending);
+      release();
+    },
+  };
 }
-for (const panel of document.querySelectorAll('[data-rig]')) mount(panel);
+for (const panel of document.querySelectorAll('[data-rig]:not([data-live])')) mount(panel);

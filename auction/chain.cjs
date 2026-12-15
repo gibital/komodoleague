@@ -7,6 +7,7 @@ const { getTransactionDecoder } = require('@solana/kit');
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } =
   local('@solana/web3.js');
 const { prove, verifier, blank } = require('./proof.cjs');
+const mpc = require('./mpc/index.cjs');
 const seats = require('./seats.cjs');
 const programId = new PublicKey('CfXbf8MSHd2NwUsfgEfvX3nvDdCVQZimF2yBP6kdfmZj');
 const zk = new PublicKey(verifier);
@@ -32,6 +33,7 @@ class Pool {
     this.close = close;
     this.season = pda(Buffer.from('season'), this.host.publicKey.toBuffer());
     this.reader = prove({ op: 'key' });
+    this.parties = mpc.parties();
     this.call(
       'create',
       this.host,
@@ -161,12 +163,14 @@ class Pool {
       id,
       order: previous?.order ?? 0,
       reader: this.reader.reader,
+      parties: this.parties?.map((p) => p.public),
       free: p.free - 1,
       mask: p.mask,
       delta,
     });
   }
   lock(p, id, proof, previous) {
+    if (this.parties) mpc.verify(this.parties, proof);
     const range = this.context(p, 6, proof.range),
       validity = this.context(p, 9, proof.validity);
     const addr = this.address(p, id);
@@ -185,7 +189,12 @@ class Pool {
     } finally {
       this.clear(p, range, validity);
     }
-    return { player: p, id, order: Number(this.data(addr).readBigUInt64LE(137)) };
+    return {
+      player: p,
+      id,
+      order: Number(this.data(addr).readBigUInt64LE(137)),
+      ...(this.parties && { envelopes: [...(previous?.envelopes ?? []), proof.shares.boxes] }),
+    };
   }
   bid(p, id, ticks, previous) {
     const delta = ticks - (previous?.ticks || 0);
@@ -251,7 +260,11 @@ class Pool {
   }
   charges({ player, id }) {
     const buf = this.data(this.address(player, id));
-    return { submissions: Number(buf.readBigUInt64LE(170)), credits: Number(buf.readBigUInt64LE(178)) };
+    return {
+      submissions: Number(buf.readBigUInt64LE(170)),
+      credits: Number(buf.readBigUInt64LE(178)),
+      priority: Number(buf.readBigUInt64LE(186)),
+    };
   }
   economics() {
     const buf = this.data(this.season);
