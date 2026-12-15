@@ -86,3 +86,31 @@ test('every shell rests partly below the visible soil at its lowest point', () =
     }
   }
 });
+
+test('portrait and landscape keep the vent in frame and cast shadows away from the sunrise', () => {
+  const { skyFrame } = require('../tools/mesh-lab/clearing-sky.mjs');
+  const { morning } = require('../tools/mesh-lab/clearing-light.mjs');
+  const world = buildWorld(eggs, 'first', { eggs: eggs.map(() => null), understory: null, soil: null });
+  const light = morning(world);
+  for (const [w, h] of [
+    [390, 560],
+    [320, 670],
+    [1080, 710],
+    [1200, 700],
+  ]) {
+    const { x, y, scale } = skyFrame(w, h);
+    const ventX = x + 1259 * scale,
+      ventY = y + 66 * scale;
+    assert.ok(ventX > 0 && ventX < w && ventY > 0 && ventY < h * 0.4);
+    const { camera } = cameraFor(world, w / h);
+    light.align(camera);
+    const { position } = world.sun;
+    const top = new Vector3(0, 1, 0);
+    const shadow = top
+      .clone()
+      .addScaledVector(position, -1 / position.y)
+      .project(camera);
+    const foot = new Vector3().project(camera);
+    assert.ok(shadow.x > foot.x && shadow.y < foot.y);
+  }
+});

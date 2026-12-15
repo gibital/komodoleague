@@ -1,10 +1,11 @@
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { buildWorld, cameraFor, highlight } from './clearing-world.mjs';
+import { morning } from './clearing-light.mjs';
+import { atmosphere } from './clearing-sky.mjs';
 import { software } from './clearing-cpu.mjs';
 
 const clamp = T.MathUtils.clamp;
 const $ = (id) => document.getElementById(id);
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function particles(scene) {
   const pos = [];
   for (let i = 0; i < 180; i++)
@@ -27,7 +28,10 @@ function particles(scene) {
 
 export async function mount({ eggs, seed, choose, failed, cpu }) {
   const canvas = $('nest-canvas'),
-    stage = $('nest-stage');
+    stage = $('nest-stage'),
+    sky = $('nest-sky');
+  let weather;
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const listeners = new AbortController();
   const on = (node, event, fn) => node.addEventListener(event, fn, { signal: listeners.signal });
   let renderer,
@@ -46,10 +50,12 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
     world?.scene.traverse((obj) => {
       obj.geometry?.dispose();
       obj.material?.dispose();
+      obj.customDepthMaterial?.dispose();
       obj.shadow?.dispose();
     });
     for (const texture of assets) texture.dispose();
     renderer?.dispose();
+    if (weather) sky.width = 0;
   };
   const assets = [];
   try {
@@ -65,7 +71,10 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
       renderer.shadowMap.needsUpdate = true;
       renderer.debug.onShaderError = (gl, program, vs, fs) => {
         throw Error(
-          gl.getProgramInfoLog(program) || gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs) || 'Shader error',
+          gl.getProgramInfoLog(program) ||
+            gl.getShaderInfoLog(vs) ||
+            gl.getShaderInfoLog(fs) ||
+            'Shader error',
         );
       };
       on(canvas, 'webglcontextlost', (event) => {
@@ -94,23 +103,15 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
     ]);
     soil.wrapS = soil.wrapT = T.RepeatWrapping;
     soil.anisotropy = 4;
-    world = buildWorld(eggs, seed, { soil, understory, eggs: shells });
+    world = buildWorld(eggs, seed, { soil, understory, eggs: shells }, cpu);
     let camera;
     const softwareDraw = cpu ? software(world.scene, canvas) : null;
     const motes = cpu ? null : particles(world.scene);
-    const wind = { value: 0 };
-    if (!cpu)
-      for (const plant of [world.foliage, world.leaves]) {
-        plant.material.onBeforeCompile = (shader) => {
-          shader.uniforms.wind = wind;
-          shader.vertexShader =
-            'uniform float wind; attribute float flex;\n' +
-            shader.vertexShader.replace(
-              '#include <begin_vertex>',
-              '#include <begin_vertex>\n transformed.x += .043 * sin(wind+position.x*1.8+position.z)*flex;',
-            );
-        };
-      }
+    const light = cpu ? null : morning(world);
+    weather = atmosphere(sky);
+    let skyWidth,
+      skyHeight,
+      lastShadow = -Infinity;
     const ray = new T.Raycaster();
     let focus,
       active = true,
@@ -123,18 +124,25 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
     function draw(now) {
       raf = undefined;
       if (disposed || !active || document.hidden) return;
-      const animate = !cpu && !reduced();
+      const animate = !motion.matches;
       if (!dirty && !animate) return;
-      if (!dirty && now - previous < 40) {
+      if (!dirty && now - previous < (cpu ? 80 : 40)) {
         wake();
         return;
       }
       try {
-        if (cpu) softwareDraw(camera);
-        else {
-          wind.value = animate ? now * 0.0011 : 0;
-          motes.position.y = Math.sin(wind.value * 0.4) * 0.3;
-          motes.position.x = Math.cos(wind.value * 0.5) * 0.48;
+        const time = animate ? now * 0.001 : 0;
+        weather(time, skyWidth, skyHeight);
+        if (cpu) {
+          if (dirty) softwareDraw(camera);
+        } else {
+          light.windTime.value = time;
+          if (dirty || now - lastShadow >= 110) {
+            renderer.shadowMap.needsUpdate = true;
+            lastShadow = now;
+          }
+          motes.position.y = Math.sin(time * 0.4) * 0.3;
+          motes.position.x = Math.cos(time * 0.5) * 0.48;
           renderer.render(world.scene, camera);
         }
         previous = now;
@@ -154,11 +162,16 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
         : Math.min(window.devicePixelRatio || 1, 1.65, 1800 / Math.max(w, h));
       const width = Math.round(w * scale),
         height = Math.round(h * scale);
+      skyWidth = w;
+      skyHeight = h;
+      sky.width = width;
+      sky.height = Math.round(height * 0.4);
       if (cpu) {
         canvas.width = width;
         canvas.height = height;
       } else renderer.setSize(width, height, false);
       camera = cameraFor(world, width / height).camera;
+      light?.align(camera);
       highlight(world, camera, focus, choices);
       dirty = true;
       wake();
@@ -225,6 +238,10 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
       e.preventDefault();
       $(e.key === 'Home' ? 'nest-home' : e.key === 'ArrowRight' ? 'nest-next' : 'nest-prev').click();
       canvas.focus({ preventScroll: true });
+    });
+    on(motion, 'change', () => {
+      dirty = true;
+      wake();
     });
     on(document, 'visibilitychange', wake);
     observer = new ResizeObserver(resize);

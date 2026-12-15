@@ -132,7 +132,7 @@ function paint(geometry, fn) {
   }
   geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
 }
-function shell(p, map) {
+function shell(p, map, cpu) {
   const geometry = new T.SphereGeometry(1, 48, 32);
   const { position, uv } = geometry.attributes;
   const rotation = new T.Euler(0.04, p.twist, p.lean, 'ZXY');
@@ -148,13 +148,20 @@ function shell(p, map) {
     uv.setXY(i, 0.502 + 0.276 * v.x * stretch, 0.464 + 0.234 * w * stretch);
     const k = 1 - 0.102 * y + 0.009 * sin(6 * x + 4 * z) * sin(y * 7);
     position.setXYZ(i, p.rx * x * k, p.ry * y, p.rx * z * k);
+    // Keep the software renderer's baked light separate from WebGL's sun.
+    if (!cpu) {
+      const base = 0.74 + 0.26 * clamp(v.y + 0.83);
+      return [base, base, base];
+    }
     const sun = clamp(-v.x * 0.59 + v.y * 0.71 - v.z * 0.38);
     const rim = clamp(-v.x * 0.35 + v.y * 0.2 - v.z * 0.9);
     const ambient = 0.71 + 0.15 * v.y + 0.07 * v.z;
     const bounce = 0.2 * clamp((v.y + 0.8) * 2);
     // A broken canopy catches some shells in shade, others in full sun.
-    const shade = 0.61 + 0.39 * clamp((noise(p.x * 0.52 + v.x * 0.15, p.z * 0.56 + v.z * 0.15) - 0.21) * 2.05);
-    const shine = shade * (ambient + bounce + 0.33 * sun + 0.22 * rim ** 4) * (0.72 + 0.26 * clamp(v.y + 0.83));
+    const shade =
+      0.61 + 0.39 * clamp((noise(p.x * 0.52 + v.x * 0.15, p.z * 0.56 + v.z * 0.15) - 0.21) * 2.05);
+    const shine =
+      shade * (ambient + bounce + 0.33 * sun + 0.22 * rim ** 4) * (0.72 + 0.26 * clamp(v.y + 0.83));
     const light = canopy(p.x + v.x * p.rx, p.y + v.y * p.ry, p.z + v.z * p.rx);
     return [shine * (0.92 + light * 0.21), shine * (0.91 + light * 0.14), shine * (0.88 + light * 0.07)];
   });
@@ -164,7 +171,7 @@ function shell(p, map) {
     bumpMap: map,
     bumpScale: 0.006,
     vertexColors: true,
-    roughness: 0.63,
+    roughness: 0.48 + 0.28 * noise(p.id, 8),
     metalness: 0.035,
   });
   const mesh = new T.Mesh(geometry, surface);
@@ -177,7 +184,7 @@ function shell(p, map) {
   return mesh;
 }
 
-function terrain(slots, soil) {
+function terrain(slots, soil, cpu) {
   const geometry = new T.PlaneGeometry(30, 24, 272, 216);
   geometry.rotateX(-PI / 2);
   const { position, uv } = geometry.attributes;
@@ -190,6 +197,10 @@ function terrain(slots, soil) {
       0.038 * (noise(13 * x, 13 * z) - 0.5);
     position.setY(i, y);
     uv.setXY(i, x / 5.4 + 0.041 * noise(x, z), z / 5.4 + 0.045 * noise(x + 0.5, z));
+    if (!cpu) {
+      const shade = clamp((d - 0.26) * 2.18, 0.24, 0.84);
+      return [shade, shade, shade];
+    }
     const shade =
       clamp((d - 0.29) * 2.12, 0.15, 1) * (1 - 0.53 * exp(-3.4 * nearest(slots, x - 0.32, z - 0.22) ** 2));
     const light = (0.53 + 0.31 * canopy(x, y, z) + 0.15 * noise(x * 3, z * 3)) * shade;
@@ -248,7 +259,12 @@ function batch(scene, map, name, flexible = false) {
     geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     geometry.setIndex(indices);
     if (flexible) geometry.setAttribute('flex', new T.Float32BufferAttribute(flex, 1));
-    const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ map, vertexColors: true, side: T.DoubleSide }));
+    geometry.computeVertexNormals();
+    const mesh = new T.Mesh(
+      geometry,
+      new T.MeshLambertMaterial({ map, vertexColors: true, side: T.DoubleSide }),
+    );
+    mesh.receiveShadow = true;
     mesh.name = name;
     scene.add(mesh);
     return mesh;
@@ -698,23 +714,23 @@ function dress(scene, slots, maps, rand, floor, plants) {
   foliage.castShadow = leaves.castShadow = true;
   return { foliage, leaves };
 }
-export function buildWorld(eggs, seed, maps) {
+export function buildWorld(eggs, seed, maps, cpu = false) {
   const scene = new T.Scene();
   const plants = groves(seed);
   const slots = layout(eggs, seed, plants);
-  const shells = slots.map((p) => shell(p, maps.eggs[p.id]));
-  const floor = terrain(slots, maps.soil);
+  const shells = slots.map((p) => shell(p, maps.eggs[p.id], cpu));
+  const floor = terrain(slots, maps.soil, cpu);
   const { foliage, leaves } = dress(scene, slots, maps, random(seed + 'plants'), floor, plants);
-  const sun = new T.DirectionalLight(0xffe3ae, 1.68);
-  sun.position.set(-8, 12, -16 / 3);
+  const sun = new T.DirectionalLight(0xffdfa7, 3.8);
+  sun.position.set(-12, 9, -7);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -12, right: 12, bottom: -10, top: 10, near: 0.1, far: 30 });
+  Object.assign(sun.shadow.camera, { left: -14, right: 14, bottom: -11, top: 11, near: 0.1, far: 36 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.021;
   sun.shadow.bias = -0.00055;
-  const fill = new T.HemisphereLight(0xfff9e8, 0xdbc5ba, 2.38);
-  const front = new T.DirectionalLight(0xfff6e1, 0.61);
+  const fill = new T.HemisphereLight(0xe6f3ff, 0xe7c9aa, 2.14);
+  const front = new T.DirectionalLight(0xfff1df, 0.38);
   front.position.set(3, 4, 6);
   scene.add(sun, fill, front);
   scene.add(floor, ...shells);

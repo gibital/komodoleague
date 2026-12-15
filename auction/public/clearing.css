@@ -41,29 +41,13 @@
   background: url('/clearing/horizon.webp') 62% 15% / cover no-repeat;
   mask-image: linear-gradient(black 76%, transparent);
 }
-#nest-mist {
+#nest-sky {
   position: absolute;
-  inset: 0 -14%;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 40%;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 26% 5% at 38% 22%, #ffebbd61, transparent),
-    radial-gradient(ellipse 21% 4% at 68% 19%, #ffefd63b, transparent),
-    radial-gradient(ellipse 24% 7% at 55% 28%, #ffedc948, transparent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  #nest-mist {
-    animation: valley-mist 24s ease-in-out alternate infinite;
-  }
-}
-@keyframes valley-mist {
-  from {
-    transform: translateX(-6%);
-    opacity: 0.48;
-  }
-  to {
-    transform: translateX(7%);
-    opacity: 0.94;
-  }
+  mask-image: linear-gradient(black 82%, transparent);
 }
 #nest-stage::after {
   content: '';
