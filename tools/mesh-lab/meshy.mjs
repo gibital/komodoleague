@@ -26,10 +26,20 @@ const identity={
  saffron:{eyes:'blue-black',traits:'the turmeric yellow scales, maroon netting on the flanks and burgundy tail bands'},
  ochre:{eyes:'dark copper',traits:'the red oxide clay scales, broad sand-yellow throat and salmon cheeks'},
  amber:{eyes:'deep bronze',traits:'the honey-caramel scales flecked with black pepper and dark forefeet'},
+ sedge:{eyes:'golden',traits:'the reedy brown and olive scales, vertical pale straw bars and cream lower jaw'},
+ slate:{eyes:'storm blue',traits:'the powder blue-gray plates edged in charcoal, white chin and paired dark bands on the forelegs'},
+ harbor:{eyes:'silver',traits:'the deep petrol-teal skin, peach coral chin and neck shading into pale flanks and lightly ringed tail'},
+ meridian:{eyes:'amber',traits:'the black umber hide and single bright ivory stripe along the spine that forks on the crown of the skull'},
+ gnomon:{eyes:'dark brown',traits:'the dark chocolate hide, angular warm golden wedges across the shoulders and golden brow scales'},
+ cairn:{eyes:'lemon yellow',traits:'the pale granite gray scales, stacked dark gray oval markings down the sides and rough chin'},
+ granite:{eyes:'reddish brown',traits:'the charcoal scales with coarse salt and pepper gray and peach flecks and a pale peach jawline'},
+ basalt:{eyes:'red amber',traits:'the near-black matte scales and charcoal flanks with thin vermilion seams at throat and tail'},
+ vesper:{eyes:'bronze',traits:'the dusky aubergine-indigo scales, pale rose-gold freckles clustered over the shoulders and soft pale throat'},
+ onyx:{eyes:'emerald green',traits:'the glossy obsidian black scales, thin silver streak behind each eye and fine silver markings on the toes'},
 };
 const dir='artifacts/trio',ledger=dir+'/jobs.json';
 const costs={plate:9,mesh:35,rig:5};
-const budget=3000;
+const budget=4410;
 const batchSize=18;
 const routes={plate:'image-to-image',mesh:'image-to-3d',rig:'rigging'};
 const sha=data=>createHash('sha256').update(data).digest('hex');
@@ -110,6 +120,9 @@ async function main([stage,...names]){
    for(const label of labels){
     if(!/^[a-z]+-(young|juvenile|adult)$/.test(label))throw Error('Invalid label');
     const [name,age]=label.split('-'),key=label+'-'+stage;
+    if(!jobs[key]&&existsSync(new URL('./rigs/'+label+'-rig.glb',import.meta.url))){
+     throw Error('Source rig already exists for '+label+'. Restore the Meshy ledger before resuming.');
+    }
     const payload=requestFor(stage,name,age,jobs[label+(stage==='mesh'?'-plate':'-mesh')]);
     const digest=sha(JSON.stringify(payload));
     if(!jobs[key]){

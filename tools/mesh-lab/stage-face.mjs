@@ -1,7 +1,7 @@
 // Project both sides of the textured head into a common metric coordinate
 // system. Preserve depth so that texture landmarks become 3D constraints.
 import { Vector3 } from '../../mobile/node_modules/three/build/three.module.js';
-const size=360, unit=.001;
+const size=360, unit=.001, minEyeScore=25;
 const clamp=x=>Math.min(1,Math.max(0,x));
 const ease=x=>clamp(x)**2*(3-2*clamp(x));
 export function scanFace({rest,model}) {
@@ -46,7 +46,10 @@ export function scanFace({rest,model}) {
   if(a&&b&&Math.hypot(a.x-b.x,a.y-b.y)>16){
     const strong=a.score>b.score?a:b;
     const view=a===strong?views[1]:views[0];
-    view.eye=eyeCenter(view,strong)??view.eye;
+    // A turned head can put a real pupil outside the mirrored search area.
+    // Never replace a detected pupil with a low-confidence patch of scales.
+    const mirrored=eyeCenter(view,strong);
+    if(mirrored && mirrored.score>=minEyeScore)view.eye=mirrored;
   }
   return views;
 }
@@ -171,7 +174,7 @@ export function faceGuide(a,b) {
   a.face??=scanFace(a);
   b.face??=scanFace(b);
   for(const view of [...a.face,...b.face]){
-    if(!view.eye || view.eye.score<25)throw Error('Uncertain pupil detection. Check the head texture before registering this rig.');
+    if(!view.eye || view.eye.score<minEyeScore)throw Error('Uncertain pupil detection. Check the head texture before registering this rig.');
     if(!view.jaw)profile(view);
   }
   // A common section runs between the left and right skin surfaces. Each

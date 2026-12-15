@@ -48,8 +48,11 @@ export function stance(skeleton){
   const chest=pivot('spine_03'),head=pivot('head_04');
   const span=chest.x-pivot('spine_01').x;
   const lean=head.z-center;
+  // Preserve a little of a genuine head turn on strongly curved necks.
+  // Moving the whole muzzle by the full offset shears the lower jaw.
+  const correction=Math.sign(lean)*Math.min(Math.abs(lean),.11*span);
   return {center:Math.abs(center)>.06*span?center:0,span,
-    lean:Math.abs(lean)>.035*span?lean:0,start:chest.x-.22*span,end:head.x};
+    lean:Math.abs(lean)>.035*span?correction:0,start:chest.x-.22*span,end:head.x};
 }
 
 export function alignSkull(position,{lean,start,end}){
@@ -88,7 +91,15 @@ export function growthGuard(geometry,stance,origin){
     }
     geometry.morphAttributes.position[1]=corrected;
   }
-  // When the skeleton also moved appreciably relative to the mesh,
-  // limit the remaining pose extrapolation to a quarter interval.
-  return {strain,gain:strain>.02?0:lateral ? .25/(stageLimit-2):1,lateral};
+  // An entire chest can move up or back without straining individual
+  // edges. Measure that motion relative to the animal's torso length.
+  let travel=0,count=0;
+  for(let i=0;i<p.count;i++){
+    if(p.getX(i)<0||p.getY(i)<.14)continue;
+    travel+=e.getX(i)**2+e.getY(i)**2+e.getZ(i)**2;
+    count++;
+  }
+  const largeShift=travel>count*(.14*stance.span)**2;
+  // Limit extrapolation of a displaced pose to a quarter interval.
+  return {strain,gain:strain>.02?0:(lateral||largeShift) ? .25/(stageLimit-2):1,lateral};
 }

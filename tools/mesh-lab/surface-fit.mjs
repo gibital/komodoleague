@@ -3,7 +3,7 @@
 import {Vector3,Quaternion} from '../../mobile/node_modules/three/build/three.module.js';
 import {describe,tailProfile,skeletonField,smooth} from './stage-map.mjs';
 import {faceGuide} from './stage-face.mjs';
-import {repairFeet} from './surface-repair.mjs';
+import {repairFeet,stance} from './surface-repair.mjs';
 import {matchKnees,unfoldLimbs} from './surface-limbs.mjs';
 import {fitTail} from './surface-tail.mjs';
 import {anatomy} from './anatomy.mjs';
@@ -269,6 +269,44 @@ function fitWidth(field,a,b){
   }
 }
 
+// A turned adult neck can leave a bulge on one side and a hollow on
+// the other. The widest point of the whole animal misses both when a
+// hind leg is wider. Fit each side of the forequarters independently.
+function fitShoulders(field,a,b){
+  const adult=stance(a.mesh.skeleton);
+  if(Math.abs(adult.lean)<.07*adult.span)return;
+  const {span,mid}=b.body,chest=b.joints.get('spine_03');
+  const cell=.03*span,axis=mid-b.offset;
+  function profile(points,center){
+    const bins=Array.from({length:40},()=>[]);
+    for(const v of points)if(v.x>chest.x-.36*span&&v.y>.1*span){
+      bins[Math.round(v.y/cell)]?.push(v.z-center);
+    }
+    return bins.map((_,i)=>{
+      const band=bins.slice(Math.max(i-1,0),i+2).flat().sort((a,b)=>a-b);
+      if(band.length<24)return null;
+      return [-band[Math.floor(.01*band.length)],band[Math.floor(.99*band.length)]];
+    });
+  }
+  const src=profile(field,axis),dst=profile(b.p,mid);
+  for(const v of field){
+    const h=v.y/span;
+    const weight=ease(((v.x-chest.x)/span+.45)/.35)*ease((h-.12)/.18)*ease((1.05-h)/.15);
+    if(!weight)continue;
+    const z=v.z-axis,side=z>0?1:0,t=v.y/cell,k=Math.floor(t);
+    const shift=i=>{
+      const width=src[i]?.[side],target=dst[i]?.[side];
+      if(!width||!target||Math.min(width,target)<.06*span)return 0;
+      const strength=ease((Math.abs(target-width)/span-.015)/.06);
+      return Math.max(-.5,Math.min(.36,target/width-1))*strength;
+    };
+    // Smooth adjacent height bands and interpolate through their centers.
+    const left=shift(k-1),lower=shift(k),upper=shift(k+1),right=shift(k+2);
+    const gain=mix(left+2*lower+upper,lower+2*upper+right,t-k)/4;
+    v.z+=weight*z*gain;
+  }
+}
+
 export function fit(a,b){
   const constraints=features(a,b);
   let field=smooth(skeletonField(a,b),a.links,26);
@@ -328,6 +366,7 @@ export function fit(a,b){
   fitWidth(field,a,b);
   matchKnees(a,b,field);
   fitTail(a,b,field);
+  fitShoulders(field,a,b);
   a.indexOf.forEach((i,j)=>field[i].toArray(out,3*j));
   return out;
 }

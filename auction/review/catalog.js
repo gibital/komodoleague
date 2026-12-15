@@ -246,6 +246,8 @@ const catalog = [
   {
     id: 21,
     name: 'Sedge',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A053-sedge.webp',
       '../review/stages/sedge-hatchling.webp',
@@ -256,6 +258,8 @@ const catalog = [
   {
     id: 22,
     name: 'Slate',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A056-slate.webp',
       '../review/stages/slate-hatchling.webp',
@@ -266,6 +270,8 @@ const catalog = [
   {
     id: 23,
     name: 'Harbor',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A061-harbor.webp',
       '../review/stages/harbor-hatchling.webp',
@@ -276,6 +282,8 @@ const catalog = [
   {
     id: 24,
     name: 'Meridian',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A063-meridian.webp',
       '../review/stages/meridian-hatchling.webp',
@@ -286,6 +294,8 @@ const catalog = [
   {
     id: 25,
     name: 'Gnomon',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A068-gnomon.webp',
       '../review/stages/gnomon-hatchling.webp',
@@ -296,6 +306,8 @@ const catalog = [
   {
     id: 26,
     name: 'Cairn',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A071-cairn.webp',
       '../review/stages/cairn-hatchling.webp',
@@ -306,6 +318,8 @@ const catalog = [
   {
     id: 27,
     name: 'Granite',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A076-granite.webp',
       '../review/stages/granite-hatchling.webp',
@@ -316,6 +330,8 @@ const catalog = [
   {
     id: 28,
     name: 'Basalt',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A081-basalt.webp',
       '../review/stages/basalt-hatchling.webp',
@@ -326,6 +342,8 @@ const catalog = [
   {
     id: 29,
     name: 'Vesper',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A098-vesper.webp',
       '../review/stages/vesper-hatchling.webp',
@@ -336,6 +354,8 @@ const catalog = [
   {
     id: 30,
     name: 'Onyx',
+    surface: true,
+    rigged: true,
     sources: [
       '../public/art/A099-onyx.webp',
       '../review/stages/onyx-hatchling.webp',
