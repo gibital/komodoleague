@@ -1,5 +1,5 @@
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
-import { surfaceNoise } from './coast-water.mjs';
+import { waterSurface } from './coast-water.mjs';
 import { circuit, follow, layer } from './habitat-scene.mjs';
 
 const { PI, sin, cos, hypot, exp } = Math;
@@ -232,46 +232,16 @@ export function headland(maps, software = false) {
       );
     }
   }
-  const water = surfaceNoise();
-  const waves = layer(scene, new T.MeshBasicMaterial({ side: T.DoubleSide, vertexColors: true, map: water }));
-  const shore = [];
-  waves.grid(210, 110, (u, v, put) => {
-    const a = tau * u,
-      r = 3.96 + v * 9.5 + v ** 4 * 102;
-    const x = r * cos(a),
-      z = radius + r * sin(a);
-    let gap = r - 5.07;
-    for (const [cx, cz, size] of breakers) gap = Math.min(gap, hypot(x - cx, z - cz) - size);
-    shore.push(Math.max(0, gap));
-    put(x, sea, z, x * 0.16, z * 0.19, 1, 1, 1);
+  const { water, update: tide } = waterSurface(scene, {
+    level: sea, cols: 210, rows: 110, sunAxis, software,
+    point(u, v) {
+      const a = tau * u, r = 3.96 + v * 9.5 + v ** 4 * 102;
+      const x = r * cos(a), z = radius + r * sin(a);
+      let gap = r - 5.07;
+      for (const [cx, cz, size] of breakers) gap = Math.min(gap, hypot(x - cx, z - cz) - size);
+      return [x, z, gap];
+    },
   });
-  const ocean = waves.finish();
-  const swell = ocean.geometry.attributes;
-  let last = -1;
-  function tide(t) {
-    if (Math.abs(t - last) < 0.05) return;
-    last = t;
-    for (let i = 0; i < swell.position.count; i++) {
-      const x = swell.position.getX(i),
-        z = swell.position.getZ(i);
-      const a = sin(0.65 * x + 2.1 * z - 2.12 * t + sin(2 * x + z));
-      const b = sin(5 * x + 6.6 * z - 3.8 * t + 0.9 * a);
-      const h = 0.113 * a + 0.046 * b + 0.025 * sin(11 * z + 4 * x + 2 * t);
-      swell.uv.setXY(i, x * 0.16 + 0.015 * a + 0.018 * t, z * 0.19 + 0.014 * b + 0.047 * t);
-      swell.position.setY(i, sea + h);
-      const wash = 1 - smooth(0.09, 1.34, shore[i] + 0.52 * b + 0.34 * a);
-      const white = Math.min(1, 1.3 * wash + 0.55 * smooth(0.11, 0.187, h));
-      const k = 1.16 + 0.31 * a + 0.21 * b + 0.21 * cos(23 * x - 19 * z + t);
-      const haze = software ? smooth(8, 92, hypot(x, z)) * 0.94 : 0;
-      swell.color.setXYZ(
-        i,
-        0.068 * k + 1.38 * white + haze,
-        0.171 * k + 1.45 * white + haze,
-        0.245 * k + 1.53 * white + haze,
-      );
-    }
-    swell.uv.needsUpdate = swell.position.needsUpdate = swell.color.needsUpdate = true;
-  }
   const spray = new T.BufferGeometry();
   const drops = new T.BufferAttribute(new Float32Array(3 * 780), 3);
   spray.setAttribute('position', drops);
@@ -302,7 +272,7 @@ export function headland(maps, software = false) {
   const tracking = {camera, sun, dome, sunAxis, bed, clear};
   function update(f, percent, head, view, aspect) {
     follow(tracking, f, percent, head, view, aspect);
-    tide(f.time);
+    tide(f.time, camera);
     for (let i = 0; i < drops.count; i++) {
       const b = i % 5;
       const phase = (f.time * 0.38 + 0.21 * b + 0.061 * sin(i * 5.29)) % 1;

@@ -7,12 +7,14 @@ import { decode } from './surface-check.mjs';
 import { growthAt, maxPercent } from './review-growth.mjs';
 import { behaviour, performer } from './habitat-motion.mjs';
 import { forest, rootForest } from './root-forest.mjs';
+import { inlet, tidalInlet } from './tidal-inlet.mjs';
 import { headland, coast } from './headland.mjs';
 
 const { radius, route } = coast;
 const pilots = [
   ['Pumice', coast],
   ['Fresco', forest],
+  ['Mosaic', inlet],
 ];
 
 function advance(controller, age, count, dt = 1 / 60) {
@@ -129,6 +131,83 @@ test('the camera orbits in metres without moving the cliffs, even on a narrow di
       assert.ok(Math.max(Math.abs(ndc.x), Math.abs(ndc.y)) < 1, `snout outside at ${aspect}, ${zoom}`);
     }
   }
+});
+
+test('inlet and headland share moving waves with different depths and amplitudes', () => {
+  const a = tidalInlet({}),
+    b = headland({ lookout: null, seaside_rock: null });
+  for (const [world, track] of [
+    [a, inlet],
+    [b, coast],
+  ]) {
+    const pose = behaviour(track).tick(0, 1);
+    const draw = (time) =>
+      world.update(
+        { ...pose, time },
+        100,
+        new T.Vector3(0.85, 0.6, 0),
+        { yaw: 0.59, pitch: 0.16, zoom: 1 },
+        1.85,
+      );
+    const water = world.scene.children.find((m) => m.material?.map === world.water);
+    const { position, color } = water.geometry.attributes;
+    draw(0);
+    const base = position.array.slice();
+    draw(1);
+    assert.ok(color.array.every(Number.isFinite));
+    assert.notDeepEqual(base, position.array);
+    const frozen = position.array.slice();
+    draw(1);
+    assert.deepEqual(position.array, frozen);
+    if (track === inlet) {
+      assert.equal(color.itemSize, 4);
+      assert.ok(position.array.every((n, i) => i % 3 !== 1 || Math.abs(n) < 0.008));
+      assert.ok(color.array.some((value, i) => i % 4 === 3 && value < 0.5));
+      assert.ok(color.array.some((value, i) => i % 4 === 3 && value > 0.85));
+    } else {
+      assert.equal(color.itemSize, 3);
+      assert.ok(position.array.some((n, i) => i % 3 === 1 && n < -1.16));
+    }
+    world.water.dispose();
+  }
+});
+
+test('a water step emits once, stays anchored, pauses, fades, and ignores dry land', () => {
+  const world = tidalInlet({});
+  const { mesh, rings, update } = world.ripples;
+  const feet = Array.from({ length: 4 }, () => ({ lift: 0 }));
+  const spot = new T.Vector3();
+  const actor = { feet, solePosition: (_, v) => v.copy(spot) };
+  const draw = (time, lift, scale = 1) => {
+    feet[0].lift = lift;
+    update({ time, jumpHeight: 0, fast: 0, catchFront: 0 }, scale, actor);
+  };
+  draw(0, 0);
+  assert.ok(!mesh.visible);
+  draw(0.1, 0.05);
+  draw(0.2, 0);
+  assert.ok(mesh.visible);
+  const p = mesh.geometry.attributes.position;
+  const first = p.array.slice();
+  draw(0.2, 0);
+  assert.deepEqual(p.array, first);
+  spot.copy(inlet.route(5));
+  assert.ok(inlet.bed(spot.x, spot.z) > 0.007);
+  draw(0.3, 0.05);
+  draw(0.4, 0);
+  assert.equal(rings.filter((r) => r.start >= 0).length, 1);
+  assert.equal(rings[0].x, 0);
+  assert.equal(rings[0].z, 0);
+  assert.ok(p.getX(0) > first[0]);
+  draw(1.6, 0);
+  assert.ok(!mesh.visible);
+  spot.set(0, 0, 0);
+  draw(1.7, 0.05);
+  draw(1.8, 0);
+  assert.ok(mesh.visible);
+  draw(1.8, 0, 0.2);
+  assert.ok(!mesh.visible);
+  world.water.dispose();
 });
 
 test('forest tracking clears buttresses and boulders while the animal stays in frame', () => {
@@ -361,3 +440,42 @@ for (const [name, track] of pilots) {
     },
   );
 }
+
+test('inlet reflection follows the waterline at every bearing and restores the main pass', () => {
+  const world = tidalInlet({});
+  const { camera, reflection, shallows, ripples, ground } = world;
+  const pose = behaviour(inlet).tick(0, 1);
+  for (let i = 0; i < 12; i++) {
+    const view = { yaw: (i * Math.PI) / 6, pitch: i % 2 ? 0.16 : 0.48, zoom: 1 };
+    world.update(pose, 100, new T.Vector3(0.85, 0.6, 0), view, i % 2 ? 0.54 : 1.85);
+    for (const p of [new T.Vector3(0, 0, 0), new T.Vector3(0.85, 0, 0.25)]) {
+      const main = p.clone().project(camera);
+      const reflected = p.clone().project(reflection.camera);
+      assert.ok(Math.abs(main.x - reflected.x) < 1e-6 && Math.abs(main.y + reflected.y) < 1e-6);
+    }
+  }
+  const planes = [];
+  const renderer = {
+    clippingPlanes: planes,
+    getDrawingBufferSize: (s) => s.set(1600, 960),
+    getRenderTarget() {
+      return this.target;
+    },
+    setRenderTarget(target) {
+      this.target = target;
+    },
+    render(scene, eye) {
+      assert.equal(eye, reflection.camera);
+      assert.equal(this.target.width, 640);
+      assert.equal(ground.visible || shallows.visible || ripples.mesh.visible, false);
+      assert.ok(this.clippingPlanes[0].distanceToPoint(new T.Vector3(0, -1, 0)) < 0);
+      throw Error('interrupted draw');
+    },
+  };
+  assert.throws(() => reflection.draw(renderer), /interrupted draw/);
+  assert.equal(renderer.target, undefined);
+  assert.equal(renderer.clippingPlanes, planes);
+  assert.ok(ground.visible && shallows.visible && !ripples.mesh.visible);
+  reflection.dispose();
+  world.water.dispose();
+});

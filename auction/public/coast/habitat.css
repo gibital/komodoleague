@@ -25,8 +25,7 @@
   --lime: #eed198;
   background: radial-gradient(ellipse at 42% 5%, #2a3927, transparent 65%), #101e19;
 }
-[data-habitat='forest'] a[href='fresco.html'],
-[data-habitat='coast'] a[href='pumice.html'] {
+.headland nav [aria-current='page'] {
   color: var(--lime);
 }
 .headland * {
@@ -247,6 +246,8 @@
     height: clamp(290px, 78vw, 54svh);
   }
   .headland header {
+    flex-wrap: wrap;
+    gap: 8px;
     font-size: 12px;
     padding: 14px 0;
   }

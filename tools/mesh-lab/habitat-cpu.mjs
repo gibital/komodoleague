@@ -32,7 +32,16 @@ export function habitatPixels(world, shared, actor, skin, maps) {
     8 * Math.max(...meshes.concat(rays).map((m) => m.geometry.attributes.position.count)),
   );
   const skinned = new Float32Array(7 * shared.mesh.geometry.attributes.position.count);
-  let depth;
+  let depth, reflected;
+  function renderScene(eye, image, z, mirror) {
+    z.fill(0);
+    image.data.fill(0);
+    for (const m of meshes)
+      if (m.visible && m !== world.shallows && !(mirror && m === ground))
+        raster(m, eye, image, z, maps[m.material.map?.name], scratch, null, mirror && m !== world.dome);
+    rasterize(shared.mesh, eye, skin, image, z, skinned, true);
+    for (const m of actor.face.surfaces) if (m.visible) raster(m, eye, image, z, null, scratch);
+  }
   const p = ground.geometry.attributes.position,
     c = ground.geometry.attributes.color,
     base = c.array.slice();
@@ -40,7 +49,7 @@ export function habitatPixels(world, shared, actor, skin, maps) {
   return (image, frame, age) => {
     const { width, height, data } = image;
     if (depth?.length !== width * height) depth = new Float32Array(width * height);
-    depth.fill(0);
+
     const scale = growthAt(age).scale;
     const a = Math.cos(frame.angle),
       b = Math.sin(frame.angle);
@@ -57,12 +66,21 @@ export function habitatPixels(world, shared, actor, skin, maps) {
       );
       for (let j = 0; j < 3; j++) c.array[3 * i + j] = base[3 * i + j] * (1 - intensity);
     }
-    data.fill(0);
-    for (const m of meshes)
-      if (m.visible) raster(m, camera, image, depth, maps[m.material.map?.name], scratch);
-    rasterize(shared.mesh, camera, skin, image, depth, skinned, true);
-    for (const m of actor.face.surfaces) if (m.visible) raster(m, camera, image, depth, null, scratch);
-    for (const m of rays) raster(m, camera, image, depth, null, scratch);
+    renderScene(camera, image, depth, false);
+    if (world.reflection) {
+      const w = Math.ceil(width / 2),
+        h = Math.ceil(height / 2);
+      if (reflected?.width !== w || reflected.height !== h)
+        reflected = {
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+          depth: new Float32Array(w * h),
+        };
+      renderScene(world.reflection.camera, reflected, reflected.depth, true);
+      raster(world.shallows, camera, image, depth, maps.swell, scratch, reflected);
+    }
+    for (const m of rays) if (m.visible) raster(m, camera, image, depth, null, scratch);
     const spray = world.mist?.geometry.attributes.position;
     if (!spray) return;
     for (let i = 0; i < spray.count; i++) {

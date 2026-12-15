@@ -745,5 +745,13 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
     scene.updateMatrixWorld(true);
     return head.applyMatrix4(scene.matrixWorld);
   }
-  return { pose, face, feet };
+  // Sample the deformed sole after the leg solver and world transform.
+  function solePosition(index, out) {
+    const { sole } = feet[index];
+    const step = Math.max(1, Math.floor(sole.length / 32));
+    out.set(0, 0, 0);
+    for (let i = 0; i < sole.length; i += step) out.add(mesh.getVertexPosition(sole[i], temp));
+    return out.divideScalar(Math.ceil(sole.length / step)).applyMatrix4(mesh.matrixWorld);
+  }
+  return { pose, face, feet, solePosition };
 }

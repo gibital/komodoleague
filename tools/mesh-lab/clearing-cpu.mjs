@@ -4,7 +4,7 @@ import { AdditiveBlending, Matrix4 } from '../../mobile/node_modules/three/build
 
 const stride = 8;
 const wrap = (x) => x - Math.floor(x);
-export function raster(mesh, camera, image, depth, texture, scratch) {
+export function raster(mesh, camera, image, depth, texture, scratch, reflection = null, clipWater = false) {
   const { width, height, data } = image;
   const { position, uv, color } = mesh.geometry.attributes;
   const m = new Matrix4()
@@ -20,7 +20,7 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
     v[k + 1] = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) * w) * 0.5 * height;
     // For orthographic views W is constant. Use projected depth for
     // visibility and affine UVs for texture interpolation.
-    v[k + 2] = camera.isOrthographicCamera ? 1 - (m[2]*x + m[6]*y + m[10]*z + m[14]) : w;
+    v[k + 2] = camera.isOrthographicCamera ? 1 - (m[2] * x + m[6] * y + m[10] * z + m[14]) : w;
     v[k + 3] = uv.getX(i) * w;
     v[k + 4] = uv.getY(i) * w;
     v[k + 5] = Math.sqrt(color.getX(i));
@@ -39,6 +39,10 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
       b = index[i + 1] * stride,
       c = index[i + 2] * stride;
     if (v[a + 2] <= 0 || v[b + 2] <= 0 || v[c + 2] <= 0) continue;
+    // Vertical clipping in world space for the static inlet banks and rocks.
+    const clip =
+      clipWater &&
+      (position.getY(index[i]) < 0 || position.getY(index[i + 1]) < 0 || position.getY(index[i + 2]) < 0);
     const ax = v[a],
       ay = v[a + 1],
       bx = v[b],
@@ -62,8 +66,7 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
       const u = v[a + 3] / da,
         t = v[a + 4] / da;
       const uvArea = Math.abs(
-        (v[b + 3] / db - u) * (v[c + 4] / dc - t) -
-          (v[c + 3] / dc - u) * (v[b + 4] / db - t),
+        (v[b + 3] / db - u) * (v[c + 4] / dc - t) - (v[c + 3] / dc - u) * (v[b + 4] / db - t),
       );
       const density = (uvArea * texture[0].width * texture[0].height) / Math.abs(det);
       level = Math.max(0, Math.min(texture.length - 1, Math.round(0.5 * Math.log2(1 + density))));
@@ -79,6 +82,14 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
         const p = y * width + x,
           z = A * v[a + 2] + B * v[b + 2] + C * v[c + 2];
         if (depth[p] >= z || z > 12.5) continue;
+        if (
+          clip &&
+          A * v[a + 2] * position.getY(index[i]) +
+            B * v[b + 2] * position.getY(index[i + 1]) +
+            C * v[c + 2] * position.getY(index[i + 2]) <
+            0
+        )
+          continue;
         let r = 255,
           g = 255,
           bv = 255;
@@ -99,6 +110,35 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
             const value = A * v[a + 5 + j] + B * v[b + 5 + j] + C * v[c + 5 + j];
             data[4 * p + j] += 255 * mesh.material.opacity * value * value;
           }
+          continue;
+        }
+        if (reflection) {
+          // Same screen lookup as the inlet shader, with top-down image rows.
+          const wave = mesh.geometry.attributes.reflectionWave.array;
+          const ia = index[i] * 3,
+            ib = index[i + 1] * 3,
+            ic = index[i + 2] * 3;
+          const dx = A * wave[ia] + B * wave[ib] + C * wave[ic];
+          const dy = A * wave[ia + 1] + B * wave[ib + 1] + C * wave[ic + 1];
+          const strength = A * wave[ia + 2] + B * wave[ib + 2] + C * wave[ic + 2];
+          const chop = (r / 255) ** 2 - 0.33;
+          const sx = x / width + dx * (1 + chop) + 0.004 * chop;
+          const sy = 1 - y / height - dy * (1 + chop) - 0.022 * chop;
+          const ix = Math.max(0, Math.min(reflection.width - 1, Math.floor(sx * reflection.width)));
+          const iy = Math.max(0, Math.min(reflection.height - 1, Math.floor(sy * reflection.height)));
+          const sample = 4 * (ix + iy * reflection.width);
+          const opacity =
+            mesh.material.opacity *
+            (A * color.getW(index[i]) + B * color.getW(index[i + 1]) + C * color.getW(index[i + 2]));
+          for (let j = 0; j < 3; j++) {
+            const base = j === 0 ? r * rr : j === 1 ? g * gg : bv * bb;
+            const value = base * (A * v[a + 5 + j] + B * v[b + 5 + j] + C * v[c + 5 + j]);
+            const reflected = reflection.data[sample + j];
+            const mixed = Math.sqrt(value * value * (1 - strength) + reflected * reflected * strength);
+            data[4 * p + j] += opacity * (mixed - data[4 * p + j]);
+          }
+          depth[p] = z;
+          data[4 * p + 3] = 255;
           continue;
         }
         depth[p] = z;

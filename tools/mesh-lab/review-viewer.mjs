@@ -519,6 +519,7 @@ for (const panel of document.querySelectorAll('[data-habitat-preview]')) {
   const slug = location.pathname.split('/').pop().split('.')[0];
   const [name, habitat] = [...habitats].find(([key]) => key.toLowerCase() === slug);
   panel.dataset.rig = name;
+  panel.querySelector('a[href="'+slug+'.html"]').setAttribute('aria-current','page');
   document.title = name + ' · ' + habitat.title + ' — Komodo League';
   panel.querySelector('h1').textContent = name;
   panel.querySelector('small').textContent = habitat.title + ' · ' + habitat.subtitle;

@@ -2,6 +2,7 @@ import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { headland, sources as shoreMaps, coast } from './headland.mjs';
 import { rootForest, sources as forestMaps, forest } from './root-forest.mjs';
 import { behaviour, commands, performer } from './habitat-motion.mjs';
+import { inlet, tidalInlet } from './tidal-inlet.mjs';
 import { growthAt } from './review-growth.mjs';
 import { habitatPixels } from './habitat-cpu.mjs';
 
@@ -29,6 +30,19 @@ export const habitats = new Map([
       track: forest,
       build: rootForest,
       view: { yaw: 2.52, pitch: 0.095, zoom: 1.02 },
+    },
+  ],
+  [
+    'Mosaic',
+    {
+      title: 'Tidal Inlet',
+      subtitle: 'Water study',
+      folder: 'coast',
+      sources: ['lookout', 'seaside_rock', 'seaside_rock-normal', 'bark', 'canopy'],
+      sharedMaps: { bark: 'forest', canopy: 'forest' },
+      track: inlet,
+      build: tidalInlet,
+      view: { yaw: 0.59, pitch: 0.16, zoom: 1.02 },
     },
   ],
 ]);
@@ -145,9 +159,11 @@ export function habitatEngine(canvas, software, location, habitat) {
         renderer.setSize(width, height, false);
       const pose = state.motion.tick(state.dt ?? 0, growthAt(state.percent).scale);
       const head = actor.pose(state.percent, pose);
-      world.update(pose, state.percent, head, state, w / h);
-      if (renderer) renderer.render(world.scene, world.camera);
-      else {
+      world.update(pose, state.percent, head, state, w / h, actor);
+      if (renderer) {
+        world.reflection?.draw(renderer);
+        renderer.render(world.scene, world.camera);
+      } else {
         paint(image, pose, state.percent);
         context.putImageData(image, 0, 0);
       }
@@ -157,6 +173,7 @@ export function habitatEngine(canvas, software, location, habitat) {
       disposed = true;
       world?.sun.shadow.dispose();
       world?.water?.dispose();
+      world?.reflection?.dispose();
       for (const map of Object.values(maps)) map.dispose();
       world?.scene.traverse((obj) => {
         if (!obj.geometry) return;
