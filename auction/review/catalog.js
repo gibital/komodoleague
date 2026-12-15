@@ -70,6 +70,8 @@ const catalog = [
   {
     id: 7,
     name: 'Minnow',
+    surface: true,
+    stress: true,
     rigged: true,
     sources: [
       '../public/art/A007-minnow.webp',
@@ -126,6 +128,8 @@ const catalog = [
   {
     id: 12,
     name: 'Flint',
+    surface: true,
+    stress: true,
     rigged: true,
     sources: [
       '../public/art/A016-flint.webp',
@@ -148,6 +152,8 @@ const catalog = [
   {
     id: 14,
     name: 'Vellum',
+    surface: true,
+    stress: true,
     rigged: true,
     sources: [
       '../public/art/A023-vellum.webp',
@@ -204,6 +210,8 @@ const catalog = [
   {
     id: 19,
     name: 'Ochre',
+    surface: true,
+    stress: true,
     rigged: true,
     sources: [
       '../public/art/A041-ochre.webp',

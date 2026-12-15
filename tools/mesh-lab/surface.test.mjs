@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Box3,PerspectiveCamera,Vector3} from '../../mobile/node_modules/three/build/three.module.js';
-import {playable,inspect} from './anatomy.mjs';
+import {anatomy,playable,inspect} from './anatomy.mjs';
 import {applyLayer,drawAtScale,frameGrowth,growthAt,maxPercent} from './review-growth.mjs';
 import {decode,renderCheck,mismatch} from './surface-check.mjs';
-import {surfaceRigs} from './review-roster.mjs';
+import {surfaceRigs,stressRigs} from './review-roster.mjs';
 
 test('geometric sole sampling distinguishes misassigned weights from origin offset',async()=>{
   const broken=inspect(await playable('flint','adult'));
@@ -23,10 +23,21 @@ for(const name of surfaceRigs){
     const adult=rigs[2].mesh;
     assert.deepEqual(indices.array,adult.geometry.index.array);
     const reference=adult.geometry.attributes;
+    const feet=anatomy(adult).feet;
+    const faulty=feet.filter(foot=>foot.leak>.05);
+    assert.deepEqual(shared.repaired,faulty.map(foot=>foot.key));
+    const corrected=new Set();
     for(const key of ['uv','skinWeight','skinIndex']){
       const attr=mesh.geometry.attributes[key];
-      for(let i=0;i<attr.count;i++)for(let j=0;j<attr.itemSize;j++)
-        assert.equal(attr.getComponent(i,j),reference[key].getComponent(i,j));
+      for(let i=0;i<attr.count;i++)for(let j=0;j<attr.itemSize;j++){
+        const value=attr.getComponent(i,j),source=reference[key].getComponent(i,j);
+        if(key==='skinIndex'&&value!==source){
+          const joint=adult.skeleton.bones[value].name;
+          assert.ok(faulty.some(f=>joint===(f.key.startsWith('front')?'frontLeg'+f.key.at(-1)+'_04':'rearFoot'+f.key.at(-1)+'_01')));
+          assert.ok(reference.position.getY(i)<.15);
+          corrected.add(i);
+        }else assert.equal(value,source);
+      }
     }
     const points=Array.from({length:uv.count},(_,i)=>[uv.getX(i),uv.getY(i)]);
     const count=uv.count;
@@ -60,7 +71,11 @@ for(const name of surfaceRigs){
         const target=new Vector3();
         let error=0;
         for(let i=0;i<count;i++){
-          error=Math.max(error,mesh.getVertexPosition(i,p).distanceTo(adult.getVertexPosition(i,target)));
+          const d=mesh.getVertexPosition(i,p).distanceTo(adult.getVertexPosition(i,target));
+          if(corrected.has(i)&&mode!=='Still')assert.ok(d<.22);
+          else if(shared.alignment.lean&&reference.position.getX(i)>shared.alignment.start)
+            assert.ok(d<=Math.abs(shared.alignment.lean)+1e-6);
+          else error=Math.max(error,d);
         }
         assert.ok(error<1e-7,mode+' adult deviation '+error);
         assert.ok(mesh.geometry.attributes.color.array.every(x=>x===1));
@@ -105,7 +120,18 @@ for(const name of surfaceRigs){
     const frame=renderCheck({shared,rigs},480,290,false,true);
     for(const pct of [100,115,maxPercent]){
       for(const mode of ['Still','Walk']){
-        assert.deepEqual(frame(pct,false,.64,mode,.4),frame(pct,true,.64,mode,.4));
+        const result=frame(pct,false,.64,mode,.4);
+        if(!stressRigs.includes(name)){
+          const expected=frame(pct,true,.64,mode,.4);
+          assert.ok(result.every((v,i)=>v===expected[i]),'pilot adult changed at '+pct+'%');
+        }else {
+          // Compare with the original at 100%, then check the unscaled
+          // silhouette against the repaired adult as it grows past 100%.
+          const centered=renderCheck({shared,rigs},480,290);
+          const error=mismatch(centered(pct,false,0,mode,.4),centered(100,pct===100,0,mode,.4));
+          assert.ok(error<.16,'corrected adult outline '+error);
+          assert.ok(result.some((v,i)=>i%4===3&&v===255));
+        }
       }
     }
   });

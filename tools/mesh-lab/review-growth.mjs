@@ -60,10 +60,13 @@ export function frameGrowth(camera, growth, {yaw, pitch, zoom = 1}, width, heigh
 // Restore the local frame before another surface samples the same bones.
 export function drawAtScale(rig, scale, draw) {
   const {scene} = rig;
+  const z=scene.position.z;
+  scene.position.z=z-(rig.alignment?.center??0)*scale;
   scene.scale.setScalar(scale);
   scene.updateMatrixWorld(true);
   try { return draw(); }
   finally {
+    scene.position.z=z;
     scene.scale.setScalar(1);
     scene.updateMatrixWorld(true);
   }

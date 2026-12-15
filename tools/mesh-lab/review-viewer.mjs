@@ -218,7 +218,9 @@ function mount(panel) {
     for (const b of method.querySelectorAll('button'))
       b.setAttribute('aria-pressed',String((b.dataset.method === 'shared') === state.shared));
     if (pilot) find('fieldset p').textContent = state.shared
-      ? 'One continuous skin. The camera pulls back as your Komodo grows.'
+      ? (state.percent>100&&rigs?.shared?.guard.gain===0
+        ? 'Size continues to grow. Adult proportions are held to prevent distortion.'
+        : 'One continuous skin. The camera pulls back as your Komodo grows.')
       : 'Original age meshes. Switch to Shared skin to compare at this angle and age.';
     slider.value = state.percent;
     const percent = Number(state.percent.toFixed(1))+'%';
@@ -386,6 +388,7 @@ function mount(panel) {
       const loaded = rigs ?? await loadRigs(name,current);
       if (!current()) return;
       rigs = loaded;
+      update();
       phase = useCPU ? 'CPU rendering' : 'WebGL 2 rendering';
       if (!useCPU && engine.lost()) throw Error('Graphics context lost while loading.');
       render = studio(canvas,rigs,engine,useCPU);

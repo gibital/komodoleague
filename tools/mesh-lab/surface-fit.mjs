@@ -3,15 +3,21 @@
 import {Vector3,Quaternion} from '../../mobile/node_modules/three/build/three.module.js';
 import {describe,tailProfile,skeletonField,smooth} from './stage-map.mjs';
 import {faceGuide} from './stage-face.mjs';
+import {repairFeet} from './surface-repair.mjs';
+import {unfoldLimbs} from './surface-limbs.mjs';
 import {anatomy} from './anatomy.mjs';
 
 const sat=x=>Math.min(1,Math.max(0,x));
 const ease=x=>sat(x)**2*(3-2*sat(x));
 const mix=(a,b,t)=>a+(b-a)*t;
-export function landmarkStage({model,rest}){
+export function landmarkStage({model,rest},age){
   const mesh=model.scene.getObjectByProperty('isSkinnedMesh',true);
   mesh.skeleton.pose();
   model.scene.updateMatrixWorld(true);
+  if(age===2){
+    mesh.geometry=mesh.geometry.clone();
+    repairFeet(mesh.geometry,mesh.skeleton);
+  }
   const a={...describe(model),rest,mesh};
   a.body=anatomy(mesh);
   a.offset=a.body.feet.reduce((s,f)=>s+f.center.z,0)/4;
@@ -230,6 +236,38 @@ function surfaceIndex(b,size){
   };
 }
 
+// Detect broad shoulders or haunches that remain outside the younger
+// silhouette after the nearest-surface pass. Measure lateral reach at
+// successive heights and blend the correction through the flank.
+function fitWidth(field,a,b){
+  const center=stage=>stage.body.feet.reduce((s,f)=>s+f.center.z,0)/4;
+  const mid=center(a);
+  function profile(points,axis,stage){
+    const hip=stage.joints.get('spine_01'),span=stage.body.span;
+    const bins=Array.from({length:60},()=>[]);
+    for(const v of points){
+      const x=(v.x-hip.x)/span,k=Math.round(100*v.y);
+      if(x<-.48||x>1.35||k<0||k>=bins.length)continue;
+      bins[k].push(Math.abs(v.z-axis));
+    }
+    const widths=bins.map(bin=>bin.sort((a,b)=>a-b)[Math.floor(bin.length*.985)]??0);
+    return widths.map((_,i)=>widths.slice(Math.max(0,i-3),i+4).reduce((s,w)=>s+w,0)/7);
+  }
+  const source=profile(field,mid,b),target=profile(b.p,center(b),b);
+  const gains=source.map((s,i)=>s>.08&&target[i]>.06?Math.min(1,Math.max(.72,(target[i]+.006)/s)):1);
+  // Ignore isolated outliers and minor differences in muscle definition.
+  const body=gains.slice(10,35);
+  if(body.reduce((s,v)=>s+1-v,0)/body.length<.07)return;
+  for(const v of field){
+    const t=v.y*100,i=Math.floor(t);
+    if(i<0||i+1>=gains.length)continue;
+    const x=(v.x-b.joints.get('spine_01').x)/b.body.span;
+    const mask=ease((x+.42)/.32)*ease((1.45-x)/.32)*ease((t-3)/8)*ease((48-t)/14);
+    const factor=mix(gains[i],gains[i+1],t-i);
+    v.z=mid+(v.z-mid)*mix(1,factor,mask);
+  }
+}
+
 export function fit(a,b){
   const constraints=features(a,b);
   let field=smooth(skeletonField(a,b),a.links,26);
@@ -266,6 +304,7 @@ export function fit(a,b){
     p.z-=b.offset;
     if(!Number.isFinite(p.x+p.y+p.z))throw Error('Non-finite fit');
   }
+  fitWidth(field,a,b);
   // Limit local stretch and compression. Correct only the offending
   // edge, distributing the correction between its welded endpoints.
   const edges=[];
@@ -282,6 +321,7 @@ export function fit(a,b){
     u.addScaledVector(edge,change);
     v.addScaledVector(edge,-change);
   }
+  unfoldLimbs(a,field);
   a.indexOf.forEach((i,j)=>field[i].toArray(out,3*j));
   return out;
 }

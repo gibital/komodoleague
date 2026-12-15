@@ -36,7 +36,8 @@ function update() {
   review.forEach(({ id, decision }, i) => {
     const article = $('row-' + id);
     const filter = $('show').value;
-    article.hidden = filter === 'surfaces' ? !catalog[i].surface : filter === 'rigs' ? !catalog[i].rigged : filter !== 'all' && decision !== filter;
+    const rigFilter = { surfaces: 'surface', stress: 'stress', rigs: 'rigged' }[filter];
+    article.hidden = rigFilter ? !catalog[i][rigFilter] : filter !== 'all' && decision !== filter;
     if (!article.hidden) visible++;
     for (const b of article.querySelectorAll('[data-choice]'))
       b.setAttribute('aria-pressed', String(b.dataset.choice === decision));
@@ -163,7 +164,8 @@ $('export').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 };
 function filterFromLink() {
-  $('show').value = location.hash === '#surfaces' ? 'surfaces' : location.hash === '#rigs' ? 'rigs' : 'all';
+  const filter = location.hash.slice(1);
+  $('show').value = ['surfaces', 'stress', 'rigs'].includes(filter) ? filter : 'all';
   update();
 }
 window.addEventListener('hashchange', filterFromLink);

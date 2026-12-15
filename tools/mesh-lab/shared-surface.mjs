@@ -1,12 +1,14 @@
 import {Bone, BufferAttribute, Matrix4, Quaternion, Scene, Skeleton, SkinnedMesh, Vector3}
   from '../../mobile/node_modules/three/build/three.module.js';
 
+import {alignSkull,growthGuard,repairFeet,stance} from './surface-repair.mjs';
 import {maxPercent} from './review-growth.mjs';
 
 // Keep the adult's UVs, skin weights, material and rest pose throughout.
 // Only the two younger shapes and their low-frequency tints need fitting.
 export function sharedSurface(rigs,data){
   const base=rigs[2].mesh, geometry=base.geometry.clone();
+  const repaired=repairFeet(geometry,base.skeleton);
   geometry.morphAttributes={position:['still','beyond'].map(key=>
     base.geometry.morphAttributes.position[base.morphTargetDictionary[key]])};
   const material=base.material.clone();
@@ -24,6 +26,9 @@ export function sharedSurface(rigs,data){
   const n=position.array.length;
   if(data.length!==3+4*n)throw Error('Invalid shared skin data. Rebuild the review assets.');
   const origins=data.subarray(0,3);
+  const alignment=stance(base.skeleton);
+  const guard=growthGuard(geometry,alignment,origins[1]);
+  alignSkull(position,alignment);
   const stages=[data.subarray(3,3+n),data.subarray(3+2*n,3+3*n),position.array.slice()];
   const pigment=[data.subarray(3+n,3+2*n),data.subarray(3+3*n),new Float32Array(n).fill(1)];
   const color=new BufferAttribute(new Float32Array(n),3);
@@ -87,7 +92,7 @@ export function sharedSurface(rigs,data){
     const f=t*t*(3-2*t);
     const maturity=a===1?f:0;
     mesh.morphTargetInfluences[0]=mode==='Still'?maturity:0;
-    mesh.morphTargetInfluences[1]=Math.max(0,percent-100)/(maxPercent-100);
+    mesh.morphTargetInfluences[1]=guard.gain*Math.max(0,percent-100)/(maxPercent-100);
     if(Math.min(percent,100)!==last){
       const pa=stages[a],pb=stages[b],ca=pigment[a],cb=pigment[b];
       for(let i=0;i<n;i++){
@@ -134,5 +139,5 @@ export function sharedSurface(rigs,data){
       scene.updateMatrixWorld(true);
     }
   }
-  return {scene,mesh,pose,origins};
+  return {scene,mesh,pose,origins,repaired,alignment,guard};
 }

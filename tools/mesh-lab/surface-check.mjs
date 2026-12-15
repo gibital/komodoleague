@@ -58,16 +58,18 @@ export function renderCheck({shared,rigs},width=600,height=320,skin=false,lifeSi
       }
       active=mode;
     }
+    const display=lifeSize==='detail'?growthAt(100):growth;
     if(lifeSize){
-      frameGrowth(camera,lifeSize==='fixed'?growthAt(maxPercent):growth,{yaw,pitch},width,height);
+      const zoom=lifeSize==='detail'&&yaw===Math.PI/2?1.45:1;
+      frameGrowth(camera,lifeSize==='fixed'?growthAt(maxPercent):display,{yaw,pitch,zoom},width,height);
     }else{
       // Fixed magnification for measuring the unscaled source silhouettes.
       const distance=Math.max(2.5,4.35*height/width);
-      const offset=original&&centered?shared.origins[layers[0].age]:0;
+      const offset=original&&centered?shared.origins[layers[0].age]+shared.alignment.center:0;
       camera.position.set(Math.sin(yaw)*Math.cos(pitch)*distance,.3+Math.sin(pitch)*distance,offset+Math.cos(yaw)*Math.cos(pitch)*distance);
       camera.lookAt(0,.3,offset);camera.updateMatrixWorld();
     }
-    const draw=rig=>lifeSize?drawAtScale(rig,growth.scale,()=>render(rig.mesh)):render(rig.mesh);
+    const draw=rig=>drawAtScale(rig,lifeSize?display.scale:1,()=>render(rig.mesh));
     if(!original){shared.pose(percent,mode,time);return draw(shared)}
     for(const layer of layers){
       const {mesh,mixer,scene}=rigs[layer.age];

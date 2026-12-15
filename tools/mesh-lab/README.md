@@ -14,13 +14,13 @@ The first 20 entries, from Pumice through Amber, each have separate hatchling, j
 
 ### Shared skin pilot
 
-[Compare the four pilots](http://127.0.0.1:4198/review/index.html#surfaces). Both modes preserve the current camera and age up to 132.5%. After 100% they use the same adult extrapolation. This experiment runs only in the reviewer and the comparison reel.
+[Compare all eight rigs](http://127.0.0.1:4198/review/index.html#surfaces) or [focus on the four stress cases](http://127.0.0.1:4198/review/index.html#stress). The Original and Shared skin controls preserve the current camera and age up to 132.5%. This experiment runs only in the reviewer and the comparison reel. The source GLBs stay unchanged.
 
 After building the review, run these offline checks from the repository root.
 
 ```sh
 node tools/mesh-lab/anatomy.mjs
-node --test tools/mesh-lab/surface.test.mjs
+node --test tools/mesh-lab/surface*.test.mjs
 node tools/mesh-lab/surface-reel.mjs skitter | ffmpeg -f rawvideo -s 1640x640 -pix_fmt rgb24 -framerate 24 -i - -c:v libx264 -crf 15 -pix_fmt yuv420p artifacts/trio/Skitter-comparison.mp4
 ```
 
@@ -30,7 +30,20 @@ The catalog’s `surface` flag adds a shared mesh to the bundle. Each adult supp
 
 If a rear joint is unusually low and behind the hip-to-ankle line, the solver estimates the knee from the leading edge of the upper leg. When the juvenile bend opposes both other ages, the viewer interpolates that limb's motion between the two compatible clips. The juvenile still supplies its shape and stance. Skitter's regression test tracks skin around both knees at 21 growth points and 24 stride phases.
 
-The adult's spots, stripes and iris detail stay on the same vertices. The earlier textures contribute smooth regional color changes. Early shapes and markings can differ from their original rigs, especially around the digits, eyes and curved tails. The color adjustment and ground correction fade out by 100%, where position, normals, motion and material follow the original adult. The viewer and replays apply one size curve to the normalized rig after posing it. The displayed length is a design target based on the nominal 1.9-unit span. Tail curvature, stance and the extra adult deformation can change the measured span. The 40 cm bar shows scale at the camera target. The camera pulls back smoothly to keep the hatchling visible.
+The adult's spots, stripes and iris detail stay on the same vertices. The earlier textures contribute smooth regional color changes. Early shapes and markings can differ from their original rigs, especially around the digits, eyes and curved tails. The color adjustment and ground correction fade out by 100%. Pumice, Skitter, Pocket and Comet retain the original adult rendering through the limit.
+
+The fitter checks limb widths against the younger scans. The reviewer checks the adult stance, bone assignments near each sole and deformation at the limit. These rules use geometry and bone positions across the roster. The catalog’s `stress` flag only selects the review group.
+
+At each younger age the fitter also checks the outside of every shoulder and thigh. When over 6% of the sampled outward-facing triangles turn inward, it smooths the local displacement across the boundary between leg and torso. The threshold is a screening heuristic. A plausible silhouette and equal strides can still hide a fold. The regression checks sample seven growth positions on all shared skins and 16 walk phases at three ages on Minnow.
+
+| Rig | What to inspect in the `--stress` reel |
+| --- | --- |
+| Ochre | Check the head and back at 14–44%. A continuous surface removes the double contour. The hatchling retains more of the adult face. |
+| Flint | Compare the back and forefoot motion. If foreign joints contribute over 5% of a sole’s weights, their influence near that foot moves to its own ankle. |
+| Minnow | Over 2% of triangle edges would change length by more than half at the limit. The viewer holds adult proportions above 100% while size continues to grow. |
+| Vellum | Check the front view. The viewer centers the stance and eases excessive sideways head displacement back toward the ankle centerline. A large lateral shift between ages also limits extrapolation to a quarter of an age interval. |
+
+Pass `--stress` after one of these four names in the reel command. It holds the scale constant to isolate changes in shape and gait. In the interactive reviewer and normal growth replays, the size curve applies to the normalized rig after posing it. The displayed length is a design target based on the nominal 1.9-unit span. Tail curvature, stance and the extra adult deformation can change the measured span. The 40 cm bar shows scale at the camera target. The camera pulls back smoothly to keep the hatchling visible.
 
 | Development | Approximate length | Scale from hatch |
 | --- | ---: | ---: |
