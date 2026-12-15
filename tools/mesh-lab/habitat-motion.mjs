@@ -1,24 +1,12 @@
 // Distances are metres. Local +X points along the snout. Only the actor's
-// world transform travels. The camera stays in the same frame as the coast.
+// world transform travels. The camera stays in the same frame as the habitat.
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { growthAt } from './review-growth.mjs';
-import { expressions } from './coast-face.mjs';
+import { expressions } from './habitat-face.mjs';
 const { sin, cos, PI } = Math;
 const smooth = (lo, hi, x) => T.MathUtils.smoothstep(x, lo, hi);
 const mix = T.MathUtils.lerp;
 const V = T.Vector3;
-export const radius = 3.35;
-export function bed(x, z) {
-  return (
-    0.092 * sin(0.88 * x + 0.43 * z) + 0.047 * sin(z * 1.76 - 0.77 * x) + 0.019 * cos(x * 2.9 + z * 1.35)
-  );
-}
-export function route(distance) {
-  const angle = distance / radius;
-  const x = radius * sin(angle),
-    z = radius * (1 - cos(angle));
-  return { x, z, y: bed(x, z), angle };
-}
 export const commands = ['Roam', 'Walk', 'Canter', 'Run', 'Jump', 'Crouch', 'Lie down', 'Scent', 'Pause'];
 // In limb order FL, FR, RL, RR. The right forefoot leads on the inside
 // of the circuit. The middle beat is shared by the opposite diagonal.
@@ -32,7 +20,7 @@ const canterStride = 0.88;
 const canterCadence = (0.85 * runStride * runCadence) / canterStride;
 const cadence = (fast, canter) => mix(0.92, mix(runCadence, canterCadence, canter), fast);
 
-export function behaviour() {
+export function behaviour({ route }) {
   let time = 0,
     active = 'Roam',
     previous = 'Roam',
@@ -210,7 +198,7 @@ export function behaviour() {
 
 // The fitted skin uses independent world-space bone deltas. Add corrections
 // AFTER sampling, never to a source rig or to the previous frame.
-export function performer(rigs, shared, texture) {
+export function performer(rigs, shared, texture, { bed, radius, route }) {
   const { scene, mesh, alignment } = shared;
   const bones = mesh.skeleton.bones;
   const { position, skinIndex } = mesh.geometry.attributes;

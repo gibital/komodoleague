@@ -1,4 +1,4 @@
-import {actionBar,coastEngine} from './coast-viewer.mjs';
+import {actionBar,habitatEngine,habitats} from './habitat-viewer.mjs';
 import { atmosphere } from './clearing-sky.mjs';
 export { mountArena } from './arena.mjs';
 import { sharedSurface } from './shared-surface.mjs';
@@ -189,9 +189,9 @@ export function mount(panel, live) {
   const name = panel.dataset.rig;
   const find = selector => panel.querySelector(selector);
   let canvas = find('canvas');
-  const coast = live && name==='Pumice';
-  const sky = live && !coast && find('.habitat-sky');
-  if(coast)panel.dataset.coast='true';
+  const habitat = live && habitats.get(name);
+  const sky = live && !habitat && find('.habitat-sky');
+  if(habitat)panel.dataset.habitat=habitat.folder;
   let weather, lastSky = -Infinity;
   function paintSky(now) {
     if (!sky || !sky.clientWidth || !sky.clientHeight) return;
@@ -208,7 +208,7 @@ export function mount(panel, live) {
   }
   const slider = find('input'), status = find('.rig-status');
   const play = find('.rig-play');
-  const view = coast?{yaw:.78,pitch:.13,zoom:1.02}:{yaw:.64,pitch:.17,zoom:1};
+  const view = habitat?.view ?? {yaw:.64,pitch:.17,zoom:1};
   const state = {...view, percent:0,time:0,mode:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Still' : 'Idle'};
   const pilot = !!live || panel.dataset.surface === 'true';
   const method = find('.rig-method');
@@ -229,12 +229,12 @@ export function mount(panel, live) {
     button.onclick = () => seek(value);
     marks.append(button);
   }
-  if(coast){
+  if(habitat){
     const bar=find('fieldset');
     state.motion=actionBar(bar,state.mode==='Still',pause=>{
       state.mode=pause?'Still':'Idle';last=0;request();
-    });
-    find('.rig-hint').textContent='Drag to orbit the coast. Zoom in to follow the head. Scent triggers a tongue flick.';
+    },habitat.track);
+    find('.rig-hint').textContent='Drag to orbit '+habitat.title+'. Zoom in to follow the head. Scent triggers a tongue flick.';
     const portrait=document.createElement('button');
     portrait.type='button';
     portrait.textContent='Face';
@@ -440,7 +440,7 @@ export function mount(panel, live) {
           fail(Error(event.statusMessage || 'Graphics context lost.'));
         });
       }
-      engine = coast ? coastEngine(canvas,useCPU,live.room?'/coast/':'../public/coast/') : useCPU ? cpuStudio(canvas) : webglStudio(canvas);
+      engine = habitat ? habitatEngine(canvas,useCPU,live.room?'/':'../public/',habitat) : useCPU ? cpuStudio(canvas) : webglStudio(canvas);
       phase = 'Rig loading';
       const loaded = rigs ?? await loadRigs(name,current,live?.room);
       if (!current()) return;
@@ -448,14 +448,14 @@ export function mount(panel, live) {
       update();
       phase = useCPU ? 'CPU rendering' : 'WebGL 2 rendering';
       if (!useCPU && engine.lost()) throw Error('Graphics context lost while loading.');
-      if(coast){
+      if(habitat){
         phase='Habitat loading';
         await engine.prepare(rigs,current);
         if(!current())return;
         phase=useCPU?'CPU rendering':'WebGL 2 rendering';
         state.dt=0;
       }
-      render = coast?engine.draw:studio(canvas,rigs,engine,useCPU);
+      render = habitat?engine.draw:studio(canvas,rigs,engine,useCPU);
       paintSky(performance.now());
       render(state);
       notice.hidden = !useCPU;
@@ -515,4 +515,13 @@ export function mount(panel, live) {
 }
 for (const panel of document.querySelectorAll('[data-rig]:not([data-live])')) mount(panel);
 
-for(const panel of document.querySelectorAll('[data-coast-preview]'))mount(panel,{preview:true,growth:100});
+for (const panel of document.querySelectorAll('[data-habitat-preview]')) {
+  const slug = location.pathname.split('/').pop().split('.')[0];
+  const [name, habitat] = [...habitats].find(([key]) => key.toLowerCase() === slug);
+  panel.dataset.rig = name;
+  document.title = name + ' · ' + habitat.title + ' — Komodo League';
+  panel.querySelector('h1').textContent = name;
+  panel.querySelector('small').textContent = habitat.title + ' · ' + habitat.subtitle;
+  panel.querySelector('canvas').setAttribute('aria-label', name + ' in ' + habitat.title + '. Drag or use the arrow keys to orbit the camera.');
+  mount(panel, {preview:true, growth:100});
+}

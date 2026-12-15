@@ -1,7 +1,6 @@
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { surfaceNoise } from './coast-water.mjs';
-import { bed, radius } from './coast-motion.mjs';
-import { growthAt } from './review-growth.mjs';
+import { circuit, follow, layer } from './habitat-scene.mjs';
 
 const { PI, sin, cos, hypot, exp } = Math;
 const smooth = (a, b, x) => T.MathUtils.smoothstep(x, a, b);
@@ -16,41 +15,13 @@ function rough(x, z) {
     0.11 * cos(39 * x - 19 * z)
   );
 }
-function layer(scene, material) {
-  let pos = [],
-    tone = [],
-    uv = [],
-    ix = [];
-  function vert(x, y, z, u, v, r, g, b) {
-    pos.push(x, y, z);
-    uv.push(u, v);
-    tone.push(r, g, b);
-  }
-  function grid(cols, rows, fn) {
-    const start = pos.length / 3;
-    for (let j = 0; j <= rows; j++)
-      for (let i = 0; i <= cols; i++) {
-        fn(i / cols, j / rows, vert, i, j);
-        if (!i || !j) continue;
-        const a = start + j * (cols + 1) + i,
-          b = a - cols - 1;
-        ix.push(b - 1, a - 1, b, b, a - 1, a);
-      }
-  }
-  function finish() {
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new T.Float32BufferAttribute(tone, 3));
-    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(ix);
-    g.computeVertexNormals();
-    const mesh = new T.Mesh(g, material);
-    scene.add(mesh);
-    pos = tone = uv = ix = null;
-    return mesh;
-  }
-  return { grid, finish };
+function bed(x, z) {
+  return (
+    0.092 * sin(0.88 * x + 0.43 * z) + 0.047 * sin(z * 1.76 - 0.77 * x) + 0.019 * cos(x * 2.9 + z * 1.35)
+  );
 }
+export const coast = circuit(3.35, bed);
+const { radius } = coast;
 
 export const sources = ['lookout', 'seaside_rock', 'seaside_rock-normal', 'cliff_side-normal'];
 export function headland(maps, software = false) {
@@ -316,28 +287,9 @@ export function headland(maps, software = false) {
   );
   mist.frustumCulled = false;
   scene.add(mist);
-  function update(f, percent, head, view, aspect) {
-    const { scale, pullback } = growthAt(percent);
-    const aim = new T.Vector3(f.x, f.y + 0.277 * scale, f.z);
-    const zoom = view.zoom;
-    // Move the target and camera together so the snout stays framed mid-zoom.
-    const focus = T.MathUtils.clamp((1 - 1 / zoom) / (1 - 1 / 3), 0, 1);
-    aim.lerp(head, focus * 0.93);
-    const yaw = view.yaw - f.angle,
-      pitch = view.pitch;
-    const d = T.MathUtils.lerp(
-      (Math.max(2.68, 4.72 / aspect) * (0.74 * scale + 0.26 * pullback)) / Math.min(zoom, 1),
-      Math.max(0.91, 1.47 / aspect) * scale,
-      focus,
-    );
-    camera.aspect = aspect;
-    camera.position
-      .set(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-      .multiplyScalar(d)
-      .add(aim);
-    camera.position.y = Math.max(camera.position.y, bed(camera.position.x, camera.position.z) + 0.12);
+  function clear(position, aim) {
     // Avoid travelling through the small rock outcrop inside the circuit.
-    const ray = camera.position.clone().sub(aim);
+    const ray = position.clone().sub(aim);
     const u = T.MathUtils.clamp(
       ((radius - aim.z) * ray.z - aim.x * ray.x) / (ray.x ** 2 + ray.z ** 2),
       0.04,
@@ -345,23 +297,11 @@ export function headland(maps, software = false) {
     );
     const clearance = hypot(aim.x + ray.x * u, aim.z + ray.z * u - radius);
     const lift = (1 - smooth(1.68, 2.52, clearance)) * 1.08;
-    camera.position.y = Math.max(camera.position.y, aim.y + (lift - aim.y) / u);
-    camera.lookAt(aim);
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-    dome.position.copy(camera.position);
-    sun.position.copy(sunAxis).multiplyScalar(9).add(aim);
-    sun.target.position.copy(aim);
-    const extent = Math.max(0.84, 1.73 * scale);
-    Object.assign(sun.shadow.camera, {
-      left: -extent,
-      right: extent,
-      top: extent,
-      bottom: -extent,
-      near: 1,
-      far: 18,
-    });
-    sun.shadow.camera.updateProjectionMatrix();
+    position.y = Math.max(position.y, aim.y + (lift - aim.y) / u);
+  }
+  const tracking = {camera, sun, dome, sunAxis, bed, clear};
+  function update(f, percent, head, view, aspect) {
+    follow(tracking, f, percent, head, view, aspect);
     tide(f.time);
     for (let i = 0; i < drops.count; i++) {
       const b = i % 5;

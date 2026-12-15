@@ -3,29 +3,34 @@ import { raster } from './clearing-cpu.mjs';
 import { rasterize } from './review-cpu.mjs';
 import { growthAt } from './review-growth.mjs';
 
-// One reciprocal-depth buffer for the coast, the skinned animal, its eyes
+// One reciprocal-depth buffer for the habitat, the skinned animal, its eyes
 // and tongue. Even in software a ledge can occlude an animal behind it.
-export function coastPixels(world, shared, actor, skin, maps) {
+export function habitatPixels(world, shared, actor, skin, maps) {
   const { camera, scene, ground } = world;
-  maps.swell = [world.water.image];
-  // Limit shimmer as the ocean recedes into the distance.
-  for (let i = 1; i < 5; i++) {
-    const previous = maps.swell[i - 1],
-      width = previous.width / 2,
-      data = new Uint8ClampedArray(4 * width * width);
-    for (let y = 0; y < width; y++)
-      for (let x = 0; x < width; x++) {
-        const k = 4 * (x + width * y),
-          j = 8 * (x + 2 * width * y),
-          step = 8 * width;
-        const d = previous.data;
-        data[k] = data[k + 1] = data[k + 2] = (d[j] + d[j + 4] + d[j + step] + d[j + step + 4]) / 4;
-        data[k + 3] = 255;
-      }
-    maps.swell.push({ data, width, height: width });
+  if (world.water) {
+    maps.swell = [world.water.image];
+    // Limit shimmer as the ocean recedes into the distance.
+    for (let i = 1; i < 5; i++) {
+      const previous = maps.swell[i - 1],
+        width = previous.width / 2,
+        data = new Uint8ClampedArray(4 * width * width);
+      for (let y = 0; y < width; y++)
+        for (let x = 0; x < width; x++) {
+          const k = 4 * (x + width * y),
+            j = 8 * (x + 2 * width * y),
+            step = 8 * width;
+          const d = previous.data;
+          data[k] = data[k + 1] = data[k + 2] = (d[j] + d[j + 4] + d[j + step] + d[j + step + 4]) / 4;
+          data[k + 3] = 255;
+        }
+      maps.swell.push({ data, width, height: width });
+    }
   }
-  const meshes = scene.children.filter((m) => m.isMesh);
-  const scratch = new Float32Array(8 * Math.max(...meshes.map((m) => m.geometry.attributes.position.count)));
+  const meshes = scene.children.filter((m) => m.isMesh && m.material.blending !== T.AdditiveBlending);
+  const rays = scene.children.filter((m) => m.isMesh && m.material.blending === T.AdditiveBlending);
+  const scratch = new Float32Array(
+    8 * Math.max(...meshes.concat(rays).map((m) => m.geometry.attributes.position.count)),
+  );
   const skinned = new Float32Array(7 * shared.mesh.geometry.attributes.position.count);
   let depth;
   const p = ground.geometry.attributes.position,
@@ -39,7 +44,7 @@ export function coastPixels(world, shared, actor, skin, maps) {
     const scale = growthAt(age).scale;
     const a = Math.cos(frame.angle),
       b = Math.sin(frame.angle);
-    // Bake a small soft occlusion patch into the stone under the body.
+    // Bake a small soft occlusion patch into the terrain under the body.
     for (let i = 0; i < c.count; i++) {
       const dx = (p.getX(i) - frame.x) / scale,
         dz = (p.getZ(i) - frame.z) / scale;
@@ -53,10 +58,13 @@ export function coastPixels(world, shared, actor, skin, maps) {
       for (let j = 0; j < 3; j++) c.array[3 * i + j] = base[3 * i + j] * (1 - intensity);
     }
     data.fill(0);
-    for (const m of meshes) raster(m, camera, image, depth, maps[m.material.map?.name], scratch);
+    for (const m of meshes)
+      if (m.visible) raster(m, camera, image, depth, maps[m.material.map?.name], scratch);
     rasterize(shared.mesh, camera, skin, image, depth, skinned, true);
     for (const m of actor.face.surfaces) if (m.visible) raster(m, camera, image, depth, null, scratch);
-    const spray = world.mist.geometry.attributes.position;
+    for (const m of rays) raster(m, camera, image, depth, null, scratch);
+    const spray = world.mist?.geometry.attributes.position;
+    if (!spray) return;
     for (let i = 0; i < spray.count; i++) {
       P.fromBufferAttribute(spray, i).applyMatrix4(camera.matrixWorldInverse);
       if (P.z >= 0) continue;
@@ -67,7 +75,8 @@ export function coastPixels(world, shared, actor, skin, maps) {
       if (x < 0 || x >= width || y < 0 || y >= height) continue;
       const k = x + y * width;
       if (depth[k] >= reciprocal) continue;
-      for (let j = 0; j < 3; j++) data[4 * k + j] = 0.36 * data[4 * k + j] + 153;
+      for (let j = 0; j < 3; j++)
+        data[4 * k + j] = 0.36 * data[4 * k + j] + 153 * (world.mist.userData.tint?.[j] ?? 1);
     }
   };
 }

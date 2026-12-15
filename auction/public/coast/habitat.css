@@ -21,6 +21,14 @@
     system-ui,
     sans-serif;
 }
+.headland:has([data-habitat='forest']) {
+  --lime: #eed198;
+  background: radial-gradient(ellipse at 42% 5%, #2a3927, transparent 65%), #101e19;
+}
+[data-habitat='forest'] a[href='fresco.html'],
+[data-habitat='coast'] a[href='pumice.html'] {
+  color: var(--lime);
+}
 .headland * {
   box-sizing: border-box;
 }
@@ -121,7 +129,7 @@
   margin-right: 20px;
   color: var(--lime);
 }
-[data-coast='true'] .rig-camera {
+[data-habitat] .rig-camera {
   position: absolute;
   bottom: 12px;
   right: 12px;
@@ -130,16 +138,16 @@
   color: #fffbea;
   padding: 2px 6px;
 }
-[data-coast='true'] .rig-camera button {
+[data-habitat] .rig-camera button {
   font-size: 14px;
   min-width: 42px;
   padding: 0 12px;
 }
-[data-coast='true'] .rig-camera [data-zoom] {
+[data-habitat] .rig-camera [data-zoom] {
   font-size: 18px;
   vertical-align: middle;
 }
-[data-coast='true'] .rig-camera button:hover {
+[data-habitat] .rig-camera button:hover {
   color: var(--lime);
 }
 .motion-bar,
@@ -208,24 +216,24 @@
   font-size: 12px;
   margin-top: 24px;
 }
-.personal [data-coast='true'] .rig-stage {
+.personal [data-habitat] .rig-stage {
   background: #152929;
 }
-.personal [data-coast='true'] .rig-stage::before,
-.personal [data-coast='true'] .rig-stage .habitat-sky {
+.personal [data-habitat] .rig-stage::before,
+.personal [data-habitat] .rig-stage .habitat-sky {
   display: none;
 }
-.personal [data-coast='true'] .live-info {
+.personal [data-habitat] .live-info {
   grid-template-columns: 1fr 1fr 2.35fr;
 }
-.personal [data-coast='true'] fieldset.motion-bar {
+.personal [data-habitat] fieldset.motion-bar {
   margin: 0;
 }
 @media (max-width: 880px) {
-  .personal [data-coast='true'] .live-info {
+  .personal [data-habitat] .live-info {
     display: block;
   }
-  .personal [data-coast='true'] fieldset.motion-bar {
+  .personal [data-habitat] fieldset.motion-bar {
     margin: 12px 0;
   }
   .headland .age {
@@ -242,7 +250,7 @@
     font-size: 12px;
     padding: 14px 0;
   }
-  [data-coast='true'] .motion-bar {
+  [data-habitat] .motion-bar {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -251,7 +259,7 @@
     padding: 6px 5px;
     font-size: 13px;
   }
-  [data-coast='true'] .rig-camera {
+  [data-habitat] .rig-camera {
     bottom: 8px;
     right: 8px;
   }

@@ -1,11 +1,40 @@
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
-import { headland, sources } from './headland.mjs';
-import { behaviour, commands, performer } from './coast-motion.mjs';
+import { headland, sources as shoreMaps, coast } from './headland.mjs';
+import { rootForest, sources as forestMaps, forest } from './root-forest.mjs';
+import { behaviour, commands, performer } from './habitat-motion.mjs';
 import { growthAt } from './review-growth.mjs';
-import { coastPixels } from './coast-cpu.mjs';
+import { habitatPixels } from './habitat-cpu.mjs';
 
-export function actionBar(host, paused, refresh) {
-  const controller = behaviour();
+export const habitats = new Map([
+  [
+    'Pumice',
+    {
+      title: 'Black Headland',
+      subtitle: 'Volcanic coast',
+      folder: 'coast',
+      sources: shoreMaps,
+      track: coast,
+      build: headland,
+      view: { yaw: 0.78, pitch: 0.13, zoom: 1.02 },
+    },
+  ],
+  [
+    'Fresco',
+    {
+      title: 'Root Forest',
+      subtitle: 'Rainforest trail',
+      folder: 'forest',
+      sources: forestMaps,
+      sharedMaps: { understory: 'clearing' },
+      track: forest,
+      build: rootForest,
+      view: { yaw: 2.52, pitch: 0.095, zoom: 1.02 },
+    },
+  ],
+]);
+
+export function actionBar(host, paused, refresh, track) {
+  const controller = behaviour(track);
   if (paused) controller.choose('Pause');
   const buttons = commands.map((action) => {
     const button = document.createElement('button');
@@ -48,7 +77,7 @@ function levels(map) {
   for (let w = Math.min(map.image.width, 2048); w >= 32; w /= 2) result.push(pixels(map.image, w, w * ratio));
   return result;
 }
-export function coastEngine(canvas, software, location) {
+export function habitatEngine(canvas, software, location, habitat) {
   const renderer = software ? null : new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
   const context = software ? canvas.getContext('2d') : null;
   if (!renderer && !context) throw Error('Canvas 2D unavailable.');
@@ -60,7 +89,7 @@ export function coastEngine(canvas, software, location) {
         gl.getProgramInfoLog(program) ||
           gl.getShaderInfoLog(vertex) ||
           gl.getShaderInfoLog(fragment) ||
-          'Coastal shader unavailable.',
+          'Habitat shader unavailable.',
       );
     };
   }
@@ -74,12 +103,14 @@ export function coastEngine(canvas, software, location) {
   return {
     async prepare(rigs, current) {
       await Promise.all(
-        sources
+        habitat.sources
           .filter((name) => !software || !name.endsWith('-normal'))
           .map(async (name) => {
-            const map = await loader.loadAsync(location + name + '.webp').catch(() => {
-              throw Error('Could not load ' + name);
-            });
+            const map = await loader
+              .loadAsync(location + (habitat.sharedMaps?.[name] ?? habitat.folder) + '/' + name + '.webp')
+              .catch(() => {
+                throw Error('Could not load ' + name);
+              });
             if (disposed || !current()) return map.dispose();
             map.wrapS = map.wrapT = T.RepeatWrapping;
             if (!name.endsWith('-normal')) map.colorSpace = T.SRGBColorSpace;
@@ -90,12 +121,12 @@ export function coastEngine(canvas, software, location) {
       );
       if (disposed || !current()) return;
       const skin = pixels(rigs.shared.mesh.material.map.image, 2048, 2048);
-      actor = performer(rigs, rigs.shared, skin);
-      world = headland(maps, software);
+      actor = performer(rigs, rigs.shared, skin, habitat.track);
+      world = habitat.build(maps, software);
       world.scene.add(rigs.shared.scene);
       if (software) {
         const textures = Object.fromEntries(Object.entries(maps).map(([k, v]) => [k, levels(v)]));
-        paint = coastPixels(world, rigs.shared, actor, skin, textures);
+        paint = habitatPixels(world, rigs.shared, actor, skin, textures);
       }
     },
     draw(state) {
@@ -125,7 +156,7 @@ export function coastEngine(canvas, software, location) {
     dispose() {
       disposed = true;
       world?.sun.shadow.dispose();
-      world?.water.dispose();
+      world?.water?.dispose();
       for (const map of Object.values(maps)) map.dispose();
       world?.scene.traverse((obj) => {
         if (!obj.geometry) return;

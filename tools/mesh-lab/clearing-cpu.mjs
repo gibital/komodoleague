@@ -1,6 +1,6 @@
 // A software z-buffer for the same indexed triangles seen by Three.js.
 // Only rasterize on input. WebGL and CPU share all camera and picking math.
-import { Matrix4 } from '../../mobile/node_modules/three/build/three.module.js';
+import { AdditiveBlending, Matrix4 } from '../../mobile/node_modules/three/build/three.module.js';
 
 const stride = 8;
 const wrap = (x) => x - Math.floor(x);
@@ -29,6 +29,7 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
   }
   const index = mesh.geometry.index.array;
 
+  const additive = mesh.material.blending === AdditiveBlending;
   const gain = mesh.material.color;
   const rr = Math.sqrt(gain.r),
     gg = Math.sqrt(gain.g),
@@ -92,6 +93,13 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
           r = pixels[j];
           g = pixels[j + 1];
           bv = pixels[j + 2];
+        }
+        if (additive) {
+          for (let j = 0; j < 3; j++) {
+            const value = A * v[a + 5 + j] + B * v[b + 5 + j] + C * v[c + 5 + j];
+            data[4 * p + j] += 255 * mesh.material.opacity * value * value;
+          }
+          continue;
         }
         depth[p] = z;
         data[p * 4] = r * rr * (A * v[a + 5] + B * v[b + 5] + C * v[c + 5]);
