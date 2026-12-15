@@ -1,0 +1,24 @@
+[package]
+name = "komodo-auction"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "komodo_auction"
+
+[features]
+default = []
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+no-log-ix-name = []
+
+[dependencies]
+anchor-lang = "=1.2.2"
+solana-curve25519 = { version = "=3.1.14", features = ["agave-unstable-api"] }
+hex-literal = "0.4"
+solana-sha256-hasher = { version = "=3.1.0", features = ["sha2"] }

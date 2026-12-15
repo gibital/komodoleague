@@ -18,5 +18,6 @@ custom-panic = []
 no-log-ix-name = []
 
 [dependencies]
+komodo-auction = { path = "../komodo-auction", features = ["cpi"] }
 anchor-lang = "=1.2.2"
 anchor-spl = { version = "=1.2.2", default-features = false, features = ["solana-v3", "token", "token_2022"] }

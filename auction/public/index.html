@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#10241a" />
+    <title>The first clutch · Komodo League</title>
+    <link rel="icon" href="/art/mark.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a href="#top" class="brand"
+          ><img src="/art/mark.png" width="40" height="36" alt="" />Komodo League</a
+        >
+        <div class="tools">
+          <button id="rules">How it works</button><button class="outline" id="mine">My bids · 0</button>
+        </div>
+      </div>
+    </header>
+    <main id="top">
+      <section class="hero">
+        <div class="wrap intro">
+          <div class="tag"><i></i> SEASON 01 &nbsp; / &nbsp; SEALED AUCTION</div>
+          <h1>The first <em>clutch</em></h1>
+          <p>
+            Thirty eggs. Each one holds a seat in the trading league. Choose an egg and seal your maximum
+            bid.
+          </p>
+          <div class="time">
+            <div><span class="label" id="phase">Connecting</span><strong id="timer">—</strong></div>
+            <a class="primary" href="#catalogue" id="jump">Explore eggs ↓</a>
+          </div>
+        </div>
+      </section>
+      <section class="pool" id="pool" aria-label="Auction totals" hidden>
+        <div class="wrap">
+          <div aria-live="polite" aria-atomic="true">
+            <span class="label" id="poolLabel"></span>
+            <strong id="poolAmount"></strong>
+          </div>
+          <div>
+            <strong id="poolPeriod"></strong>
+            <p id="poolNote"></p>
+          </div>
+        </div>
+      </section>
+      <section id="prizes" hidden aria-label="Tournament prize pool">
+        <div class="wrap">
+          <div><span class="label">Tournament prize pool</span><strong id="jackpot"></strong></div>
+          <div>
+            <strong id="shares"></strong>
+            <p id="prizeNote"></p>
+          </div>
+        </div>
+      </section>
+      <div class="sandbox">
+        <div class="wrap flex">
+          <span id="mode">Local simulation · No real SOL</span>
+          <div class="tools">
+            <button id="next-day" hidden>Next day</button><button id="advance" hidden>Close bidding</button
+            ><button id="new">New auction</button>
+          </div>
+        </div>
+      </div>
+      <div class="wrap">
+        <div role="alert" id="error" hidden></div>
+        <div id="notice" role="status" hidden></div>
+        <section id="rivals" hidden aria-label="Simulated rival activity"></section>
+        <section id="podium" hidden aria-label="Simulated prize payouts"></section>
+        <div id="social" hidden></div>
+        <section id="catalogue">
+          <div class="flex heading">
+            <h2 id="title">All eggs</h2>
+            <div class="tools">
+              <button id="all" aria-pressed="true">All 30</button
+              ><button id="filter" aria-pressed="false">My bids</button>
+            </div>
+          </div>
+          <div id="ledger"></div>
+          <div id="grid"></div>
+        </section>
+        <footer>
+          Komodo League &nbsp; / &nbsp; Local auction rehearsal &nbsp; · &nbsp; All balances are simulated.
+          Each shell offers a clue to the Komodo inside.
+        </footer>
+      </div>
+    </main>
+    <dialog id="modal" aria-labelledby="dialogTitle">
+      <button id="dismiss" aria-label="Close">×</button>
+      <div id="panel"></div>
+    </dialog>
+    <noscript>Enable JavaScript to seal bids on this device.</noscript>
+  </body>
+</html>

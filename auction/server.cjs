@@ -1,0 +1,461 @@
+const http = require('node:http');
+const { readFileSync, readdirSync } = require('node:fs');
+const { join, extname } = require('node:path');
+const { randomBytes, createHash } = require('node:crypto');
+const { createX, callback } = require('./x.cjs');
+const { Pool } = require('./chain.cjs');
+const market = require('./market.cjs');
+const seats = require('./seats.cjs');
+const { Rivals } = require('./rivals.cjs');
+const token = () => randomBytes(16).toString('hex');
+const hex = (b) => b.toString('hex');
+const now = () => Math.floor(Date.now() / 1000);
+const DAY = 86400;
+const art = readdirSync(join(__dirname, 'public/art')).filter((f) => f.endsWith('.webp'));
+const order = [
+  34, 64, 84, 1, 3, 5, 7, 8, 10, 12, 14, 16, 20, 23, 24, 28, 32, 36, 41, 48, 53, 56, 61, 63, 68, 71, 76,
+  81, 98, 99,
+];
+const eggs = order.map((num, id) => {
+  const file = art.find((f) => Number(f.slice(1, 4)) === num);
+  const name = file.split('-')[1].split('.')[0];
+  return { id, name: name[0].toUpperCase() + name.slice(1), image: '/art/' + file };
+});
+class Invalid extends Error {}
+function check(ok, msg) {
+  if (!ok) throw new Invalid(msg);
+}
+const funded = 25000; // Disposable practice balance, in tenths. No per-bid collateral.
+class Room {
+  constructor({
+    bots = true,
+    seconds = 900,
+    clock = now,
+    draw,
+    marketFile = process.env.KOMODO_RAYDIUM_PROGRAM_FILE,
+  } = {}) {
+    this.id = token();
+    this.bots = bots;
+    this.clock = clock;
+    this.start = clock();
+    this.close = this.start + seconds;
+    this.daySeconds = seconds < DAY ? 60 : DAY;
+    this.end = this.close;
+    this.offset = 0;
+    this.pool = new Pool(this.chainTime(this.close), this.chainTime(this.close) + 3600, this.start);
+    this.market = Boolean(marketFile);
+    if (this.market) market.installMarket(this.pool.vm, marketFile);
+    this.players = new Map();
+    this.orders = new Map();
+    this.invites = new Map();
+    this.snapshot = { asOf: null, collateral: null, daySeconds: this.daySeconds };
+    this.checked = this.start;
+    if (bots) this.rivals = new Rivals(eggs.length, seconds, draw);
+  }
+  chainTime(t) {
+    return this.start + Math.floor(((t - this.start) * DAY) / this.daySeconds);
+  }
+  sync() {
+    const time = this.clock() + this.offset;
+    if (this.results) {
+      if (!this.podium) this.pool.time(this.chainTime(time));
+      return time;
+    }
+    // An event right on a daily boundary belongs to the following day.
+    // Replay missed days in order so polling frequency cannot change a snapshot.
+    while (time < this.close && this.checked + this.daySeconds <= time) {
+      const boundary = this.checked + this.daySeconds;
+      this.rivals?.playThrough(this, boundary - this.start - 1);
+      this.pool.time(this.chainTime(boundary));
+      const collateral = this.pool.snapshot();
+      if (collateral !== null) {
+        const { submissions, referred } = this.pool.economics();
+        this.snapshot = {
+          asOf: boundary,
+          collateral,
+          daySeconds: this.daySeconds,
+          prizeUnits: submissions * 2,
+          boostUnits: referred,
+        };
+      }
+      this.checked = boundary;
+    }
+    this.rivals?.playThrough(this, time - this.start);
+    this.pool.time(this.chainTime(Math.min(time, this.close)));
+    if (time >= this.close && !this.results) {
+      const results = eggs.map(() => ({ awarded: false, bidders: 0 })),
+        runnerUp = eggs.map(() => 0);
+      let totalBid = 0,
+        seatPrizeUnits = 0,
+        losingBoostUnits = 0;
+      for (const bid of this.orders.values())
+        if (!bid.opened) {
+          this.pool.open(bid);
+          bid.opened = true;
+        }
+      for (const bid of this.orders.values()) {
+        if (!bid.settled) {
+          this.pool.settle(bid);
+          bid.settled = true;
+        }
+        const r = this.pool.result(bid),
+          egg = results[bid.id];
+        egg.bidders++;
+        const { credits } = this.pool.charges(bid);
+        totalBid += r.max + credits / 4;
+        if (r.outcome === 'won') {
+          // Receipts use tenths of SOL. Each half of the fee is measured
+          // in 0.025 SOL units here, including exact half units.
+          seatPrizeUnits += r.price * 2;
+          egg.awarded = true;
+          egg.winner = bid.player.publicKey.toBase58();
+          egg.trading = r.trading;
+          if (bid.player.xHandle) egg.xHandle = bid.player.xHandle;
+        } else {
+          losingBoostUnits += credits;
+          runnerUp[bid.id] = Math.max(runnerUp[bid.id], r.max + credits / 4);
+        }
+      }
+      const participants = new Set([...this.orders.values()].map((b) => b.player));
+      for (const p of participants)
+        if (!p.withdrawn) {
+          this.pool.withdraw(p);
+          p.withdrawn = true;
+        }
+      const economics = this.pool.economics();
+      if (economics.prizeUnits !== economics.submissions * 2 + losingBoostUnits + seatPrizeUnits)
+        throw Error('Prize total does not match settled receipts.');
+      this.economics = { ...economics, seatPrizeUnits, losingBoostUnits };
+      if (this.rivals) this.rivalStats = this.rivals.stats;
+      this.results = results;
+      this.totalBid = totalBid;
+      this.runnerUp = runnerUp;
+    }
+    return time;
+  }
+  // Internal settlement adapter. Never accept ranks or payout addresses from HTTP.
+  award(standings, chainTime) {
+    if (!this.results || this.economics.paid || this.podium) throw Error('Prize unavailable');
+    const eligible = new Set(this.results.filter((e) => e.awarded).map((e) => e.winner));
+    if (
+      standings.length !== eligible.size ||
+      new Set(standings.map((r) => r.owner)).size !== eligible.size ||
+      standings.some((r, i) => r.rank !== i + 1 || !eligible.has(r.owner))
+    )
+      throw Error('Invalid final standings');
+    this.pool.time(chainTime);
+    const top = standings.slice(0, 3);
+    this.pool.payout(top.map((row) => row.owner));
+    Object.assign(this.economics, this.pool.economics());
+    this.podium = top.map(({ rank, owner }, i) => ({
+      rank,
+      owner,
+      lamports: this.economics.prizeUnits * [17500000, 6250000, 1250000][i],
+    }));
+    return this.podium;
+  }
+  handle(user, action, body = {}) {
+    let time = this.sync();
+    if (!this.players.has(user)) {
+      check(
+        (action === 'join' && this.players.size < 12) ||
+          (this.results && ['join', 'state'].includes(action)),
+        'Open your auction again.',
+      );
+      if (this.results)
+        return {
+          room: this.id,
+          eggs,
+          reader: this.pool.reader.reader,
+          time,
+          close: this.close,
+          solo: false,
+          bots: this.bots,
+          mine: [],
+          feeTicks: 1,
+          splitHostFee: true,
+          summary: { totalBid: this.totalBid },
+          results: this.results,
+          rivalStats: this.rivalStats,
+          economics: this.economics,
+          podium: this.podium,
+          exampleNote: this.exampleNote,
+          phase: 'closed',
+        };
+      const ref = body.ref ? this.invites.get(body.ref) : undefined;
+      check(!body.ref || ref, 'This referral link is invalid for this auction.');
+      const p = this.pool.player();
+      p.latest = null;
+      this.pool.fund(p, funded, ref);
+      this.players.set(user, p);
+    }
+    const player = this.players.get(user);
+    let preview;
+    if (action === 'quote' || action === 'swap') {
+      const bid = this.orders.get(user + ':' + body.id);
+      check(
+        this.market &&
+          this.results &&
+          !this.podium &&
+          Number.isInteger(body.id) &&
+          bid &&
+          this.results[body.id]?.winner === player.publicKey.toString() &&
+          time < this.close + 30 * this.daySeconds,
+        'Only a winning seat can trade during the season.',
+      );
+      if (action === 'quote') {
+        const { side, amount } = body;
+        check(
+          ['SOL', 'USDC'].includes(side) &&
+            typeof amount === 'string' &&
+            /^[1-9][0-9]{0,18}$/.test(amount),
+          'Enter a positive amount.',
+        );
+        let order;
+        try {
+          order = market.quote(this.pool, bid, side, BigInt(amount));
+        } catch {
+          throw new Invalid('Check the available balance and trade size. No swap was made.');
+        }
+        preview = {
+          id: body.id,
+          side,
+          amount,
+          minimum: String(order.minimum),
+          received: String(order.received),
+          key: token(),
+        };
+        player.order = { ...preview, instruction: order.instruction, until: time + 30 };
+      } else {
+        const order = player.order;
+        check(
+          order && order.id === body.id && order.key === body.key && order.until > time,
+          'Preview the trade again.',
+        );
+        player.order = null;
+        try {
+          this.pool.send(player, [order.instruction]);
+        } catch {
+          throw new Invalid('The pool changed. Preview the trade again.');
+        }
+      }
+    } else if (action === 'day') {
+      const next = this.checked + this.daySeconds;
+      check(
+        this.rivals && this.players.size === 1 && !this.results && next < this.close,
+        'Only solo rival rooms can advance to another snapshot.',
+      );
+      this.offset += next - time;
+      time = this.sync();
+    } else if (action === 'advance') {
+      check(this.players.size === 1 && !this.results, 'Shared auctions use the clock.');
+      this.offset += this.close - time;
+      time = this.sync();
+    } else if (action === 'bid') {
+      check(time < this.close, 'Bidding has closed.');
+      const { id, range, validity, previous } = body;
+      check(Number.isInteger(id) && id >= 0 && id < eggs.length, 'Unknown egg.');
+      check(
+        Object.keys(body).every((k) => ['room', 'id', 'range', 'validity', 'previous'].includes(k)) &&
+          typeof range === 'string' &&
+          /^[0-9a-f]{1872}$/.test(range) &&
+          typeof validity === 'string' &&
+          /^[0-9a-f]{640}$/.test(validity),
+        'Invalid confidential proof.',
+      );
+      const digest = createHash('sha256')
+        .update(range + validity)
+        .digest('hex');
+      const key = user + ':' + id,
+        old = this.orders.get(key);
+      if (old?.digest !== digest) {
+        check(previous === player.latest, 'Your balance changed. Refresh before bidding.');
+        let bid;
+        try {
+          bid = this.pool.lock(player, id, { range, validity }, old);
+        } catch {
+          throw new Invalid('Escrow could not verify this bid. Refresh before retrying.');
+        }
+        const invite = old?.invite ?? token();
+        const accepted = { ...bid, digest, invite };
+        this.orders.set(key, accepted);
+        this.invites.set(invite, accepted);
+        player.latest = digest;
+      }
+    } else check(['join', 'state'].includes(action), 'Unknown request.');
+    const mine = [];
+    for (const { id } of eggs) {
+      const bid = this.orders.get(user + ':' + id);
+      if (!bid) continue;
+      const receipt = { id, digest: bid.digest, order: bid.order };
+      const { submissions, credits } = this.pool.charges(bid);
+      receipt.submissions = submissions;
+      if (!this.results) receipt.invite = bid.invite;
+      if (this.results) {
+        Object.assign(receipt, this.pool.result(bid), { credits });
+        if (receipt.outcome === 'won') {
+          receipt.runnerUp = this.runnerUp[id] || null;
+          const vault = seats.inspect(this.pool, this.pool.address(player, id));
+          receipt.holdings = {
+            SOL: String(vault.positions[0].units),
+            USDC: String(vault.positions[1].units),
+          };
+          receipt.canTrade = this.market && !this.podium && time < this.close + 30 * this.daySeconds;
+        }
+      }
+      mine.push(receipt);
+    }
+    return {
+      room: this.id,
+      eggs,
+      funded,
+      feeTicks: 1,
+      splitHostFee: true,
+      referred: Boolean(player.target),
+      rivalStats: this.rivalStats,
+      economics: this.economics,
+      podium: this.podium,
+      reader: this.pool.reader.reader,
+      latest: player.latest,
+      season: hex(this.pool.season.toBuffer()),
+      owner: hex(player.publicKey.toBuffer()),
+      preview,
+      time,
+      close: this.close,
+      canSkipDay: Boolean(
+        this.rivals &&
+          this.players.size === 1 &&
+          !this.results &&
+          this.checked + this.daySeconds < this.close,
+      ),
+      solo: this.players.size === 1,
+      bots: this.bots,
+      mine,
+      xHandle: player.xHandle ?? null,
+      summary: this.results ? { totalBid: this.totalBid } : this.snapshot,
+      results: this.results,
+      phase: this.results ? 'closed' : 'bidding',
+    };
+  }
+}
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain',
+};
+function createServer(options = {}) {
+  const rooms = new Map();
+  if (options.sample) rooms.set(options.sample.id, options.sample);
+  const x = createX(options.x);
+  const dir = join(__dirname, 'public');
+  const files = new Set(
+    readdirSync(dir, { recursive: true })
+      .filter((file) => types[extname(file)])
+      .map((file) => '/' + file),
+  );
+  return http.createServer(async (req, res) => {
+    const send = (status, value) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(value));
+    };
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    );
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    try {
+      const host = req.headers.host;
+      check(
+        host === '127.0.0.1:' + req.socket.localPort || host === 'localhost:' + req.socket.localPort,
+        'Use the local address.',
+      );
+      const origin = 'http://' + host;
+      const session = req.headers.cookie?.match(/(?:^|; )kl=([a-f0-9]{32})(?:;|$)/)?.[1];
+      if (req.method === 'GET') {
+        if (req.url.startsWith(callback + '?')) {
+          const target = await x.finish(new URL(req.url, origin).searchParams, session, origin, rooms);
+          if (!target)
+            return send(400, {
+              error: 'This X connection is invalid or expired. Return to your auction.',
+            });
+          res.writeHead(303, { Location: target });
+          return res.end();
+        }
+        const pathname = req.url.split('?', 1)[0];
+        const file = pathname === '/' ? '/index.html' : pathname;
+        if (file === '/prover.wasm') {
+          const data = readFileSync(
+            join(__dirname, 'prover/target/wasm32-wasip1/release/komodo-proof.wasm'),
+          );
+          res.writeHead(200, { 'Content-Type': 'application/wasm' });
+          return res.end(data);
+        }
+        if (!files.has(file)) return send(404, { error: 'Missing file' });
+        const data = readFileSync(join(dir, file));
+        res.writeHead(200, { 'Content-Type': types[extname(file)] });
+        return res.end(data);
+      }
+      check(
+        req.method === 'POST' &&
+          req.headers.origin === 'http://' + host &&
+          req.headers['content-type'] === 'application/json',
+        'Local requests only.',
+      );
+      let raw = '';
+      for await (const chunk of req) {
+        raw += chunk;
+        check(raw.length < 4096, 'Request too large.');
+      }
+      const body = JSON.parse(raw);
+      check(body && typeof body === 'object', 'Invalid request.');
+      const user = session || token();
+      res.setHeader('Set-Cookie', 'kl=' + user + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400');
+      let action = req.url.slice(1),
+        room = rooms.get(body.room);
+      if (action === 'create') {
+        for (const [id, existing] of rooms)
+          if (existing !== options.sample && existing.end - existing.offset < now() - 3600)
+            rooms.delete(id);
+        check(rooms.size < 32, 'Local room limit reached. Restart the demo to clear old rooms.');
+        room = new Room({ ...options, bots: body.bots !== false });
+        rooms.set(room.id, room);
+        action = 'join';
+      }
+      if (!room) return send(404, { error: 'This local auction has expired. Start a new auction.' });
+      if (action === 'x-connect' || action === 'x-disconnect') {
+        const player = room.players.get(user);
+        check(
+          player?.latest && !room.results && room.clock() + room.offset < room.close,
+          'Connect after bidding and before the auction closes.',
+        );
+        if (action === 'x-connect') {
+          check(x.enabled && !player.xHandle, 'X sign-in is unavailable.');
+          return send(200, { url: x.begin(room, user, origin) });
+        }
+        x.cancel(player);
+        delete player.xHandle;
+        action = 'state';
+      }
+      send(200, { ...room.handle(user, action, body), xEnabled: x.enabled });
+    } catch (e) {
+      if (e instanceof Invalid || e instanceof SyntaxError) return send(400, { error: e.message });
+      console.error(e.message);
+      send(500, { error: 'Local escrow unavailable. Refresh to check your bid.' });
+    }
+  });
+}
+if (require.main === module) {
+  const port = Number(process.env.KOMODO_AUCTION_PORT || 4207);
+  createServer().listen(port, '127.0.0.1', () =>
+    console.log('Komodo League · http://127.0.0.1:' + port),
+  );
+}
+module.exports = { createServer, Room };

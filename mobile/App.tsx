@@ -6,7 +6,6 @@ import { minimumAllocationCents, parsePercentage, validatePortfolio } from './sr
 import { beginConnection, beginMessageSigning, finishConnection, finishMessageSigning, type PendingConnection, type WalletConnection } from './src/solflare';
 import PaperTrading from './src/PaperTrading';
 import CreatureView from './src/CreatureView';
-import VaultInspector from './src/VaultInspector';
 import HistoryArchive from './src/HistoryArchive';
 
 const brackets = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
@@ -197,7 +196,6 @@ export default function App() {
         {!!wallet && <Text style={styles.walletAddress}>{wallet.publicKey}</Text>}
         {!!walletStatus && <Text style={styles.walletStatus}>{walletStatus}</Text>}
         {!!wallet && <TouchableOpacity accessibilityRole="button" onPress={verifyWallet} style={styles.verifyButton}><Text style={styles.tokenAction}>Verify wallet ownership</Text></TouchableOpacity>}
-        {!!wallet && <VaultInspector key={wallet.publicKey} wallet={wallet.publicKey} />}
         <View style={styles.hero}>
           <CreatureView hatched={hatchPreview} traits={hatchPreview ? mutationPreviews[mutationPreview].traits : []} />
           <Text style={styles.heroLabel}>{hatchPreview ? 'HATCHLING PREVIEW' : 'A NEW LIFE AWAITS'}</Text>

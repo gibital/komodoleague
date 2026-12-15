@@ -1,0 +1,205 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { Pool } = require('./chain.cjs');
+const seats = require('./seats.cjs');
+const { route, captureTime, installMarket } = require('./market.cjs');
+const file = process.env.KOMODO_RAYDIUM_PROGRAM_FILE;
+const local = require('node:module').createRequire(
+  require('node:path').join(__dirname, '../tests/vault/package.json'),
+);
+const { SystemProgram, Keypair } = local('@solana/web3.js');
+const { AccountLayout, TOKEN_PROGRAM_ID } = local('@solana/spl-token');
+function fixture() {
+  const p = new Pool(captureTime, captureTime + 3600, captureTime - 30);
+  const owner = p.player(),
+    rival = p.player();
+  p.fund(owner, 180);
+  p.fund(rival, 80);
+  const wins = [p.bid(owner, 0, 100), p.bid(owner, 1, 60)];
+  const losses = [p.bid(rival, 0, 60), p.bid(rival, 1, 10)];
+  p.time(captureTime);
+  for (const b of [...wins, ...losses]) p.open(b);
+  for (const b of [...wins, ...losses]) p.settle(b);
+  const state = (id) => seats.inspect(p, p.address(owner, id));
+  return { p, owner, rival, wins, losses, state };
+}
+test('a delayed activation protects the winning balance and never grants ownership to the payer', () => {
+  const p = new Pool(captureTime, captureTime + 3600, captureTime - 30);
+  const owner = p.player();
+  const payer = p.player();
+  p.fund(owner, 50);
+  const win = p.bid(owner, 0, 35);
+  p.time(captureTime);
+  p.open(win);
+  assert.throws(() => p.send(p.host, [p.settlement(win), p.activation(win), p.activation(win)]));
+  p.send(p.host, [p.settlement(win)]);
+  assert.throws(() => p.exit(win));
+  p.time(captureTime + 3600);
+  const bid = p.address(owner, 0);
+  p.send(payer, [seats.activate(payer.publicKey, p.season, bid, p.settlement(win).programId)]);
+  const seat = seats.inspect(p, bid);
+  assert.ok(seat.owner.equals(owner.publicKey));
+  assert.equal(seat.initial, 3400000000n);
+  assert.equal(seat.end, captureTime + 30 * 86400);
+  assert.throws(() => p.send(p.host, [p.activation(win)]));
+});
+test('two seats lock exact balances independently, ignore donations and return only to the owner', () => {
+  const { p, owner, rival, wins, losses, state } = fixture();
+  const a = state(0),
+    b = state(1);
+  assert.equal(a.initial, 3900000000n);
+  assert.equal(b.initial, 4900000000n);
+  assert.notEqual(a.seat.toString(), b.seat.toString());
+  assert.ok(a.owner.equals(owner.publicKey) && b.owner.equals(owner.publicKey));
+  assert.equal(a.end, captureTime + 30 * 86400);
+  for (const bid of [...wins, ...losses]) assert.throws(() => p.send(rival, [p.activation(bid)]));
+  assert.equal(p.vm.getAccount(seats.addresses(p.address(rival, 0)).seat.toString()).exists, false);
+  p.exit(wins[0]); // only receipt rent is returned
+  assert.equal(state(0).positions[0].units, a.initial);
+  const balance = (key) => p.vm.getBalance(key.toString());
+  const locked = balance(a.native);
+  p.send(rival, [
+    SystemProgram.transfer({ fromPubkey: rival.publicKey, toPubkey: a.native, lamports: 50000 }),
+  ]);
+  assert.equal(state(0).positions[0].units, a.initial);
+  const release = (signer, s) =>
+    p.send(signer, [seats.release(signer.publicKey, s.seat, seats.NATIVE_MINT)]);
+  p.time(a.end - 1);
+  assert.throws(() => release(owner, a));
+  p.time(a.end);
+  assert.throws(() => release(rival, a));
+  const before = balance(owner.publicKey);
+  release(owner, a);
+  assert.equal(balance(owner.publicKey) - before, locked + 50000n - 5000n);
+  assert.throws(() => release(owner, a));
+  assert.equal(balance(b.native), locked + 1000000000n);
+  assert.equal(state(0).positions[0].units, a.initial);
+  release(owner, b);
+});
+test('only a winning wallet can grant, replace and revoke a bounded schedule on its seat', () => {
+  const { p, owner, rival, state } = fixture(),
+    a = state(0);
+  const grant = (who, trades) =>
+    p.send(who, [
+      seats.authorize(who.publicKey, a.seat, route, rival.publicKey, {
+        amount: 1000000n,
+        minimum: 1n,
+        trades,
+        interval: 60,
+        expiry: a.end,
+      }),
+    ]);
+  assert.throws(() => grant(rival, 2));
+  assert.throws(() => grant(owner, 0));
+  grant(owner, 2);
+  assert.ok(state(0).active);
+  assert.ok(!state(1).active);
+  grant(owner, 1);
+  assert.equal(state(0).generation, 2n);
+  assert.throws(() => p.send(rival, [seats.revoke(rival.publicKey, a.seat)]));
+  p.send(owner, [seats.revoke(owner.publicKey, a.seat)]);
+  assert.ok(!state(0).active);
+  p.time(a.end);
+  assert.throws(() => grant(owner, 2));
+});
+test(
+  'captured Raydium program trades only the selected seat, with owner and delegated fills',
+  { skip: !file },
+  () => {
+    const { p, owner, rival, state } = fixture(),
+      a = state(0),
+      b = state(1);
+    installMarket(p.vm, file);
+    const swap = (who, generation = 0n, amount = 1000000n, minimum = 1n) =>
+      seats.swap(who.publicKey, a.seat, route, amount, minimum, generation);
+    assert.throws(() => p.send(rival, [swap(rival)]));
+    assert.throws(() => p.send(owner, [swap(owner, 0n, 1n + a.initial)]));
+    assert.throws(() => p.send(owner, [swap(owner, 0n, 1000000n, 100000000000000n)]));
+    const wrong = swap(owner);
+    wrong.keys[5].pubkey = b.usdc;
+    assert.throws(() => p.send(owner, [wrong]));
+    p.send(owner, [swap(owner)]);
+    const after = state(0);
+    assert.equal(after.positions[0].units, a.initial - 1000000n);
+    assert.ok(after.positions[1].units > 0n);
+    const policy = { amount: 1000000n, minimum: 1n, trades: 2, interval: 60, expiry: a.end };
+    const grant = () =>
+      p.send(owner, [seats.authorize(owner.publicKey, a.seat, route, rival.publicKey, policy)]);
+    grant();
+    assert.throws(() => p.send(rival, [swap(rival, 1n, 2n)]));
+    p.send(rival, [swap(rival, 1n)]);
+    assert.throws(() => p.send(rival, [swap(rival, 1n)]));
+    p.time(a.start + 60);
+    p.send(rival, [swap(rival, 1n)]);
+    assert.equal(state(0).active, false);
+    assert.deepEqual(state(1), b);
+    grant();
+    assert.throws(() => p.send(rival, [swap(rival, 1n)]));
+    p.send(owner, [seats.revoke(owner.publicKey, a.seat)]);
+    assert.throws(() => p.send(rival, [swap(rival, 2n)]));
+    p.time(a.end);
+    assert.throws(() => p.send(owner, [swap(owner)]));
+    const dest = Keypair.generate().publicKey;
+    function initialize(user) {
+      const data = Buffer.from(p.data(b.usdc));
+      user.publicKey.toBuffer().copy(data, 32);
+      p.vm.setAccount({
+        address: dest.toString(),
+        programAddress: TOKEN_PROGRAM_ID.toString(),
+        lamports: p.vm.minimumBalanceForRentExemption(165n),
+        data,
+        space: 165n,
+        executable: false,
+      });
+    }
+    const release = () => p.send(owner, [seats.release(owner.publicKey, a.seat, seats.USDC, dest)]);
+    initialize(rival);
+    assert.throws(release);
+    initialize(owner);
+    release();
+    assert.equal(AccountLayout.decode(p.data(dest)).amount, state(0).positions[1].units);
+  },
+);
+
+test(
+  'web rehearsal quotes both directions and blocks cross-seat, foreign, stale and duplicate confirmations',
+  { skip: !file },
+  async () => {
+    const { Room } = require('./server.cjs');
+    const { seal } = require('./public/seal.mjs');
+    const wasm = new WebAssembly.Module(
+      require('node:fs').readFileSync(
+        require('node:path').join(__dirname, 'prover/target/wasm32-wasip1/release/komodo-proof.wasm'),
+      ),
+    );
+    let time = captureTime - 900;
+    const room = new Room({ bots: false, clock: () => time, marketFile: file });
+    let state = room.handle('alice', 'join');
+    room.handle('bob', 'join');
+    const records = new Map();
+    for (const id of [0, 1]) {
+      const { record, request } = await seal(state, id, 50, (b) => records.get(b.digest), wasm);
+      records.set(record.digest, record);
+      state = room.handle('alice', 'bid', request);
+    }
+    const request = { id: 0, side: 'SOL', amount: '1000000' };
+    assert.throws(() => room.handle('alice', 'quote', request));
+    time = captureTime;
+    const first = room.handle('alice', 'quote', request);
+    const key = first.preview.key;
+    assert.throws(() => room.handle('bob', 'swap', { id: 0, key }));
+    assert.throws(() => room.handle('alice', 'swap', { id: 1, key }));
+    const filled = room.handle('alice', 'swap', { id: 0, key });
+    assert.equal(filled.mine[0].holdings.USDC, first.preview.received);
+    assert.deepEqual(filled.mine[1].holdings, first.mine[1].holdings);
+    assert.throws(() => room.handle('alice', 'swap', { id: 0, key }));
+    const sell = { id: 0, side: 'USDC', amount: first.preview.received };
+    const expired = room.handle('alice', 'quote', sell).preview;
+    time += 31;
+    assert.throws(() => room.handle('alice', 'swap', expired));
+    const latest = room.handle('alice', 'quote', sell).preview;
+    assert.equal(room.handle('alice', 'swap', latest).mine[0].holdings.USDC, '0');
+    time += 1800;
+    assert.throws(() => room.handle('alice', 'quote', request));
+  },
+);

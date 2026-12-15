@@ -1,0 +1,22 @@
+{
+  "name": "komodo-egg-auction",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cd ../programs/komodo-auction && NO_DNA=1 cargo build-sbf && cd ../komodo-vault && NO_DNA=1 cargo build-sbf && cd ../../auction && npm run prover",
+    "start": "node server.cjs",
+    "review": "node review.cjs",
+    "test": "node --test *.test.cjs",
+    "prover": "cargo build --locked --manifest-path prover/Cargo.toml --release && cargo build --locked --manifest-path prover/Cargo.toml --release --target wasm32-wasip1",
+    "devnet": "node devnet.mjs",
+    "preflight": "node preflight.mjs",
+    "example": "node example.cjs",
+    "rivals": "node rival-preview.cjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@solana/kit": "8.6.0"
+  }
+}

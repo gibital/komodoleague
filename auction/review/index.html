@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Komodo League · The first clutch — Concept review</title>
+    <link rel="icon" href="../public/art/mark.png" />
+    <link rel="stylesheet" href="review.css" />
+    <script defer src="catalog.js"></script>
+    <script defer src="review.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="bar">
+          <div class="brand"><img src="../public/art/mark.png" alt="" />Komodo League</div>
+          <span class="kicker">Season 01 &nbsp; / &nbsp; Art review</span>
+        </div>
+        <h1>The first <em>clutch</em></h1>
+        <p>30 Komodos &nbsp;·&nbsp; 120 baseline studies &nbsp;·&nbsp; Before earned mutations</p>
+        <p class="hint">
+          Only the eggs appear in the auction. Select an image to inspect it, or leave feedback for a whole
+          row. Decisions stay in this browser until you export them.
+        </p>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="controls" aria-label="Review controls">
+        <div class="line">
+          <strong id="counts" aria-live="polite"></strong>
+          <div class="buttons">
+            <select id="show" aria-label="Filter review status">
+              <option value="all">All 30</option>
+              <option>Pending</option>
+              <option>Revise</option>
+              <option>Approved</option>
+            </select>
+            <select id="jump" aria-label="Jump to Komodo">
+              <option value="">Jump to…</option>
+            </select>
+            <button id="export">Export notes</button>
+          </div>
+        </div>
+        <div class="labels" aria-hidden="true">
+          <span>Egg</span><span>Hatchling</span><span>Juvenile</span><span>Adult</span>
+        </div>
+      </section>
+      <div id="warning" role="alert"></div>
+      <div id="rows"></div>
+      <p id="empty" hidden>No rows match this filter.</p>
+      <noscript>Enable JavaScript to see the review.</noscript>
+    </main>
+    <dialog id="viewer" aria-labelledby="caption">
+      <div class="line">
+        <h2 id="caption"></h2>
+        <button id="close" aria-label="Close">×</button>
+      </div>
+      <img id="large" alt="" />
+      <div class="line">
+        <button id="prev">← Previous</button><span id="position"></span><button id="next">Next →</button>
+      </div>
+    </dialog>
+  </body>
+</html>

@@ -3,8 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "test": "node --test '*.test.cjs'",
-    "test:time": "node --test vault.time.test.cjs"
+    "test": "node --test '*.test.cjs' ../../auction/seats.test.cjs"
   },
   "devDependencies": {
     "@solana/spl-token": "0.4.15",
