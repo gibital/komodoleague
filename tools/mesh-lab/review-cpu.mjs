@@ -58,14 +58,13 @@ function project(mesh, camera, width, height, vertices) {
   }
 }
 
-export function rasterize(mesh, camera, texture, image, depth, vertices) {
+export function rasterize(mesh, camera, texture, image, depth, vertices, preserve = false) {
   const {width, height, data} = image;
   const {width:tw, height:th, data:skin} = texture;
   const ix = mesh.geometry.index.array, v = vertices;
   const tint = mesh.material.vertexColors && mesh.geometry.attributes.color?.array;
   project(mesh, camera, width, height, v);
-  data.fill(0);
-  depth.fill(0);
+  if (!preserve) {data.fill(0);depth.fill(0);}
   for (let i=0; i<ix.length; i+=3) {
     const a = stride*ix[i], b = stride*ix[i+1], c = stride*ix[i+2];
     const ax=v[a], ay=v[a+1], bx=v[b], by=v[b+1], cx=v[c], cy=v[c+1];

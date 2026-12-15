@@ -18,7 +18,9 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
     const w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
     v[k] = (1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) * w) * 0.5 * width;
     v[k + 1] = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) * w) * 0.5 * height;
-    v[k + 2] = w;
+    // For orthographic views W is constant. Use projected depth for
+    // visibility and affine UVs for texture interpolation.
+    v[k + 2] = camera.isOrthographicCamera ? 1 - (m[2]*x + m[6]*y + m[10]*z + m[14]) : w;
     v[k + 3] = uv.getX(i) * w;
     v[k + 4] = uv.getY(i) * w;
     v[k + 5] = Math.sqrt(color.getX(i));
@@ -53,11 +55,14 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
     // otherwise alias strongly in the soil and on the far side of the clearing.
     let level = 0;
     if (texture) {
-      const u = v[a + 3] / v[a + 2],
-        t = v[a + 4] / v[a + 2];
+      const da = camera.isOrthographicCamera ? 1 : v[a + 2];
+      const db = camera.isOrthographicCamera ? 1 : v[b + 2];
+      const dc = camera.isOrthographicCamera ? 1 : v[c + 2];
+      const u = v[a + 3] / da,
+        t = v[a + 4] / da;
       const uvArea = Math.abs(
-        (v[b + 3] / v[b + 2] - u) * (v[c + 4] / v[c + 2] - t) -
-          (v[c + 3] / v[c + 2] - u) * (v[b + 4] / v[b + 2] - t),
+        (v[b + 3] / db - u) * (v[c + 4] / dc - t) -
+          (v[c + 3] / dc - u) * (v[b + 4] / db - t),
       );
       const density = (uvArea * texture[0].width * texture[0].height) / Math.abs(det);
       level = Math.max(0, Math.min(texture.length - 1, Math.round(0.5 * Math.log2(1 + density))));
@@ -77,8 +82,9 @@ export function raster(mesh, camera, image, depth, texture, scratch) {
           g = 255,
           bv = 255;
         if (pixels) {
-          const u = (A * v[a + 3] + B * v[b + 3] + C * v[c + 3]) / z;
-          const t = (A * v[a + 4] + B * v[b + 4] + C * v[c + 4]) / z;
+          const divisor = camera.isOrthographicCamera ? 1 : z;
+          const u = (A * v[a + 3] + B * v[b + 3] + C * v[c + 3]) / divisor;
+          const t = (A * v[a + 4] + B * v[b + 4] + C * v[c + 4]) / divisor;
           const j =
             4 *
             (Math.floor(wrap(1 - t) * surface.height) * surface.width + Math.floor(wrap(u) * surface.width));

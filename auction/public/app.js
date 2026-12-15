@@ -437,7 +437,7 @@ function showModel(entry, vault) {
     const panel = $('live-model').content.firstElementChild.cloneNode(true);
     panel.dataset.rig = name;
     panel.querySelector('h2').textContent = name;
-    panel.querySelector('canvas').setAttribute('aria-label', name + ' · Drag or use arrow keys to rotate');
+    panel.querySelector('canvas').setAttribute('aria-label', name + ' · Drag or use arrow keys to orbit the camera');
     const back = panel.querySelector('.back-to-board');
     back.hidden = vault;
     back.onclick = () => {

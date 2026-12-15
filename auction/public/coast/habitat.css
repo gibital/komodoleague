@@ -1,0 +1,258 @@
+@font-face {
+  font-family: CoastText;
+  src: url('../type/archivo.woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: CoastTitle;
+  src: url('../type/cormorant.woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+.headland {
+  --paper: #f5f0df;
+  --lime: #d4f1a7;
+  background: radial-gradient(ellipse at 40% 10%, #1c3536, transparent 65%), #0b1c1e;
+  color: var(--paper);
+  margin: 0;
+  font:
+    450 16px/1.45 CoastText,
+    system-ui,
+    sans-serif;
+}
+.headland * {
+  box-sizing: border-box;
+}
+.headland main {
+  width: min(1210px, 94%);
+  margin: 0 auto;
+  padding-bottom: 36px;
+}
+.headland header,
+.habitat-title,
+.headland .steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.headland header {
+  border-bottom: 1px solid #ffffff26;
+  padding: 20px 0;
+  color: #c8d9d8;
+  font-size: 14px;
+}
+.headland a {
+  color: inherit;
+  text-decoration: none;
+}
+.headland a:hover {
+  color: var(--lime);
+}
+.habitat-title {
+  margin: 20px 0 14px;
+  align-items: end;
+}
+.habitat-title h1 {
+  margin: 4px 0 0;
+  font:
+    600 clamp(44px, 5vw, 72px) / 0.95 CoastTitle,
+    Georgia,
+    serif;
+  letter-spacing: -0.035em;
+}
+.habitat-title small {
+  color: #f3cd93;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.19em;
+}
+.habitat-title strong {
+  font-size: clamp(18px, 2vw, 28px);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.headland .rig-stage {
+  position: relative;
+  height: clamp(300px, min(47vw, 57svh), 640px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: #152929;
+}
+.headland canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.headland canvas:active {
+  cursor: grabbing;
+}
+.headland .rig-status {
+  position: absolute;
+  inset: 45% 0 auto;
+  text-align: center;
+}
+.headland button {
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 530;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+}
+.headland :focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 3px;
+}
+.headland canvas:focus-visible {
+  outline-offset: -4px;
+}
+.headland .rig-notice {
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.headland .rig-notice button {
+  border-bottom: 1px solid currentColor;
+  margin-right: 20px;
+  color: var(--lime);
+}
+[data-coast='true'] .rig-camera {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  border-radius: 30px;
+  background: #071517d9;
+  color: #fffbea;
+  padding: 2px 6px;
+}
+[data-coast='true'] .rig-camera button {
+  font-size: 14px;
+  min-width: 42px;
+  padding: 0 12px;
+}
+[data-coast='true'] .rig-camera [data-zoom] {
+  font-size: 18px;
+  vertical-align: middle;
+}
+[data-coast='true'] .rig-camera button:hover {
+  color: var(--lime);
+}
+.motion-bar,
+.live-info .motion-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  margin: 16px 0 0;
+  min-width: 0;
+}
+.motion-bar button {
+  flex: 1 0 auto;
+  color: var(--paper);
+  border-radius: 12px;
+  font-size: 14px;
+  background: #ffffff0c;
+  border: 1px solid #ffffff2b;
+  padding: 8px 12px;
+  min-height: 44px;
+}
+.motion-bar button:hover {
+  background: #ffffff1a;
+}
+.motion-bar button[aria-pressed='true'],
+.motion-bar button:active {
+  color: #132825;
+  background: var(--lime);
+}
+.motion-bar:disabled {
+  opacity: 0.45;
+}
+.headland .rig-hint {
+  font-size: 14px;
+  color: #afc8c5;
+  margin: 10px 0 16px;
+}
+.headland .age {
+  padding: 20px 0 0;
+  border-top: 1px solid #ffffff26;
+  display: grid;
+  grid-template-columns: 190px 1fr;
+}
+.headland .age label {
+  font-weight: 580;
+}
+.headland output,
+.headland [aria-pressed='true']:not(.motion-bar button) {
+  color: var(--lime);
+}
+.headland input {
+  margin: 0;
+  accent-color: var(--lime);
+  width: 100%;
+  cursor: ew-resize;
+  min-height: 26px;
+}
+.headland .steps button {
+  color: #cadad5;
+  font-size: 14px;
+  min-height: 34px;
+}
+.headland footer {
+  color: #90a5a1;
+  font-size: 12px;
+  margin-top: 24px;
+}
+.personal [data-coast='true'] .rig-stage {
+  background: #152929;
+}
+.personal [data-coast='true'] .rig-stage::before,
+.personal [data-coast='true'] .rig-stage .habitat-sky {
+  display: none;
+}
+.personal [data-coast='true'] .live-info {
+  grid-template-columns: 1fr 1fr 2.35fr;
+}
+.personal [data-coast='true'] fieldset.motion-bar {
+  margin: 0;
+}
+@media (max-width: 880px) {
+  .personal [data-coast='true'] .live-info {
+    display: block;
+  }
+  .personal [data-coast='true'] fieldset.motion-bar {
+    margin: 12px 0;
+  }
+  .headland .age {
+    display: block;
+  }
+  .headland .age label {
+    display: block;
+    margin-bottom: 6px;
+  }
+  .headland .rig-stage {
+    height: clamp(290px, 78vw, 54svh);
+  }
+  .headland header {
+    font-size: 12px;
+    padding: 14px 0;
+  }
+  .motion-bar button {
+    flex-basis: 21%;
+    padding: 6px 5px;
+    font-size: 13px;
+  }
+  [data-coast='true'] .rig-camera {
+    bottom: 8px;
+    right: 8px;
+  }
+  .habitat-title small {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+  }
+}

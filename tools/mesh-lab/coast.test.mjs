@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import * as T from '../../mobile/node_modules/three/build/three.module.js';
+import { decode } from './surface-check.mjs';
+import { growthAt, maxPercent } from './review-growth.mjs';
+import { behaviour, performer, bed, radius, route } from './coast-motion.mjs';
+import { headland } from './headland.mjs';
+
+function advance(controller, age, count, dt = 1 / 60) {
+  let state;
+  for (let i = 0; i < count; i++) state = controller.tick(dt, growthAt(age).scale);
+  return state;
+}
+
+test('walking and running traverse one continuous shelf and pause holds the entire pose', () => {
+  const brain = behaviour();
+  const loop = route(2 * Math.PI * radius);
+  assert.ok(Math.hypot(loop.x, loop.z) < 1e-6);
+  brain.choose('Walk');
+  const a = advance(brain, 100, 120);
+  assert.ok(a.x > 0.25);
+  brain.choose('Run');
+  const b = advance(brain, 100, 120);
+  assert.ok(b.angle > 3 * a.angle);
+  brain.choose('Pause');
+  const frozen = advance(brain, 100, 1);
+  assert.deepEqual(advance(brain, 100, 120), frozen);
+  brain.resume();
+  assert.equal(brain.active, 'Run');
+  assert.ok(advance(brain, 100, 1).angle > b.angle);
+});
+
+test('one-shot scent, automatic blink, takeoff and landing work across all ages', () => {
+  for (const age of [0, 50, 100, maxPercent]) {
+    const brain = behaviour();
+    brain.choose('Scent');
+    assert.ok(advance(brain, age, 20).scent > 0.7);
+    assert.equal(advance(brain, age, 45).scent, 0);
+    assert.ok(advance(brain, age, 67).blink > 0.95);
+    brain.choose('Jump');
+    const frames = Array.from({ length: 96 }, () => advance(brain, age, 1));
+    const heights = frames.map((f) => f.jumpHeight);
+    const flight = frames.filter((f) => f.jumpHeight > 0);
+    const scale = growthAt(age).scale;
+    const peak = Math.max(...heights) / scale;
+    assert.ok(peak > 0.06 && peak < 0.24);
+    if (age >= 100) assert.ok(peak < 0.08);
+    if (!age) assert.ok(peak > 0.2);
+    assert.ok(flight[0].tilt > 0 && flight.at(-1).tilt < 0);
+    assert.ok(flight.at(-1).reach > 0 && flight[0].reach < 0);
+    assert.ok(frames.at(-1).angle * radius > 0.34 * scale);
+    assert.equal(frames.at(-1).bound, 0);
+    assert.equal(heights.at(-1), 0);
+    assert.equal(brain.active, 'Roam');
+  }
+});
+
+test('the camera orbits in metres without moving the cliffs, even on a narrow display', () => {
+  const f = advance(behaviour(), 100, 1),
+    world = headland({ lookout: null, seaside_rock: null });
+  const summit = world.ground.geometry.attributes.position.array.slice();
+  const target = new T.Vector3(0.8, 0.6, 0);
+  for (const aspect of [0.65, 2.12]) {
+    world.update(f, 100, target, { pitch: 0.17, yaw: 0.65, zoom: 1 }, aspect);
+    const a = world.camera.position.clone();
+    world.update(f, 100, target, { pitch: 0.17, yaw: 2, zoom: 1 }, aspect);
+    assert.ok(a.distanceTo(world.camera.position) > 1);
+    assert.deepEqual(summit, world.ground.geometry.attributes.position.array);
+    assert.ok(world.camera.position.y > 0);
+    const snout = target.clone().add(new T.Vector3(0.2, -0.02, 0));
+    for (const zoom of [1, 1.25, 1.56, 1.95, 2.44, 3]) {
+      world.update(f, 100, target, { pitch: 0.17, yaw: 0.32, zoom }, aspect);
+      const ndc = snout.clone().project(world.camera);
+      assert.ok(Math.max(Math.abs(ndc.x), Math.abs(ndc.y)) < 1, `snout outside at ${aspect}, ${zoom}`);
+    }
+  }
+});
+
+test(
+  'Pumice keeps contact across growth and closes both eyes when lying down',
+  {
+    skip: !existsSync('auction/review/build/pumice.js'),
+  },
+  async () => {
+    const { rigs, shared } = await decode('pumice');
+    const { raw } = rigs[2],
+      length = raw.readUInt32LE(12);
+    const gltf = JSON.parse(raw.subarray(20, 20 + length));
+    const base = gltf.materials[0].pbrMetallicRoughness.baseColorTexture.index;
+    const view = gltf.bufferViews[gltf.images[gltf.textures[base].source].bufferView];
+    const offset = length + 28 + (view.byteOffset ?? 0);
+    const data = execFileSync('magick', ['jpg:-', '-resize', '2048x2048!', '-depth', '8', 'rgba:-'], {
+      input: raw.subarray(offset, offset + view.byteLength),
+      maxBuffer: 20e6,
+    });
+    const actor = performer(rigs, shared, { data });
+    const p = new T.Vector3();
+    for (const age of [0, 25, 50, 75, 100, maxPercent]) {
+      const brain = behaviour();
+      const idle = advance(brain, age, 1);
+      const high = actor.pose(age, idle).y;
+      brain.choose('Crouch');
+      const crouch = actor.pose(age, advance(brain, age, 90)).y;
+      brain.choose('Lie down');
+      const low = actor.pose(age, advance(brain, age, 100)).y;
+      assert.ok(high > crouch && crouch > low);
+      assert.ok(actor.face.surfaces.slice(0, 4).every((m) => m.visible));
+      // Both links must place the shared elbow and wrist at the same point.
+      for (const foot of actor.feet.slice(0, 2)) {
+        const [, elbow, wrist] = foot.joints;
+        const [, upper, forearm, , , digits] = foot.members;
+        for (const [joint, a, b] of [
+          [elbow, upper, forearm],
+          [wrist, forearm, digits],
+        ]) {
+          const x = joint.clone().applyMatrix4(a.matrix);
+          const y = joint.clone().applyMatrix4(b.matrix);
+          assert.ok(x.distanceTo(y) < 0.001, 'separated foreleg at rest');
+        }
+      }
+      const skin = shared.mesh.geometry.attributes.position;
+      let tip = 0,
+        chin = Infinity;
+      for (let i = 0; i < skin.count; i++) {
+        if (skin.getX(i) < skin.getX(tip)) tip = i;
+        if (skin.getX(i) < 0.78) continue;
+        shared.mesh.getVertexPosition(i, p).applyMatrix4(shared.mesh.matrixWorld);
+        chin = Math.min(chin, (p.y - bed(p.x, p.z)) / growthAt(age).scale);
+      }
+      shared.mesh.getVertexPosition(tip, p);
+      assert.ok(p.z > 0.24 && p.x > -0.35, 'tail did not curl back');
+      assert.ok(chin > -0.01 && chin < 0.035, 'jaw did not settle on the ground');
+      brain.choose('Run');
+      for (let step = 0; step < 9; step++) {
+        const f = advance(brain, age, step ? 4 : 90);
+        actor.pose(age, f);
+        shared.mesh.getVertexPosition(tip, p);
+        assert.ok(p.x < -0.74 && Math.abs(p.z) < 0.18, 'running tail should straighten');
+        let planted = 0;
+        for (const foot of actor.feet) {
+          let gap = Infinity;
+          for (const i of foot.sole) {
+            shared.mesh.getVertexPosition(i, p).applyMatrix4(shared.scene.matrixWorld);
+            gap = Math.min(gap, p.y - bed(p.x, p.z));
+          }
+          assert.ok(gap > -0.012, 'foot below ground');
+          if (gap < 0.014) planted++;
+        }
+        assert.ok(planted >= 2);
+      }
+      brain.choose('Scent');
+      actor.pose(age, advance(brain, age, 18));
+      assert.ok(
+        actor.face.surfaces
+          .slice(-3)
+          .every((m) => m.visible && m.geometry.attributes.position.array.every(Number.isFinite)),
+      );
+    }
+  },
+);

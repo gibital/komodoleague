@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0c1d1f" />
+    <title>Pumice · Black Headland — Komodo League</title>
+    <link rel="icon" href="../public/art/mark.png" />
+    <link rel="stylesheet" href="../public/coast/habitat.css" />
+    <script defer src="build/viewer.js"></script>
+  </head>
+  <body class="headland">
+    <main data-coast-preview data-live data-rig="Pumice">
+      <header><a href="index.html">← Komodo League</a><span>Habitat study &nbsp; / &nbsp; 01</span></header>
+      <div class="habitat-title">
+        <div>
+          <small>Black Headland &nbsp; · &nbsp; Volcanic coast</small>
+          <h1>Pumice</h1>
+        </div>
+        <strong class="rig-length"></strong>
+      </div>
+      <div class="rig-stage">
+        <canvas
+          tabindex="0"
+          aria-label="Pumice’s coast. Drag or use the arrow keys to orbit the camera."
+        ></canvas>
+        <p class="rig-status" role="status">Preparing the headland…</p>
+        <div class="rig-camera" hidden>
+          <button data-zoom="0.8" aria-label="Zoom out">−</button>
+          <button data-zoom="1.25" aria-label="Zoom in">+</button>
+          <button class="rig-reset">Reset view</button>
+        </div>
+      </div>
+      <section class="rig-notice" hidden>
+        <strong class="rig-failure" role="alert"></strong>
+        <p class="rig-info"></p>
+        <details class="rig-diagnostic" hidden>
+          <summary>Browser error</summary>
+          <p></p>
+        </details>
+        <button class="rig-retry">Retry WebGL 2</button>
+        <button class="rig-cpu">Use CPU renderer</button>
+      </section>
+      <fieldset class="motion-bar" aria-label="Komodo actions" disabled></fieldset>
+      <p class="rig-hint"></p>
+      <section class="age">
+        <label for="growth">Growth &nbsp;<output for="growth"></output></label>
+        <div>
+          <input id="growth" type="range" min="0" max="132.5" step=".1" value="100" />
+          <div class="steps">
+            <button data-age="0">Hatchling</button>
+            <button data-age="50">Juvenile</button>
+            <button data-age="100">Adult</button>
+            <button data-age="132.5">Limit</button>
+          </div>
+        </div>
+      </section>
+      <footer>Preview only &nbsp; · &nbsp; Changes here leave your season untouched.</footer>
+    </main>
+  </body>
+</html>

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/markets.css" />
     <link rel="stylesheet" href="/clearing.css" />
+    <link rel="stylesheet" href="/coast/habitat.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -262,10 +263,8 @@
           <p class="live-performance"></p>
           <div class="row"><span>Growth</span><output></output></div>
           <div class="row"><span>Length</span><strong class="rig-length"></strong></div>
-          <fieldset disabled>
-            <label>Motion <select class="rig-motion"></select></label>
-          </fieldset>
-          <p>Drag to rotate. Each simulated hour adds growth based on time and portfolio performance.</p>
+          <fieldset class="motion-bar" aria-label="Komodo actions" disabled></fieldset>
+          <p class="rig-hint">Drag to orbit. Each simulated hour adds growth based on time and portfolio performance.</p>
           <button class="outline back-to-board">All Komodos ↓</button>
         </div>
       </article>

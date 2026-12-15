@@ -19,7 +19,7 @@ const types = {
   '.html': 'text/html; charset=utf-8',
 };
 // Read the current artwork on each request so a refresh picks up replacements.
-const allowed = /^\/(?:review\/(?:index\.html|catalog\.js|review\.(?:css|js)|stages\/[a-z0-9-]+\.webp)|public\/(?:art\/[a-zA-Z0-9-]+\.(?:png|webp)|type\/[a-z-]+\.woff2))$/;
+const allowed = /^\/(?:review\/(?:pumice\.html|index\.html|catalog\.js|review\.(?:css|js)|stages\/[a-z0-9-]+\.webp)|public\/(?:coast\/(?:habitat\.css|[a-z_-]+\.webp)|art\/[a-zA-Z0-9-]+\.(?:png|webp)|type\/[a-z-]+\.woff2))$/;
 const app = createServer((req, res) => {
   if (!['localhost:4198', '127.0.0.1:4198'].includes(req.headers.host) || req.method !== 'GET')
     return res.writeHead(403).end();

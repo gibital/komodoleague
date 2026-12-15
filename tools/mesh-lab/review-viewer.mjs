@@ -1,3 +1,6 @@
+import {actionBar,coastEngine} from './coast-viewer.mjs';
+import { atmosphere } from './clearing-sky.mjs';
+export { mountArena } from './arena.mjs';
 import { sharedSurface } from './shared-surface.mjs';
 import { cpuStudio } from './review-cpu.mjs';
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
@@ -32,7 +35,7 @@ async function loadRigs(name, current, room) {
     mesh.material.map.anisotropy = 4;
     const mixer = new T.AnimationMixer(scene);
     const actions = animations.map(clip => mixer.clipAction(clip));
-    rigs.push({scene,mesh,mixer,actions});
+    rigs.push({scene,mesh,mixer,actions,animations});
   }
   if (script.surface && current()) {
     const bytes = Uint8Array.from(atob(script.surface),c=>c.charCodeAt(0));
@@ -186,9 +189,26 @@ export function mount(panel, live) {
   const name = panel.dataset.rig;
   const find = selector => panel.querySelector(selector);
   let canvas = find('canvas');
+  const coast = live && name==='Pumice';
+  const sky = live && !coast && find('.habitat-sky');
+  if(coast)panel.dataset.coast='true';
+  let weather, lastSky = -Infinity;
+  function paintSky(now) {
+    if (!sky || !sky.clientWidth || !sky.clientHeight) return;
+    const width = sky.clientWidth, height = sky.clientHeight;
+    if (sky.width !== width || sky.height !== height) {
+      sky.width = width;
+      sky.height = height;
+      lastSky = -Infinity;
+    }
+    if (now - lastSky < 80) return;
+    weather ??= atmosphere(sky);
+    weather(state.mode === 'Still' ? 0 : now/1000, width, height / .4);
+    lastSky = now;
+  }
   const slider = find('input'), status = find('.rig-status');
   const play = find('.rig-play');
-  const view = {yaw:.64,pitch:.17,zoom:1};
+  const view = coast?{yaw:.78,pitch:.13,zoom:1.02}:{yaw:.64,pitch:.17,zoom:1};
   const state = {...view, percent:0,time:0,mode:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Still' : 'Idle'};
   const pilot = !!live || panel.dataset.surface === 'true';
   const method = find('.rig-method');
@@ -209,13 +229,42 @@ export function mount(panel, live) {
     button.onclick = () => seek(value);
     marks.append(button);
   }
-  const motion = find('.rig-motion');
-  for (const mode of poses) motion.add(new Option(mode,mode));
-  motion.value = state.mode;
-  motion.onchange = () => {state.mode = motion.value;state.time = 0;request();};
+  if(coast){
+    const bar=find('fieldset');
+    state.motion=actionBar(bar,state.mode==='Still',pause=>{
+      state.mode=pause?'Still':'Idle';last=0;request();
+    });
+    find('.rig-hint').textContent='Drag to orbit the coast. Zoom in to follow the head. Scent triggers a tongue flick.';
+    const portrait=document.createElement('button');
+    portrait.type='button';
+    portrait.textContent='Face';
+    portrait.onclick=()=>{Object.assign(state,{zoom:3,yaw:.58,pitch:.12});request()};
+    find('.rig-camera').prepend(portrait);
+  } else if(live){
+    const buttons=poses.map(mode=>{
+      const b=document.createElement('button');
+      b.type='button';b.textContent=mode;
+      b.setAttribute('aria-pressed',String(mode===state.mode));
+      b.onclick=()=>{
+        state.mode=mode;state.time=0;
+        buttons.forEach(other=>other.setAttribute('aria-pressed',String(b===other)));
+        request();
+      };
+      find('fieldset').append(b);return b;
+    });
+  } else {
+    const motion = find('.rig-motion');
+    for (const mode of poses) motion.add(new Option(mode,mode));
+    motion.value = state.mode;
+    motion.onchange = () => {state.mode = motion.value;state.time = 0;request();};
+  }
   let render, started = false, visible = false, pending = 0, last = 0, playing = false;
   function update() {
     if (live) {
+      if(live.preview){
+        slider.value=state.percent;
+        for(const b of panel.querySelectorAll('[data-age]'))b.setAttribute('aria-pressed',String(+b.dataset.age===state.percent));
+      }
       find('output').textContent = state.percent.toFixed(1)+'%';
       find('.rig-length').textContent = growthAt(state.percent).meters.toFixed(2)+' m';
       return;
@@ -255,6 +304,7 @@ export function mount(panel, live) {
     if (software && last && now-last < 48 && state.mode !== 'Still') return request();
     const dt = last ? Math.min(.08, (now-last)/1000) : 0;
     last = now;
+    state.dt=dt;
     state.time += dt;
     if (playing) {
       state.percent = Math.min(Number(slider.max),state.percent + dt * Number(slider.max) / 18);
@@ -262,6 +312,7 @@ export function mount(panel, live) {
       update();
     }
     try {
+      paintSky(now);
       render(state);
     } catch (error) {
       fail(error);
@@ -389,7 +440,7 @@ export function mount(panel, live) {
           fail(Error(event.statusMessage || 'Graphics context lost.'));
         });
       }
-      engine = useCPU ? cpuStudio(canvas) : webglStudio(canvas);
+      engine = coast ? coastEngine(canvas,useCPU,live.room?'/coast/':'../public/coast/') : useCPU ? cpuStudio(canvas) : webglStudio(canvas);
       phase = 'Rig loading';
       const loaded = rigs ?? await loadRigs(name,current,live?.room);
       if (!current()) return;
@@ -397,7 +448,15 @@ export function mount(panel, live) {
       update();
       phase = useCPU ? 'CPU rendering' : 'WebGL 2 rendering';
       if (!useCPU && engine.lost()) throw Error('Graphics context lost while loading.');
-      render = studio(canvas,rigs,engine,useCPU);
+      if(coast){
+        phase='Habitat loading';
+        await engine.prepare(rigs,current);
+        if(!current())return;
+        phase=useCPU?'CPU rendering':'WebGL 2 rendering';
+        state.dt=0;
+      }
+      render = coast?engine.draw:studio(canvas,rigs,engine,useCPU);
+      paintSky(performance.now());
       render(state);
       notice.hidden = !useCPU;
       if (useCPU) {
@@ -434,6 +493,10 @@ export function mount(panel, live) {
   });
   observer.observe(panel);
   document.addEventListener('visibilitychange',request);
+  if(live?.preview) {
+    slider.max=maxPercent;
+    for(const b of panel.querySelectorAll('[data-age]'))b.onclick=()=>seek(Number(b.dataset.age));
+  }
   seek(live?.growth ?? 0);
   return {
     grow(percent) {
@@ -451,3 +514,5 @@ export function mount(panel, live) {
   };
 }
 for (const panel of document.querySelectorAll('[data-rig]:not([data-live])')) mount(panel);
+
+for(const panel of document.querySelectorAll('[data-coast-preview]'))mount(panel,{preview:true,growth:100});
