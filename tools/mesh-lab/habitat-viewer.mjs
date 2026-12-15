@@ -3,13 +3,23 @@ import { headland, sources as shoreMaps, coast } from './headland.mjs';
 import { rootForest, sources as forestMaps, forest } from './root-forest.mjs';
 import { behaviour, commands, performer } from './habitat-motion.mjs';
 import { inlet, tidalInlet } from './tidal-inlet.mjs';
+import { highland, ridge, gorge, basin, fordTrack } from './highland.mjs';
 import { growthAt } from './review-growth.mjs';
 import { habitatPixels } from './habitat-cpu.mjs';
 
 import { sites } from './habitat-roster.mjs';
 import { siteTrack, dressSite } from './habitat-sites.mjs';
 
+const upland = {
+  folder: 'coast',
+  build: highland,
+  sources: ['seaside_rock', 'seaside_rock-normal'],
+  sharedMaps: { moss: 'forest' },
+};
 const families = {
+  ridge: { ...upland, title: 'Sky Ridge', track: ridge },
+  gorge: { ...upland, title: 'Cinder Gorge', track: gorge },
+  basin: { ...upland, title: 'Reed Basin', track: basin },
   headland: { title: 'Black Headland', folder: 'coast', sources: shoreMaps, track: coast, build: headland },
   forest: {
     title: 'Root Forest',
@@ -31,11 +41,17 @@ const families = {
 export const habitats = new Map(
   Object.entries(sites).map(([name, site]) => {
     const family = families[site.family];
-    const track = siteTrack(family.track, site);
+    const track = siteTrack(site.effect === 'ford' ? fordTrack : family.track, site);
+    const sources = [...family.sources];
+    if (site.vista) sources.push(site.vista);
+    if (site.surface) sources.push(site.surface, site.surface + '-normal');
+    if (['lichen', 'falls'].includes(site.effect)) sources.push('moss');
+    if (site.family === 'gorge') sources.push('strata');
     return [
       name,
       {
         ...family,
+        sources,
         track,
         subtitle: site.subtitle,
         view: { yaw: site.yaw, pitch: site.pitch ?? 0.115, zoom: 1.02 },

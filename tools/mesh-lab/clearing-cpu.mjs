@@ -30,6 +30,7 @@ export function raster(mesh, camera, image, depth, texture, scratch, reflection 
   const index = mesh.geometry.index.array;
 
   const additive = mesh.material.blending === AdditiveBlending;
+  const smoothPanorama = mesh.userData.smoothPanorama;
   const gain = mesh.material.color;
   const rr = Math.sqrt(gain.r),
     gg = Math.sqrt(gain.g),
@@ -97,13 +98,39 @@ export function raster(mesh, camera, image, depth, texture, scratch, reflection 
           const divisor = camera.isOrthographicCamera ? 1 : z;
           const u = (A * v[a + 3] + B * v[b + 3] + C * v[c + 3]) / divisor;
           const t = (A * v[a + 4] + B * v[b + 4] + C * v[c + 4]) / divisor;
-          const j =
-            4 *
-            (Math.floor(wrap(1 - t) * surface.height) * surface.width + Math.floor(wrap(u) * surface.width));
-          if (pixels[j + 3] < 113) continue;
-          r = pixels[j];
-          g = pixels[j + 1];
-          bv = pixels[j + 2];
+          // A distant panorama magnifies a narrow slice of the texture.
+          // Filter across the longitude seam, clamping latitude at the poles.
+          if (smoothPanorama) {
+            const w = surface.width,
+              h = surface.height;
+            const tx = wrap(u) * w - 0.5,
+              ty = Math.max(0, Math.min(h - 1, (1 - t) * h - 0.5));
+            const x0 = Math.floor(tx),
+              y0 = Math.floor(ty);
+            const fx = tx - x0,
+              fy = ty - y0;
+            const l = 4 * (y0 * w + (x0 < 0 ? w - 1 : x0)),
+              r0 = 4 * (y0 * w + ((x0 + 1) % w));
+            const row = y0 < h - 1 ? 4 * w : 0;
+            const tl = (1 - fx) * (1 - fy),
+              tr = fx * (1 - fy),
+              bl = (1 - fx) * fy,
+              br = fx * fy;
+            r = pixels[l] * tl + pixels[r0] * tr + pixels[l + row] * bl + pixels[r0 + row] * br;
+            g =
+              pixels[l + 1] * tl + pixels[r0 + 1] * tr + pixels[l + row + 1] * bl + pixels[r0 + row + 1] * br;
+            bv =
+              pixels[l + 2] * tl + pixels[r0 + 2] * tr + pixels[l + row + 2] * bl + pixels[r0 + row + 2] * br;
+          } else {
+            const j =
+              4 *
+              (Math.floor(wrap(1 - t) * surface.height) * surface.width +
+                Math.floor(wrap(u) * surface.width));
+            if (pixels[j + 3] < 113) continue;
+            r = pixels[j];
+            g = pixels[j + 1];
+            bv = pixels[j + 2];
+          }
         }
         if (additive) {
           for (let j = 0; j < 3; j++) {

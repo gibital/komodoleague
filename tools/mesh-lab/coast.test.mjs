@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { decode } from './surface-check.mjs';
@@ -300,10 +302,19 @@ for (const [name, { track }] of habitats) {
       const base = gltf.materials[0].pbrMetallicRoughness.baseColorTexture.index;
       const view = gltf.bufferViews[gltf.images[gltf.textures[base].source].bufferView];
       const offset = length + 28 + (view.byteOffset ?? 0);
-      const data = execFileSync('magick', ['jpg:-', '-resize', '2048x2048!', '-depth', '8', 'rgba:-'], {
-        input: raw.subarray(offset, offset + view.byteLength),
-        maxBuffer: 20e6,
-      });
+      // Avoid stalling on simultaneous multi-megabyte input and output pipes.
+      const temp = mkdtempSync(join(tmpdir(), 'komodo-skin-'));
+      let data;
+      try {
+        const path = join(temp, 'skin.jpg');
+        writeFileSync(path, raw.subarray(offset, offset + view.byteLength));
+        data = execFileSync('magick', [path, '-resize', '2048x2048!', '-depth', '8', 'rgba:-'], {
+          maxBuffer: 20e6,
+          timeout: 30000,
+        });
+      } finally {
+        rmSync(temp, { recursive: true });
+      }
       const actor = performer(rigs, shared, { data }, track);
       const p = new T.Vector3();
       for (const age of [0, 25, 50, 75, 100, maxPercent]) {

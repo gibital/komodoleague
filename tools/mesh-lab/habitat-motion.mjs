@@ -259,7 +259,8 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
       z = position.getZ(i) - alignment.center;
-    if (x > 0.71) {
+    // Long front toes can reach under the jaw. Only skull-weighted vertices measure jaw clearance.
+    if (x > 0.71 && bones[skinIndex.getX(i)].name.startsWith('head')) {
       chin.push(i);
       (x > 0.855 ? muzzle : jaw).push(i);
     }
@@ -331,7 +332,8 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
   };
   const sections = stations.map(sectionAt);
   const centersAtAge = stations.map(() => new V());
-  let tailVersion;
+  let tailVersion, trailYaw, trailGain;
+  const tipIndex = tailVertices.reduce((a, b) => (position.getX(a) < position.getX(b) ? a : b));
   function fitTail() {
     if (tailVersion === position.version) return;
     for (const [i, indices] of sections.entries()) {
@@ -339,6 +341,21 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       for (const k of indices) center.add(temp.fromBufferAttribute(position, k));
       center.divideScalar(indices.length);
     }
+    // A long, curved tail can start well off the spine axis. Aim the
+    // straightened chain back at the midline and limit its lateral travel.
+    let length = 0;
+    for (let j = 1; j < centersAtAge.length; j++) {
+      const a = centersAtAge[j - 1],
+        b = centersAtAge[j];
+      length += Math.hypot(a.x - b.x, a.z - b.z);
+    }
+    const end = centersAtAge.at(-1),
+      prev = centersAtAge.at(-2);
+    const angle = Math.atan2(end.z - prev.z, prev.x - end.x);
+    const residual =
+      (position.getZ(tipIndex) - end.z) * cos(angle) + (position.getX(tipIndex) - end.x) * sin(angle);
+    trailYaw = Math.atan2(alignment.center - centersAtAge[0].z - residual, length);
+    trailGain = Math.min(1, 1 / Math.max(0.01, length));
     tailVersion = position.version;
   }
   // The five rigid tail sections have narrow weight seams. Broaden these
@@ -514,7 +531,7 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       const section = centersAtAge[i],
         next = centersAtAge[i + 1];
       const heading = moving ? Math.atan2(next.z - section.z, section.x - next.x) : headings[i];
-      let turn = turns[i] * curl - heading * weight;
+      let turn = turns[i] * curl - heading * weight + (moving ? trailYaw * weight : 0);
       const x = i ? mix(pivot.x, (centers[i - 1] + centers[i]) * 0.5, blend) : pivot.x;
       if (moving) origin.copy(section);
       else {
@@ -535,7 +552,7 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       const delay = 0.045 * i;
       const kick =
         smooth(-0.16, 0.02, frame.sincePush - delay) * (1 - smooth(0, 0.15, frame.sinceCatch - delay));
-      const sweep = -0.141 * run * sin(phase + 0.54 + 0.48 * frame.canter);
+      const sweep = -0.141 * (moving ? trailGain : 1) * run * sin(phase + 0.54 + 0.48 * frame.canter);
       const lift =
         run * (0.051 * cos(phase) - 0.054 * sin(phase) - 0.116) +
         kick * (0.054 - 0.225 * smooth(0.03, 0.29, frame.sincePush - delay)) -

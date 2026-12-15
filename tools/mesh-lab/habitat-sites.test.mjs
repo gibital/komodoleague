@@ -68,3 +68,92 @@ test('wet tracks, mud prints and scree only respond to landing, stay put on paus
     world.reflection?.dispose();
   }
 });
+
+test('the ford crosses the walking circuit and the stream ends under its banks', () => {
+  const { build, track } = habitats.get('Granite');
+  const world = build({ lookout: null }, true);
+  const p = world.shallows.geometry.attributes.position;
+  // Read the boundary edges straight from the indexed water mesh.
+  const edges = new Set();
+  const ix = world.shallows.geometry.index.array;
+  for (let i = 0; i < ix.length; i++) {
+    const a = ix[i],
+      b = ix[i % 3 === 2 ? i - 2 : i + 1];
+    const key = Math.min(a, b) * p.count + Math.max(a, b);
+    if (!edges.delete(key)) edges.add(key);
+  }
+  for (const key of edges) {
+    const i = key % p.count;
+    assert.ok(track.bed(p.getX(i), p.getZ(i)) > 0.004, 'visible water edge');
+  }
+  assert.ok(track.route(0).y < 0);
+  assert.ok(track.route(Math.PI * track.radius).y < 0);
+  assert.ok(track.route((Math.PI * track.radius) / 2).y > 0);
+  world.water.dispose();
+  world.reflection.dispose();
+});
+
+test('waterfalls, lava, rushes and lilies animate with the clock and stay fixed during a paused orbit', () => {
+  for (const [name, feature, attribute] of [
+    ['Minnow', 'Cascade', 'color'],
+    ['Basalt', 'Lava', 'color'],
+    ['Sedge', 'Grasses', 'position'],
+    ['Wisp', 'Lilies', 'position'],
+  ]) {
+    const { build, track, view } = habitats.get(name);
+    const world = build({ lookout: null }, true);
+    const values = world.scene.getObjectByName(feature).geometry.attributes[attribute].array;
+    const f = behaviour(track).tick(0, 1);
+    const draw = (time, yaw) =>
+      world.update({ ...f, time }, 100, new T.Vector3(0.82, 0.42, 0), { ...view, yaw }, 1.8);
+    draw(0, 0);
+    const initial = values.slice();
+    draw(1, 0);
+    assert.ok(
+      values.some((v, i) => Math.abs(v - initial[i]) > 0.0001),
+      name,
+    );
+    const held = values.slice();
+    draw(1, Math.PI);
+    assert.deepEqual(values, held);
+    draw(0, 0);
+    assert.deepEqual(values, initial);
+    world.water?.dispose();
+    world.reflection?.dispose();
+  }
+});
+
+test('ridge centres stay solid and the three open habitats retain long views', () => {
+  for (const [name, { track, build, title }] of habitats) {
+    if (!['Sky Ridge', 'Cinder Gorge', 'Reed Basin'].includes(title)) continue;
+    const { radius, bed } = track;
+    if (title === 'Sky Ridge') {
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        for (let r = 0; r <= radius; r += 0.3)
+          assert.ok(bed(r * Math.cos(a), radius + r * Math.sin(a)) > -0.4, name);
+      }
+    }
+    const world = build({}, true);
+    // Look just above the horizon from opposite sides of the path.
+    // A continuous perimeter of tall props would block most bearings.
+    const rays = new T.Raycaster();
+    rays.far = 30;
+    const obstacles = world.scene.children.filter(
+      (m) => m.isMesh && m !== world.dome && !m.material.transparent,
+    );
+    for (const d of [0, Math.PI * radius]) {
+      const start = track.route(d);
+      rays.ray.origin.set(start.x, start.y + 0.54, start.z);
+      let visible = 0;
+      for (let j = 0; j < 24; j++) {
+        const a = (j * Math.PI) / 12;
+        rays.ray.direction.set(Math.cos(a), 0.06, Math.sin(a)).normalize();
+        if (!rays.intersectObjects(obstacles, false).length) visible++;
+      }
+      assert.ok(visible >= 12, name + ' has only ' + visible + ' open bearings');
+    }
+    world.water?.dispose();
+    world.reflection?.dispose();
+  }
+});
