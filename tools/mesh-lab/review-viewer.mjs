@@ -2,7 +2,7 @@ import { sharedSurface } from './shared-surface.mjs';
 import { cpuStudio } from './review-cpu.mjs';
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../../mobile/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { applyLayer, growthAt, maxPercent, shareMotion } from './review-growth.mjs';
+import { applyLayer, drawAtScale, frameGrowth, growthAt, maxPercent, shareMotion } from './review-growth.mjs';
 
 const landmarks = [[0, 'Hatchling'], [50, 'Juvenile'], [100, 'Adult'], [maxPercent, 'Limit']];
 const poses = ['Still', 'Idle', 'Walk'];
@@ -53,7 +53,7 @@ function webglStudio(canvas) {
   sun.position.set(2.2, 3, 1.65);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024,1024);
-  Object.assign(sun.shadow.camera, {left:-1.35,right:1.35,top:1.35,bottom:-1.35,near:.1,far:8});
+  Object.assign(sun.shadow.camera, {left:-2.25,right:2.25,top:2.25,bottom:-2.25,near:.1,far:8});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = .003;
   sun.shadow.bias = -.0002;
@@ -142,16 +142,11 @@ function studio(canvas, rigs, engine, software) {
       previousWidth = width;
       previousHeight = height;
     }
-    const {scale,blend,layers} = growthAt(state.percent);
-    const {yaw,pitch,zoom} = state;
-    camera.aspect = width/height;
-    camera.updateProjectionMatrix();
-    const target = new T.Vector3(.055, .30, 0);
-    const distance = Math.max(1.6, 2.55 / camera.aspect) / (Math.tan(camera.fov*Math.PI/360)*2);
-    camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
-      .multiplyScalar(distance / zoom / scale).add(target);
-    camera.lookAt(target);
-    camera.updateMatrixWorld();
+    const growth = growthAt(state.percent);
+    const {scale,blend,layers} = growth;
+    const reference = frameGrowth(camera,growth,state,width,height);
+    canvas.parentElement.style.setProperty('--reference', reference/width*100+'%');
+    const draw = (i,rig) => drawAtScale(rig,scale,()=>engine.draw(i,rig,camera));
     if (mode !== state.mode) {
       mode = state.mode;
       for (const {mixer,actions} of rigs) {
@@ -162,7 +157,7 @@ function studio(canvas, rigs, engine, software) {
     if (state.shared) {
       if (!rigs.shared) throw Error('Shared skin missing. Rebuild the review assets.');
       rigs.shared.pose(state.percent,state.mode,state.time);
-      engine.draw(0,rigs.shared,camera);
+      draw(0,rigs.shared);
       engine.finish(0);
       return;
     }
@@ -175,7 +170,7 @@ function studio(canvas, rigs, engine, software) {
       ? shareMotion(rigs[layers[0].age].mesh,rigs[layers[1].age].mesh,layers[0].next)
       : null;
     try {
-      layers.forEach((layer,i)=>engine.draw(i,rigs[layer.age],camera));
+      layers.forEach((layer,i)=>draw(i,rigs[layer.age]));
       engine.finish(blend);
     } finally {
       restore?.();
@@ -201,7 +196,7 @@ function mount(panel) {
   for (const button of method.querySelectorAll('button')) {
     button.onclick = () => {
       state.shared = button.dataset.method === 'shared';
-      seek(Math.min(state.percent, state.shared ? 100 : maxPercent));
+      seek(state.percent);
     };
   }
   const marks = find('.rig-marks');
@@ -219,20 +214,21 @@ function mount(panel) {
   motion.onchange = () => {state.mode = motion.value;state.time = 0;request();};
   let render, started = false, visible = false, pending = 0, last = 0, playing = false;
   function update() {
-    slider.max = state.shared ? 100 : maxPercent;
-    marks.lastElementChild.hidden = state.shared;
+    slider.max = maxPercent;
     for (const b of method.querySelectorAll('button'))
       b.setAttribute('aria-pressed',String((b.dataset.method === 'shared') === state.shared));
     if (pilot) find('fieldset p').textContent = state.shared
-      ? 'One continuous skin through adulthood. Switch to Original to compare at this angle and age.'
-      : 'Original age meshes. Growth beyond 100% is only available here.';
+      ? 'One continuous skin. The camera pulls back as your Komodo grows.'
+      : 'Original age meshes. Switch to Shared skin to compare at this angle and age.';
     slider.value = state.percent;
     const percent = Number(state.percent.toFixed(1))+'%';
     const label = landmarks.find(([v])=>v===state.percent)?.[1] ??
       (state.percent < 50 ? 'Growing to juvenile' : state.percent < 100 ? 'Growing to adult' : 'Beyond adult');
+    const length = growthAt(state.percent).meters.toFixed(2)+' m';
+    find('.rig-length').textContent = length;
     find('output').textContent = percent;
     find('.rig-age').textContent = label;
-    slider.setAttribute('aria-valuetext',label+' · '+percent);
+    slider.setAttribute('aria-valuetext',label+' · '+percent+' · '+length);
     [...marks.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(landmarks[i][0]===state.percent)));
     play.textContent = playing ? 'Pause growth' : state.percent === Number(slider.max) ? 'Replay growth' : 'Play growth';
   }

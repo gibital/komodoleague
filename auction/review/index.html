@@ -69,6 +69,7 @@
         <div class="rig-stage">
           <canvas tabindex="0"></canvas>
           <p class="rig-status" role="status">Preparing the 3D preview…</p>
+          <div class="rig-reference" aria-hidden="true">40 cm</div>
           <div class="rig-camera">
             <button type="button" data-zoom="0.8" aria-label="Zoom out">−</button>
             <button type="button" data-zoom="1.25" aria-label="Zoom in">+</button>
@@ -76,7 +77,8 @@
           </div>
         </div>
         <fieldset disabled>
-          <div class="kicker">3D evolution</div>
+          <div class="line"><div class="kicker">3D evolution</div>
+            <span class="rig-length" title="Approximate nose-to-tail length"></span></div>
           <div class="rig-method" hidden>
             <button type="button" data-method="shared">Shared skin</button>
             <button type="button" data-method="original">Original</button>

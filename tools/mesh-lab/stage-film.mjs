@@ -1,3 +1,4 @@
+import {growthAt} from './review-growth.mjs';
 import {once} from 'node:events';
 import {openStages,pathFor} from './stage-motion.mjs';
 import {adultIris} from './stage-iris.mjs';
@@ -15,9 +16,11 @@ let maxError=0;
 async function frame(step,i,detail=0){
  const {layers,t,error}=pose(step,i/30,kind==='shapes'?'still':'idle');
  maxError=Math.max(error,maxError);
- const p=step.progress,size=.52+.195*p+.105*Math.max(0,p-2);
+ const p=step.progress,{scale,pullback}=growthAt(p*50);
+ const size=kind==='shapes'?1:scale;
+ const distance=(3.32-1.25*detail)*(kind==='shapes'?1:pullback);
  const yaw=.58+.115*Math.sin(i*Math.PI/360)+detail*.27;
- await send(new Float32Array([yaw,.155,3.32-1.25*detail,(.14+.044*p+.34*detail)*size,(.34+.10*detail)*size,0,0,t*t*(3-2*t)]));
+ await send(new Float32Array([yaw,.155,distance,(.14+.044*p+.34*detail)*size,(.34+.10*detail)*size,0,0,t*t*(3-2*t)]));
  await send(new Uint32Array([layers.length]));
  for(const {index,out} of layers){
   if(kind!=='shapes')for(let k=0;k<out.length;k+=15)for(let d=0;d<3;d++)out[k+d]*=size;

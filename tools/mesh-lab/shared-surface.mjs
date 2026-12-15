@@ -1,11 +1,14 @@
 import {Bone, BufferAttribute, Matrix4, Quaternion, Scene, Skeleton, SkinnedMesh, Vector3}
   from '../../mobile/node_modules/three/build/three.module.js';
 
+import {maxPercent} from './review-growth.mjs';
+
 // Keep the adult's UVs, skin weights, material and rest pose throughout.
 // Only the two younger shapes and their low-frequency tints need fitting.
 export function sharedSurface(rigs,data){
   const base=rigs[2].mesh, geometry=base.geometry.clone();
-  geometry.morphAttributes={position:[base.geometry.morphAttributes.position[base.morphTargetDictionary.still]]};
+  geometry.morphAttributes={position:['still','beyond'].map(key=>
+    base.geometry.morphAttributes.position[base.morphTargetDictionary[key]])};
   const material=base.material.clone();
   material.vertexColors=true;
   const mesh=new SkinnedMesh(geometry,material);
@@ -79,12 +82,13 @@ export function sharedSurface(rigs,data){
   }
   let last=-1;
   function pose(percent,mode,time){
-    if(!Number.isFinite(percent)||percent<0||percent>100)throw Error('Outside shared surface range');
-    const a=percent<50?0:1,b=a+1,t=percent/50-a;
+    if(!Number.isFinite(percent)||percent<0||percent>maxPercent)throw Error('Outside shared surface range');
+    const a=percent<50?0:1,b=a+1,t=Math.min(100,percent)/50-a;
     const f=t*t*(3-2*t);
     const maturity=a===1?f:0;
     mesh.morphTargetInfluences[0]=mode==='Still'?maturity:0;
-    if(percent!==last){
+    mesh.morphTargetInfluences[1]=Math.max(0,percent-100)/(maxPercent-100);
+    if(Math.min(percent,100)!==last){
       const pa=stages[a],pb=stages[b],ca=pigment[a],cb=pigment[b];
       for(let i=0;i<n;i++){
         position.array[i]=pa[i]+(pb[i]-pa[i])*f;
@@ -100,15 +104,15 @@ export function sharedSurface(rigs,data){
           normal.getY(i)*(1-maturity)+authored.getY(i)*maturity,
           normal.getZ(i)*(1-maturity)+authored.getZ(i)*maturity);
       }
-      last=percent;
+      last=Math.min(percent,100);
     }
     for(const age of transfer.size?[0,1,2]:[a,b]){
       rigs[age].mixer.setTime(time);
       rigs[age].scene.updateMatrixWorld(true);
     }
     for(const [i,bone] of bones.entries()){
-      bone.matrixAutoUpdate=percent!==100;
-      if(percent===100){
+      bone.matrixAutoUpdate=percent<100;
+      if(percent>=100){
         const source=sources[2][i];
         bone.matrix.multiplyMatrices(source.bone.matrixWorld,source.inverse);
       }else if(mode==='Still'){

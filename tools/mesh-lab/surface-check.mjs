@@ -3,7 +3,7 @@ import {AnimationMixer,MeshBasicMaterial,PerspectiveCamera} from '../../mobile/n
 import {GLTFLoader} from '../../mobile/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import {sharedSurface} from './shared-surface.mjs';
 import {rasterize,blendLayers} from './review-cpu.mjs';
-import {growthAt,applyLayer,shareMotion} from './review-growth.mjs';
+import {drawAtScale,frameGrowth,growthAt,maxPercent,applyLayer,shareMotion} from './review-growth.mjs';
 import {execFileSync} from 'node:child_process';
 
 export async function decode(name){
@@ -22,7 +22,7 @@ export async function decode(name){
   return {shared,rigs};
 }
 
-export function renderCheck({shared,rigs},width=600,height=320,skin=false){
+export function renderCheck({shared,rigs},width=600,height=320,skin=false,lifeSize=false){
   const camera=new PerspectiveCamera(27,width/height,.05,26);
   const skins=new Map();
   let active;
@@ -49,7 +49,8 @@ export function renderCheck({shared,rigs},width=600,height=320,skin=false){
     return image.data;
   }
   return function frame(percent,original=false,yaw=0,mode='Still',time=0,centered=true,pitch=.12){
-    const {layers,blend}=growthAt(percent);
+    const growth=growthAt(percent);
+    const {layers,blend}=growth;
     if(mode!==active){
       for(const {mixer,animations} of rigs){
         mixer.stopAllAction();
@@ -57,11 +58,17 @@ export function renderCheck({shared,rigs},width=600,height=320,skin=false){
       }
       active=mode;
     }
-    const distance=Math.max(2.5,4.35*height/width);
-    const offset=original&&centered?shared.origins[layers[0].age]:0;
-    camera.position.set(Math.sin(yaw)*Math.cos(pitch)*distance,.3+Math.sin(pitch)*distance,offset+Math.cos(yaw)*Math.cos(pitch)*distance);
-    camera.lookAt(0,.3,offset);camera.updateMatrixWorld();
-    if(!original){shared.pose(percent,mode,time);return render(shared.mesh)}
+    if(lifeSize){
+      frameGrowth(camera,lifeSize==='fixed'?growthAt(maxPercent):growth,{yaw,pitch},width,height);
+    }else{
+      // Fixed magnification for measuring the unscaled source silhouettes.
+      const distance=Math.max(2.5,4.35*height/width);
+      const offset=original&&centered?shared.origins[layers[0].age]:0;
+      camera.position.set(Math.sin(yaw)*Math.cos(pitch)*distance,.3+Math.sin(pitch)*distance,offset+Math.cos(yaw)*Math.cos(pitch)*distance);
+      camera.lookAt(0,.3,offset);camera.updateMatrixWorld();
+    }
+    const draw=rig=>lifeSize?drawAtScale(rig,growth.scale,()=>render(rig.mesh)):render(rig.mesh);
+    if(!original){shared.pose(percent,mode,time);return draw(shared)}
     for(const layer of layers){
       const {mesh,mixer,scene}=rigs[layer.age];
       mixer.setTime(time);
@@ -69,7 +76,7 @@ export function renderCheck({shared,rigs},width=600,height=320,skin=false){
       scene.updateMatrixWorld(true);
     }
     const restore=mode!=='Still'&&layers.length===2?shareMotion(rigs[layers[0].age].mesh,rigs[layers[1].age].mesh,layers[0].next):null;
-    const [left,right]=layers.map(l=>{const r=rigs[l.age];r.scene.updateMatrixWorld(true);return render(r.mesh)});
+    const [left,right]=layers.map(l=>{const r=rigs[l.age];r.scene.updateMatrixWorld(true);return draw(r)});
     restore?.();
     if(right)blendLayers(left,right,blend);
     return left;

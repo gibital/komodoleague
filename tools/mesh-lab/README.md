@@ -14,7 +14,7 @@ The first 20 entries, from Pumice through Amber, each have separate hatchling, j
 
 ### Shared skin pilot
 
-[Compare the four pilots](http://127.0.0.1:4198/review/index.html#surfaces). The selector keeps the current camera and age through 100%. Switching from above adulthood clamps to 100%. The original mode still reaches 132.5%. This experiment runs only in the reviewer and the comparison reel.
+[Compare the four pilots](http://127.0.0.1:4198/review/index.html#surfaces). Both modes preserve the current camera and age up to 132.5%. After 100% they use the same adult extrapolation. This experiment runs only in the reviewer and the comparison reel.
 
 After building the review, run these offline checks from the repository root.
 
@@ -30,7 +30,16 @@ The catalog’s `surface` flag adds a shared mesh to the bundle. Each adult supp
 
 If a rear joint is unusually low and behind the hip-to-ankle line, the solver estimates the knee from the leading edge of the upper leg. When the juvenile bend opposes both other ages, the viewer interpolates that limb's motion between the two compatible clips. The juvenile still supplies its shape and stance. Skitter's regression test tracks skin around both knees at 21 growth points and 24 stride phases.
 
-The adult's spots, stripes and iris detail stay on the same vertices. The earlier textures contribute smooth regional color changes. Early shapes and markings can differ from their original rigs, especially around the digits, eyes and curved tails. The color adjustment and ground correction fade out by 100%, where position, normals, motion and material follow the original adult. The reel uses a fixed camera distance to isolate changes in proportions. The interactive page also applies the game's size curve.
+The adult's spots, stripes and iris detail stay on the same vertices. The earlier textures contribute smooth regional color changes. Early shapes and markings can differ from their original rigs, especially around the digits, eyes and curved tails. The color adjustment and ground correction fade out by 100%, where position, normals, motion and material follow the original adult. The viewer and replays apply one size curve to the normalized rig after posing it. The displayed length is a design target based on the nominal 1.9-unit span. Tail curvature, stance and the extra adult deformation can change the measured span. The 40 cm bar shows scale at the camera target. The camera pulls back smoothly to keep the hatchling visible.
+
+| Development | Approximate length | Scale from hatch |
+| --- | ---: | ---: |
+| Hatchling at 0% | 0.40 m | 1× |
+| Juvenile at 50% | 1.40 m | 3.5× |
+| Adult at 100% | 2.40 m | 6× |
+| Fictional limit at 132.5% | 3.60 m | 9× |
+
+Pass `--size` after the animal name in the reel command to compare the shared skin at a fixed distance with the moving camera through 132.5%. The standard reel compares the original and shared skins through 100%. The separate shape grid keeps all ages at the same scale for inspecting anatomy.
 
 ### How original ages line up
 

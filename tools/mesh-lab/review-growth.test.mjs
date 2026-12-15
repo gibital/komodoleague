@@ -37,6 +37,9 @@ function checkSoftwarePose(mesh) {
 
 test('the growth slider is reversible across all landmarks and stops at the solver limit', () => {
   assert.equal(maxPercent, 132.5);
+  for(const [p,meters] of [[0,.4],[50,1.4],[100,2.4],[maxPercent,3.6]]){
+    assert.ok(Math.abs(growthAt(p).meters-meters)<1e-10);
+  }
   for (const p of [-1, NaN, Infinity, maxPercent + .1]) assert.throws(() => growthAt(p));
   const ages = [0, 50, 100, maxPercent].map(p => growthAt(p).layers.map(layer => layer.age));
   assert.deepEqual(ages, [[0],[1],[2],[2]]);
@@ -44,7 +47,12 @@ test('the growth slider is reversible across all landmarks and stops at the solv
   for (let i = 0; i <= maxPercent * 10; i++) {
     const state = growthAt(i/10);
     assert.ok(state.blend >= 0 && state.blend <= 1);
-    if (i) assert.ok(state.scale > growthAt((i-1)/10).scale);
+    if(i){
+      const last=growthAt((i-1)/10);
+      assert.ok(state.scale>last.scale);
+      assert.ok(state.pullback>last.pullback);
+      assert.ok(state.scale/state.pullback>last.scale/last.pullback);
+    }
   }
 });
 

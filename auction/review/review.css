@@ -408,6 +408,29 @@ body:has(dialog[open]) {
   padding: 0 12px;
   pointer-events: none;
 }
+.rig-length {
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.rig-reference {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  font: 600 12px/1.5 system-ui, sans-serif;
+  color: #e7efd7;
+  pointer-events: none;
+  width: var(--reference, 0%);
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #02120d;
+}
+.rig-reference::after {
+  content: "";
+  display: block;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1px 2px;
+}
 .rig-camera {
   position: absolute;
   right: 14px;

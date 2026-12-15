@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Vector3} from '../../mobile/node_modules/three/build/three.module.js';
+import {Box3,PerspectiveCamera,Vector3} from '../../mobile/node_modules/three/build/three.module.js';
 import {playable,inspect} from './anatomy.mjs';
-import {applyLayer} from './review-growth.mjs';
+import {applyLayer,drawAtScale,frameGrowth,growthAt,maxPercent} from './review-growth.mjs';
 import {decode,renderCheck,mismatch} from './surface-check.mjs';
 import {surfaceRigs} from './review-roster.mjs';
 
@@ -36,7 +36,7 @@ for(const name of surfaceRigs){
       for(let i=0;i<count;i+=23)out.push(...mesh.getVertexPosition(i,p).toArray());
       return out;
     };
-    assert.throws(()=>shared.pose(101,'Still',0));
+    assert.throws(()=>shared.pose(maxPercent+.01,'Still',0));
     assert.equal(scene.children.filter(o=>o.isMesh).length,1);
     for(const mode of ['Still','Idle','Walk']){
       for(const r of rigs){
@@ -74,6 +74,40 @@ for(const name of surfaceRigs){
     }
     assert.ok(points.every(([x,y],i)=>uv.getX(i)===x&&uv.getY(i)===y));
     assert.ok(mesh.geometry.attributes.color.array.every(x=>x>0&&Number.isFinite(x)));
+  });
+  test(name+' grows the same skull landmarks in world space and in the default view',async()=>{
+    const {shared,rigs}=await decode(name);
+    const camera=new PerspectiveCamera(27,1,.05,26);
+    const position=rigs[2].mesh.geometry.attributes.position;
+    // Select once on the adult, avoiding the forefeet below the muzzle.
+    const indices=Array.from({length:position.count},(_,i)=>i);
+    const tip=Math.max(...indices.map(i=>position.getX(i)));
+    const skull=indices.filter(i=>position.getX(i)>tip-.2&&position.getY(i)>.31);
+    assert.ok(skull.length>100);
+    const point=new Vector3();
+    let previous;
+    for(let pct=0;pct<=100;pct++){
+      const growth=growthAt(pct);
+      frameGrowth(camera,growth,{yaw:.64,pitch:.17},800,430);
+      shared.pose(pct,'Still',0);
+      const world=new Box3(),screen=new Box3();
+      drawAtScale(shared,growth.scale,()=>{
+        for(const i of skull){
+          shared.mesh.getVertexPosition(i,point).applyMatrix4(shared.mesh.matrixWorld);
+          world.expandByPoint(point);
+          screen.expandByPoint(point.project(camera));
+        }
+      });
+      const dims=[...world.getSize(new Vector3()).toArray(),...screen.getSize(new Vector3()).toArray().slice(0,2)];
+      if(previous)assert.ok(dims.every((x,i)=>x>previous[i]),'head shrank at '+pct+'%');
+      previous=dims;
+    }
+    const frame=renderCheck({shared,rigs},480,290,false,true);
+    for(const pct of [100,115,maxPercent]){
+      for(const mode of ['Still','Walk']){
+        assert.deepEqual(frame(pct,false,.64,mode,.4),frame(pct,true,.64,mode,.4));
+      }
+    }
   });
   test(name+' maintains lower limb thickness on both sides',async()=>{
     const {shared}=await decode(name);
