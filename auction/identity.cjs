@@ -33,7 +33,7 @@ class Identity {
       '',
       'Sign in to Komodo League for this simulated auction. No transfer or transaction.',
       '',
-      'URI: ' + origin + '/?room=' + room,
+      'URI: ' + origin + '/?season=' + room,
       'Version: 1',
       'Chain ID: solana:devnet',
       'Nonce: ' + randomBytes(24).toString('hex'),

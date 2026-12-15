@@ -180,6 +180,7 @@ function market() {
   p.time(1000);
   p.open(bid);
   p.settle(bid);
+  p.time(p.close + 3 * 86400);
   const state = () => seats.inspect(p, p.address(owner, 0));
   return { p, owner, bid, state };
 }

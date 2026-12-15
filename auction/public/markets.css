@@ -1,0 +1,149 @@
+.preparing .league-note { display: none; }
+.preparing .vault-layout { display: block; }
+.preparing #seat-card { display: flex; align-items: center; margin-bottom: 16px; background: var(--pine); color: var(--paper); }
+.preparing #seat-card .portrait img { width: 112px; height: 88px; object-fit: contain; }
+.preparing #seat-card .card-info { flex: 1; display: flex; align-items: center; gap: 18px; justify-content: space-between; }
+.preparing #seat-card .amounts { color: var(--paper); padding: 0; font-size: 1rem; gap: 12px; }
+.preparing #seat-card .owner, .preparing #seat-card .card-info strong { display: none; }
+.preparing .portrait img { object-fit: contain; }
+.preparing #trade-body {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 362px;
+  align-items: start;
+  gap: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#market-browser, #builder, #research {
+  background: #fffcf4;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+#market-browser { padding: 20px 0 12px; }
+#market-browser > :is(.plan-header,.picker-tools,#source,#market-tabs) { padding-inline: 18px; }
+.plan-header { flex-wrap: wrap; gap: 6px; }
+#market-browser h3 { margin: 0; font: 600 2.15rem/1 var(--serif); }
+#matches, #selection-count { color: var(--muted); }
+#source { font-size: .81rem; color: var(--muted); margin: 12px 0 0; }
+#source summary { cursor: pointer; font-weight: 600; }
+.picker-tools { display: flex; gap: 8px; margin: 16px 0 10px; }
+.picker-tools input, .coin-weight input:not([type=range]), #trade-body select {
+  font: inherit;
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 8px;
+  background: white;
+  border: 1px solid var(--rule);
+}
+.picker-tools input { text-align: left; }
+#trade-body select { min-width: 0; max-width: 48%; }
+#trade-body :is(#copy-seat,#to) { max-width: 100%; }
+#trade-body #to { width: 100%; }
+#trade-body #copy-seat { font-size: .85rem; }
+#trade-body .winning-seat { max-height: 328px; overflow: auto; }
+#trade-body .winning-seat .row { flex-wrap: wrap; overflow-wrap: anywhere; gap: 4px 8px; }
+#trade-body .winning-seat .row strong { white-space: normal; }
+.market-tabs { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 10px; }
+.market-tabs button, #actions button, .pin {
+  flex: none;
+  font-size: .8rem;
+  border-radius: 16px;
+  padding: 5px 10px;
+  min-height: 32px;
+  background: #edf0e5;
+}
+.market-tabs [aria-pressed=true], .pin[aria-pressed=true] { background: var(--pine); color: var(--lime); }
+#candidates { max-height: min(66vh,680px); overflow: auto; border-block: 1px solid var(--rule); }
+#candidates table { min-width: 100%; border-spacing: 0; font-size: .83rem; white-space: nowrap; text-align: right; }
+#candidates th, #candidates td { padding: 0 9px; background: #fffcf4; }
+#candidates th { position: sticky; top: 0; background: #e6eadf; z-index: 2; color: var(--muted); font-size: .76rem; }
+#candidates th button { white-space: nowrap; min-height: 38px; }
+#candidates th[aria-sort]:not([aria-sort=none]) { color: var(--ink); font-weight: 700; }
+#candidates td { border-bottom: 1px solid #e7e8df; }
+#candidates tr.picked td { background: #eff6df; }
+#candidates tr:hover td { background: #e9efd9; }
+#candidates :is(th,td):nth-child(2) { position: sticky; left: 0; text-align: left; box-shadow: 1px 0 var(--rule); }
+#candidates :is(th,td):last-child { position: sticky; right: 0; text-align: center; box-shadow: -1px 0 var(--rule); }
+#candidates th:is(:nth-child(2),:last-child) { z-index: 3; }
+#candidates :is(th,td):first-child { padding: 0 2px 0 6px; text-align: center; }
+.star { font-size: 1.2rem; width: 30px; color: #657b69; }
+.star[aria-pressed=true] { color: #995c10; }
+.market-name { text-align: left; font-size: .88rem; font-weight: 650; }
+.market-name small { display: block; max-width: 112px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: var(--muted); font-weight: 430; }
+.candidate { width: 36px; min-height: 36px; border-radius: 50%; background: #e4ecde; font-size: 1.2rem; }
+.candidate[aria-pressed=true] { background: var(--pine); color: var(--lime); }
+.candidate:hover:not(:disabled) { background: var(--lime); color: var(--pine); }
+#empty-markets { padding: 0 18px; }
+#candidates svg { display: block; width: 78px; }
+#research { padding: 20px; }
+#research h3 { font-size: 1.7rem; overflow-wrap: anywhere; }
+#research .price-line svg { width: 100%; display: block; }
+#research output { font-size: .88rem; }
+#research dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: .9rem; }
+#research dd { margin: 0; text-align: right; font-weight: 600; }
+#research code { display: block; overflow-wrap: anywhere; margin: 6px 0 12px; }
+#research p { font-size: .85rem; }
+#builder { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow: auto; }
+#drawer { display: none; }
+#editor { padding: 16px; }
+#editor .plan-header { font-size: .92rem; }
+#editor .label { padding: 0; }
+#budget { font-size: 1.2rem; }
+#actions { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
+#actions button { padding-inline: 9px; }
+#actions :is(#undo,#redo) { font-size: 1rem; padding-block: 1px; min-width: 32px; }
+.mix { display: flex; overflow: hidden; height: 9px; border-radius: 8px; background: var(--rule); margin: 10px 0; }
+.mix i { height: 100%; margin: 0; border-radius: 0; background: #356648; border-right: 1px solid var(--paper); }
+.mix i:nth-child(3n+2) { background: #99c96a; }
+.mix i:nth-child(3n) { background: #ce914e; }
+#weights { max-height: clamp(130px,33dvh,380px); overflow: auto; }
+.coin-weight {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto 68px 12px 50px 24px;
+  gap: 3px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: .8rem;
+}
+.coin-weight strong { overflow-wrap: anywhere; }
+.coin-weight small { font-size: .75rem; }
+.coin-weight .pin { font-size: .72rem; padding-inline: 2px; }
+.coin-weight .remove { font-size: 1.2rem; min-height: 34px; padding: 0; }
+.coin-weight input:not([type=range]) { padding: 6px 4px; }
+#trade-body input[type=range] { grid-column: 1 / -1; margin: 0; accent-color: var(--pine); cursor: pointer; }
+#editor p { font-size: .8rem; margin: 8px 0; }
+#editor #plan-rules { margin-bottom: 0; }
+#editor #save-plan { margin-top: 0; }
+@media (max-width: 940px) {
+  .preparing #trade-body { display: block; padding-bottom: 64px; }
+  .preparing #seat-card .card-info { display: block; padding: 10px; }
+  .preparing #seat-card .amounts { font-size: .8rem; gap: 4px; }
+  .preparing #seat-card .portrait img { width: 78px; }
+  #candidates { max-height: 64dvh; }
+  #builder {
+    position: fixed; z-index: 8; top: auto; bottom: 0; left: 0; right: 0; border-radius: 16px 16px 0 0;
+    max-height: 78dvh; padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -8px 28px #10241a24;
+  }
+  #drawer { position: sticky; top: 0; z-index: 1; display: block; width: 100%; font-size: .9rem; background: var(--pine); color: var(--lime); min-height: 50px; }
+  #builder:not(.expanded) #editor { display: none; }
+  #editor { padding: 12px; }
+  #weights { max-height: 24dvh; }
+  #trade-body #group { max-width: 42%; }
+  #market-browser > :is(.plan-header,.picker-tools,#source,#market-tabs) { padding-inline: 10px; }
+  #candidates td, #candidates th { padding-inline: 6px; }
+  .market-name small { max-width: 84px; }
+  .coin-weight { grid-template-columns: minmax(0,1fr) auto 65px 12px 44px 22px; }
+  #preparation { padding: 16px; gap: 10px; }
+  #trade-body select, .picker-tools input { font-size: 1rem; }
+}
+
+.sandbox .flex, .sandbox .tools { flex-wrap: wrap; }
+#editor #save-plan { position: sticky; bottom: 0; }
+#editor .profile { cursor: pointer; font-size: .84rem; margin-bottom: 6px; font-weight: 600; color: var(--pine); }
+.preparing #seat-card .portrait { background: radial-gradient(ellipse, var(--aura, transparent), transparent 72%); }
+.preparing #seat-card .portrait img { filter: drop-shadow(0 0 9px var(--aura, transparent)); transition: filter .3s; }
+@media (prefers-reduced-motion: reduce) { .preparing #seat-card .portrait img { transition: none; } }

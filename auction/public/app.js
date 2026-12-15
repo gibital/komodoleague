@@ -1,3 +1,5 @@
+import { showPortfolio, clearDrafts } from './portfolio.mjs';
+import { renderVote } from './referendum.mjs';
 import { wallets } from './wallet.mjs';
 import { parseTicks, seal } from './seal.mjs';
 const $ = (id) => document.getElementById(id);
@@ -36,10 +38,12 @@ async function request(action, body = {}) {
   const response = await fetch('/' + action, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ room: state?.room, ...body }),
+    body: JSON.stringify({ room: state?.room, ...body,
+      ...(action === 'state' && state?.catalog ? { knownCatalog: state.room } : {}) }),
   });
   const data = await response.json();
   if (!response.ok) throw Error(data.error || 'Please refresh.');
+  if (data.sameCatalog && state?.room === data.room) data.catalog = state.catalog;
   return data;
 }
 function accept(data) {
@@ -47,7 +51,9 @@ function accept(data) {
     throw Error('This tab is connected to an older rehearsal. Open the updated auction server.');
   const changed = state && state.phase !== data.phase;
   const signedOut = state?.identity && state.identity.address !== data.identity?.address;
+  if (state?.league?.preparing && !data.league?.preparing) clearDrafts();
   if (signedOut || state?.room !== data.room) {
+    clearDrafts();
     unsubscribe?.();
     unsubscribe = undefined;
     activeRoom = undefined;
@@ -63,7 +69,7 @@ function accept(data) {
 
   if (data.phase === 'closed' && changed) {
     filter = false;
-    history.replaceState(null, '', '?room=' + data.room);
+    history.replaceState(null, '', '?season=' + data.room);
     window.scrollTo(0, 0);
   }
 }
@@ -87,7 +93,7 @@ function start(room, bots = true, authResult, ref) {
     const data = await request(room ? 'join' : 'create', { room, bots, ref });
     accept(data);
     filter = false;
-    history.replaceState(null, '', '/?room=' + data.room + (room && data.league ? location.hash : ''));
+    history.replaceState(null, '', '/?season=' + data.room + (room && data.league ? location.hash : ''));
     modal.close();
     window.scrollTo(0, 0);
     if (authResult && !data.results) {
@@ -111,6 +117,20 @@ function tick() {
   if (!state) return;
   if (state.phase === 'closed') {
     $('timer').textContent = 'Settled';
+    if (state.league?.preparing) {
+      const current = state.time + Math.floor((Date.now() - baseTime) / 1000);
+      const countdown = deadline => {
+        const left = Math.max(0, deadline - current);
+        const days = Math.floor(left / 86400);
+        return (days ? days + 'd ' : '') +
+          [Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60]
+            .map(n => String(n).padStart(2, '0')).join(':');
+      };
+      const { vote, tradingStart } = state.league;
+      $('hatch-clock').textContent = countdown(tradingStart);
+      if (vote?.key) $('vote-clock').textContent = countdown(vote.deadline);
+      if (current >= (vote?.key ? vote.deadline : tradingStart)) refresh();
+    }
     return;
   }
   const deadline = state.close;
@@ -218,7 +238,7 @@ function inviteLink(bid, egg) {
   button.id = 'copy-referral';
   button.textContent = 'Copy referral link';
   const url = new URL('/', location.origin);
-  url.searchParams.set('room', state.room);
+  url.searchParams.set('season', state.room);
   url.searchParams.set('ref', bid.invite);
   button.onclick = async () => {
     try {
@@ -351,7 +371,7 @@ function portrait(card, entry, receipt) {
   const { id, returnPpm, rank, value } = entry;
   const egg = state.eggs[id];
   const result = state.results[id];
-  const stage = entry.growth < 50 ? 'hatchling' : entry.growth < 100 ? 'juvenile' : 'adult';
+  const stage = state.league.preparing ? 'egg' : entry.growth < 50 ? 'hatchling' : entry.growth < 100 ? 'juvenile' : 'adult';
   if (!card.firstChild) {
     card.className = 'competitor';
     card.innerHTML =
@@ -360,24 +380,24 @@ function portrait(card, entry, receipt) {
       '<span class="row amounts"><span></span><span></span></span><span class="row owner"><span></span><span></span></span></span>';
   }
   const img = card.querySelector('img');
-  const path = '/portraits/' + egg.name.toLowerCase() + '-' + stage + '.webp?room=' + state.room;
+  const path = state.league.preparing ? egg.image : '/portraits/' + egg.name.toLowerCase() + '-' + stage + '.webp?room=' + state.room;
   if (img.getAttribute('src') !== path) {
     img.className = stage;
     img.src = path;
     img.alt = egg.name + ' · ' + stage;
   }
-  card.querySelector('b').textContent = '#' + rank;
+  card.querySelector('b').textContent = state.league.preparing ? lot(id) : '#' + rank;
   card.querySelector('.creature').textContent = egg.name;
   const performance = card.querySelector('strong');
   performance.className = returnPpm < 0 ? 'negative' : returnPpm > 0 ? 'positive' : '';
-  performance.textContent = (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
+  performance.textContent = state.league.preparing ? 'Unhatched' : (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
   card.querySelector('.amounts span').textContent = 'Start · ' + sol(result.trading);
   card.querySelector('.amounts span:last-child').textContent = usdc(value);
   const owner = card.querySelector('.owner span');
   owner.title = result.winner;
   owner.textContent = (result.xHandle ? '@' + result.xHandle + ' · ' : '') + short(result.winner);
   card.querySelector('.owner span:last-child').textContent = receipt
-    ? (state.models ? 'Result & 3D ↗' : 'Result ↗') : lot(id);
+    ? (state.models && !state.league.preparing ? 'Result & 3D ↗' : 'Result ↗') : lot(id);
   if (receipt) card.onclick = () => showLot(id);
 }
 
@@ -423,13 +443,29 @@ function showModel(entry, vault) {
 }
 
 function renderLeague() {
-  const { hour, rate, board } = state.league;
+  const { hour, rate, board, preparing } = state.league;
   const owned = seats();
   const requested = owned.find((b) => location.hash === '#vault-' + b.id);
   const seat = requested ?? (location.hash === '#standings' ? null : owned[0]);
   const hash = seat ? '#vault-' + seat.id : '#standings';
   if (location.hash !== hash) history.replaceState(null, '', hash);
-  const changed = activeRoom !== state.room || visibleSeat !== seat?.id;
+  const changed = activeRoom !== state.room || visibleSeat !== seat?.id ||
+    $('preparation').hidden === preparing;
+  $('preparation').hidden = !preparing;
+  $('league').classList.toggle('preparing', preparing);
+  if (state.league.vote?.cap && $('confirm-reveal') && modal.open) modal.close();
+  renderVote(state, seat, (seal, status) => run(async () => {
+    try {
+      accept(await request('vote', await seal()));
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }));
+  $('hatch-note').textContent = 'Three days to select coins. ' +
+    (state.league.daySeconds === 60 ? 'That’s three minutes here. ' : '') +
+    (state.market ? 'All saved portfolios lock together for 30 trading days. Untouched seats start equally split across SOL, USDC and SKR.' :
+      'This rehearsal lacks market fixtures. Selection and swaps are unavailable. All seats stay in SOL.');
+  if (!preparing && changed) modal.close();
   if (activeRoom !== state.room) {
     $('board').replaceChildren();
     const unclaimed = state.eggs.filter((e) => !state.results[e.id].awarded);
@@ -453,14 +489,17 @@ function renderLeague() {
   $('practice').hidden = !!state.identity || !state.canPractice;
   $('season-time').textContent =
     'Simulation · ' +
-    (hour === 720 ? 'Season complete' : 'Day ' + (Math.floor(hour / 24) + 1) + ' of 30 · Hour ' + hour);
+    (preparing ? 'Portfolio preparation' : hour === 720 ? 'Season complete' : 'Day ' + (Math.floor(hour / 24) + 1) + ' of 30 · Hour ' + hour);
   if (changed) {
-    $('league-title').innerHTML = seat ? 'Trading <em>vault</em>' : 'League <em>standings</em>';
+    $('league-title').innerHTML = preparing
+      ? (seat ? 'Choose <em>coins</em>' : 'Winning <em>eggs</em>')
+      : (seat ? 'Trading <em>vault</em>' : 'League <em>standings</em>');
     document.title = $('league-title').textContent + ' · Komodo League';
     $('league-nav').hidden = !owned.length;
-    $('league-nav').textContent = seat ? '← Standings' : 'My vault →';
+    $('league-nav').textContent = preparing ? (seat ? '← Winning eggs' : 'Choose coins →') :
+      seat ? '← Standings' : 'My vault →';
     $('league-nav').onclick = () => navigate(seat ? undefined : owned[0]?.id);
-    $('seats').hidden = owned.length < 2;
+    $('seats').hidden = !seat || owned.length < 2;
     $('seats').replaceChildren(
       ...owned.map((b) => {
         const button = document.createElement('button');
@@ -471,6 +510,11 @@ function renderLeague() {
       }),
     );
   }
+  if (preparing) [...$('seats').children].forEach((button, i) => {
+    const egg = owned[i];
+    button.textContent = state.eggs[egg.id].name + (egg.vote?.choice ? ' · Voted' : '') +
+      (egg.revision ? ' · Saved' : '');
+  });
   $('access').textContent = owned.length
     ? (state.identity.practice ? 'Practice wallet' : 'Connected wallet') +
       ' · ' +
@@ -482,25 +526,41 @@ function renderLeague() {
       ? 'This wallet won no seats in this auction. You’re watching the league.'
       : state.canPractice
         ? 'You bid in this browser. Use your practice wallet to see your results and access any winning seats.'
-        : 'Auction closed. Connect your winning wallet to open your trading vault.';
+        : preparing ? 'Connect your winning wallet to choose coins for each egg.' : 'Auction closed. Connect your winning wallet to open your trading vault.';
   $('field-size').textContent = seat
     ? state.eggs[seat.id].name + ' · ' + lot(seat.id)
     : board.length
-      ? board.length + (board.length === 1 ? ' Komodo' : ' Komodos') + ' · Ranked by return'
+      ? preparing ? board.length + ' seats awarded' : board.length + (board.length === 1 ? ' Komodo' : ' Komodos') + ' · Ranked by return'
       : 'No eggs received bids. Select New auction to try again.';
   $('benchmark').textContent = '1 SOL = ' + usdc(rate) + ' · Simulated';
   const focus = seat?.id ?? (selected?.vault ? undefined : selected?.id);
-  showModel(board.find((row) => row.id === focus), !!seat);
+  showModel(preparing ? null : board.find((row) => row.id === focus), !!seat);
   if (seat) {
     portrait(
       $('seat-card'),
       board.find((row) => row.id === seat.id),
       false,
     );
-    const key = JSON.stringify([state.room, seat.id, seat.holdings, seat.canTrade]);
+    const key = JSON.stringify([state.room, seat.id, seat.holdings, seat.canTrade, preparing, seat.revision]);
     if (key !== tradeKey) {
       tradeKey = key;
-      tradePanel(state.eggs[seat.id]);
+      if (preparing) showPortfolio(state, seat, body => run(async () => {
+        $('save-plan').disabled = true;
+        $('plan-status').textContent = 'Saving to this vault…';
+        try { accept(await request('portfolio', body)); }
+        catch (error) {
+          $('save-plan').disabled = false;
+          $('plan-status').textContent = error.message;
+        }
+      }));
+      else tradePanel(state.eggs[seat.id]);
+    }
+    if (!preparing) {
+      for (const el of $('trade-body').querySelectorAll('[data-position]')) {
+        const symbol = el.dataset.position;
+        const scale = symbol === 'SOL' ? 1000000000n : symbol === 'USDC' ? 1000000n : 10000000n;
+        el.textContent = usdc(BigInt(seat.holdings[symbol]) * BigInt(seat.prices[symbol]) / scale);
+      }
     }
   } else {
     tradeKey = null;
@@ -576,6 +636,7 @@ function render() {
   $('brand').href = results ? '#standings' : '#top';
   // Keep the restart controls above a long standings table after settlement.
   if (results && $('league').previousElementSibling !== $('sandbox')) $('league').before($('sandbox'));
+  for (const node of document.querySelectorAll('.season-id')) node.textContent = 'Season ' + state.room.slice(0,6).toUpperCase();
   $('mode').textContent =
     'Simulated SOL · ' +
     (state.bots ? 'Includes simulated rivals' : 'Players only') +
@@ -669,7 +730,7 @@ function display(title, content, egg) {
   $('panel').innerHTML =
     (egg ? '<img class="feature" src="' + egg.image + '" alt="">' : '') +
     '<div class="copy"><span class="label">' +
-    (egg ? lot(egg.id) + ' · Season 01' : 'Komodo League') +
+    (egg ? lot(egg.id) + ' · Season ' + state.room.slice(0,6).toUpperCase() : 'Komodo League') +
     '</span><h2 id="dialogTitle">' +
     title +
     '</h2>' +
@@ -679,22 +740,23 @@ function display(title, content, egg) {
   modal.scrollTop = 0;
 }
 function tokenAmount(value, symbol) {
-  const decimals = symbol === 'SOL' ? 9 : 6;
+  const decimals = symbol === 'SOL' ? 9 : symbol === 'USDC' ? 6 : 7;
   const raw = String(value).padStart(decimals + 1, '0');
   return raw.slice(0, -decimals) + ('.' + raw.slice(-decimals)).replace(/\.?0+$/, '') + ' ' + symbol;
 }
 function tradePanel(egg) {
   const seat = state.mine.find((b) => b.id === egg.id);
+  const symbols = Object.keys(seat.holdings);
   const detail = seat.canTrade
-    ? '<p>The Jupiter router runs locally with two simulated Orca pools and practice prices. One minute represents a trading day.</p>' +
-      '<label for="from">Spend</label><div class="field"><select id="from"><option>SOL</option><option>USDC</option></select><input id="quantity" inputmode="decimal" autocomplete="off" aria-label="Amount to trade" placeholder="0.00"><button id="max" class="inline">Max</button></div>' +
-      '<div id="estimate" aria-live="polite"></div><button id="swap" class="submit">Preview swap</button>'
+    ? '<p>Your selected coins are locked for the season. Jupiter trades against simulated Orca pools.</p>' +
+      '<label for="from">Spend</label><div class="field"><select id="from"></select><input id="quantity" inputmode="decimal" autocomplete="off" aria-label="Amount to trade" placeholder="0.00"><button id="max" class="inline">Max</button></div>' +
+      '<label for="to">Receive</label><div class="field"><select id="to"></select></div>' +
+      '<div id="estimate"  aria-live="polite"></div><button id="swap" class="submit">Preview swap</button>'
     : '<p>Trading is closed or unavailable in this rehearsal. Your simulated funds are held in this egg’s vault.</p>';
   $('trade-body').innerHTML =
     '<span class="label">Vault balances</span>' +
     '<div class="winning-seat">' +
-    row('Wrapped SOL', tokenAmount(seat.holdings.SOL, 'SOL')) +
-    row('Simulated USDC', tokenAmount(seat.holdings.USDC, 'USDC')) +
+    symbols.map(s => row(tokenAmount(seat.holdings[s], s), '<span data-position="' + s + '"></span>')).join('') +
     '</div>' +
     '<p id="fill" role="status"></p>' +
     detail +
@@ -705,6 +767,7 @@ function tradePanel(egg) {
 
   if (!seat.canTrade) return;
   const side = $('from'),
+    destination = $('to'),
     input = $('quantity'),
     button = $('swap'),
     estimate = $('estimate');
@@ -714,10 +777,14 @@ function tradePanel(egg) {
     estimate.textContent = '';
     button.textContent = 'Preview swap';
   }
+  for (const symbol of symbols) side.add(new Option(symbol, symbol));
+  destination.onchange = reset;
   side.onchange = () => {
+    destination.replaceChildren(...symbols.filter(s => s !== side.value).map(s => new Option(s, s)));
     input.value = '';
     reset();
   };
+  side.onchange();
   input.oninput = reset;
   $('max').onclick = () => {
     input.value = tokenAmount(seat.holdings[side.value], side.value).split(' ')[0];
@@ -725,7 +792,7 @@ function tradePanel(egg) {
   };
   button.onclick = () =>
     run(async () => {
-      const digits = side.value === 'SOL' ? 9 : 6;
+      const digits = side.value === 'SOL' ? 9 : side.value === 'USDC' ? 6 : 7;
       const match = /^(\d{1,10})(?:[.,](\d+))?$/.exec(input.value.trim());
       const amount =
         match && (match[2] || '').length <= digits
@@ -736,9 +803,9 @@ function tradePanel(egg) {
         estimate.textContent = 'Enter a positive amount within this seat’s balance.';
         return;
       }
-      const out = side.value === 'SOL' ? 'USDC' : 'SOL';
-      const confirm = preview && preview.side === side.value && preview.amount === String(amount);
-      button.disabled = side.disabled = input.disabled = $('max').disabled = true;
+      const out = destination.value;
+      const confirm = preview && preview.side === side.value && preview.to === out && preview.amount === String(amount);
+      button.disabled = side.disabled = destination.disabled = input.disabled = $('max').disabled = true;
       try {
         if (confirm) {
           const data = await request('swap', { id: egg.id, key: preview.key });
@@ -753,7 +820,7 @@ function tradePanel(egg) {
                 'Swapped ' + tokenAmount(spent, side.value) + ' for ' + tokenAmount(received, out) + '.';
           }
         } else {
-          const data = await request('quote', { id: egg.id, amount: String(amount), side: side.value });
+          const data = await request('quote', { id: egg.id, amount: String(amount), side: side.value, to: out });
           preview = data.preview;
           estimate.innerHTML =
             row('Jupiter route', preview.route) +
@@ -766,7 +833,7 @@ function tradePanel(egg) {
         reset();
         estimate.textContent = error.message;
       } finally {
-        button.disabled = side.disabled = input.disabled = false;
+        button.disabled = side.disabled = destination.disabled = input.disabled = false;
         if (button.isConnected) $('max').disabled = false;
       }
     });
@@ -786,7 +853,8 @@ function showLot(id) {
           ? '<a class="inline" target="_blank" rel="noopener noreferrer" id="profile"></a>'
           : '') +
         row('Starting balance', sol(result.trading)) +
-        (b?.vault ? '<button id="open-seat" class="submit">Open trading vault</button>' : '') +
+        (b?.vault ? '<button id="open-seat" class="submit">' +
+          (state.league.preparing ? 'Choose coins' : 'Open trading vault') + '</button>' : '') +
         '</div>';
     }
     if (b?.outcome) {
@@ -817,7 +885,7 @@ function showLot(id) {
       content +=
         '<a id="share" class="submit" target="_blank" rel="noopener noreferrer">Draft a post on X ↗</a>';
     display(egg.name, content, egg);
-    if (result?.awarded && state.models) {
+    if (result?.awarded && state.models && !state.league.preparing) {
       const view = document.createElement('button');
       view.className = 'submit';
       view.id = 'view-model';
@@ -984,8 +1052,30 @@ $('rules').onclick = () =>
       row('Seat fee', '6.1 SOL') +
       (state?.splitHostFee ? row('Host and prize pool', '3.05 SOL each') : '') +
       row('Trading balance', '3.9 SOL') +
+      '<p><strong>Choose your coins.</strong> All winners have three days after bidding closes to save a portfolio per egg. That’s three minutes here. New seasons allow up to 30 coins per egg, including SOL and USDC. At hatch, each list locks for the full 30 trading days.</p>' +
+      '<p><strong>Vote on leverage.</strong> Each winning egg can vote for 2×, 5×, 10×, 25× or 50× in the first two days of selection. The lower median sets the cap. No votes means 10×. Votes can change until the reveal. This rehearsal only executes spot trades.</p>' +
       '<p>To try a shared auction on this Mac, open this page’s full URL in another browser profile. Shared auctions follow the timer.</p>',
   );
+$('reveal').onclick = () => {
+  display('Reveal the leverage cap?', '<p>End voting for all eggs in this solo rehearsal. Uncast votes count as abstentions. You’ll have one more minute to finish your portfolio.</p>' +
+    '<button id="confirm-reveal" class="submit">Close voting and reveal</button>');
+  $('confirm-reveal').onclick = () => run(async () => {
+    $('confirm-reveal').disabled = true;
+    accept(await request('reveal'));
+    modal.close();
+    $('referendum').scrollIntoView({ block: 'center' });
+  });
+};
+$('hatch').onclick = () => {
+  display('Hatch all eggs?', '<p>Skip the remaining preparation time for this solo rehearsal. Only saved allocations will be used. Coin selection cannot change once trading begins.</p>' +
+    '<button id="confirm-hatch" class="submit">Lock portfolios and hatch</button>');
+  $('confirm-hatch').onclick = () => run(async () => {
+    $('confirm-hatch').disabled = true;
+    accept(await request('hatch'));
+    modal.close();
+    window.scrollTo(0, 0);
+  });
+};
 $('next-day').onclick = () =>
   run(async () => {
     const button = $('next-day');
@@ -1027,4 +1117,4 @@ document.addEventListener('visibilitychange', () => {
 const params = new URLSearchParams(location.search);
 // A fresh page gives each auction its own URL and leaves the previous room
 // in browser history. Background refreshes cannot swallow the navigation.
-start(params.get('room'), params.get('players') !== 'only', params.get('x'), params.get('ref'));
+start(params.get('season') ?? params.get('room'), params.get('players') !== 'only', params.get('x'), params.get('ref'));

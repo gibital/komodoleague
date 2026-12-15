@@ -42,7 +42,7 @@ test('a delayed activation protects the winning balance and never grants ownersh
   const seat = seats.inspect(p, bid);
   assert.ok(seat.owner.equals(owner.publicKey));
   assert.equal(seat.initial, 3400000000n);
-  assert.equal(seat.end, captureTime + 30 * 86400);
+  assert.equal(seat.end, captureTime + 33 * 86400);
   assert.throws(() => p.send(p.host, [p.activation(win)]));
 });
 test('two seats lock exact balances independently, ignore donations and return only to the owner', () => {
@@ -53,7 +53,7 @@ test('two seats lock exact balances independently, ignore donations and return o
   assert.equal(b.initial, 4900000000n);
   assert.notEqual(a.seat.toString(), b.seat.toString());
   assert.ok(a.owner.equals(owner.publicKey) && b.owner.equals(owner.publicKey));
-  assert.equal(a.end, captureTime + 30 * 86400);
+  assert.equal(a.end, captureTime + 33 * 86400);
   for (const bid of [...wins, ...losses]) assert.throws(() => p.send(rival, [p.activation(bid)]));
   assert.equal(p.vm.getAccount(seats.addresses(p.address(rival, 0)).seat.toString()).exists, false);
   p.exit(wins[0]); // only receipt rent is returned
@@ -91,6 +91,8 @@ test('only a winning wallet can grant, replace and revoke a bounded schedule on 
         expiry: a.end,
       }),
     ]);
+  assert.throws(() => grant(owner, 2));
+  p.time(a.start);
   assert.throws(() => grant(rival, 2));
   assert.throws(() => grant(owner, 0));
   grant(owner, 2);
@@ -114,6 +116,8 @@ test(
     installMarket(p.vm, directory);
     const swap = (who, generation = 0n, amount = 1000000n, minimum = 1n) =>
       seats.swap(who.publicKey, a.seat, route, amount, minimum, generation);
+    assert.throws(() => p.send(owner, [swap(owner)]));
+    p.time(a.start);
     assert.throws(() => p.send(rival, [swap(rival)]));
     assert.throws(() => p.send(owner, [swap(owner, 0n, 1n + a.initial)]));
     assert.throws(() => p.send(owner, [swap(owner, 0n, 1000000n, 100000000000000n)]));
@@ -207,12 +211,14 @@ test(
     time = captureTime;
     assert.throws(() => room.handle('alice', 'quote', request));
     room.handle('alice', 'practice');
+    assert.throws(() => room.handle('alice', 'quote', request));
+    time = room.tradingStart;
     const first = room.handle('alice', 'quote', request);
     const key = first.preview.key;
     assert.throws(() => room.handle('bob', 'swap', { id: 0, key }));
     assert.throws(() => room.handle('alice', 'swap', { id: 1, key }));
     const filled = room.handle('alice', 'swap', { id: 0, key });
-    assert.equal(filled.mine[0].holdings.USDC, first.preview.received);
+    assert.equal(BigInt(filled.mine[0].holdings.USDC) - BigInt(first.mine[0].holdings.USDC), BigInt(first.preview.received));
     assert.deepEqual(filled.mine[1].holdings, first.mine[1].holdings);
     assert.throws(() => room.handle('alice', 'swap', { id: 0, key }));
     const sell = { id: 0, side: 'USDC', amount: first.preview.received };
@@ -220,8 +226,50 @@ test(
     time += 31;
     assert.throws(() => room.handle('alice', 'swap', expired));
     const latest = room.handle('alice', 'quote', sell).preview;
-    assert.equal(room.handle('alice', 'swap', latest).mine[0].holdings.USDC, '0');
+    assert.equal(room.handle('alice', 'swap', latest).mine[0].holdings.USDC, first.mine[0].holdings.USDC);
     time += 1800;
     assert.throws(() => room.handle('alice', 'quote', request));
   },
 );
+
+test('vault selection closes exactly three days after settlement, even without a first trade', () => {
+  const { p, owner, rival, state } = fixture();
+  const { seat, start, end } = state(0);
+  assert.equal(start, captureTime + 3 * 86400);
+  assert.equal(end - start, 30 * 86400);
+  const mint = require('./market.cjs').register(p.vm, 'JUP');
+  const add = seats.select(owner.publicKey, seat, mint);
+  const remove = seats.remove(owner.publicKey, seat, mint);
+  const save = w => seats.weights(owner.publicKey, seat, w);
+  assert.throws(() => p.send(rival, [seats.select(rival.publicKey, seat, mint)]));
+  assert.throws(() => p.send(owner, [seats.remove(owner.publicKey, seat, seats.USDC)]));
+  p.send(owner, [add]);
+  for (const bad of [[5000,5000], [5000,4901,99], [5000,4900,101]])
+    assert.throws(() => p.send(owner, [save(bad)]));
+  p.send(owner, [save([5000,4900,100])]);
+  assert.deepEqual(state(0).weights, [5000,4900,100]);
+  p.time(start - 1);
+  p.send(owner, [remove]);
+  assert.deepEqual(state(0).weights, []);
+  p.send(owner, [add, save([5000,4000,1000])]);
+  p.time(start);
+  assert.throws(() => p.send(owner, [remove]));
+  assert.throws(() => p.send(owner, [save([5000,3900,1100])]));
+  assert.throws(() => p.send(owner, [seats.select(owner.publicKey, state(1).seat, mint)]));
+  assert.deepEqual(state(0).weights, [5000,4000,1000]);
+});
+
+test('a seat accepts 30 coins including both required mints and rejects a 31st', () => {
+  const { p, owner, state } = fixture();
+  const { seat } = state(0);
+  const add = symbol => {
+    const mint = require('./market.cjs').register(p.vm, symbol);
+    p.send(owner, [seats.select(owner.publicKey, seat, mint)]);
+  };
+  for (let i = 0; i < 28; i++) add('PICK' + i);
+  const values = Array.from({ length: 30 }, (_, i) => i < 10 ? 334 : 333);
+  p.send(owner, [seats.weights(owner.publicKey, seat, values)]);
+  assert.throws(() => add('EXTRA'));
+  assert.deepEqual(state(0).weights, values);
+  assert.equal(state(0).positions.length, 30);
+});

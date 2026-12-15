@@ -41,6 +41,13 @@ function restore(bytes, Room, clock) {
     vm: LiteSVM.fromBytes(vm),
   });
   if (state.rivals) Object.setPrototypeOf(state.rivals, Rivals.prototype);
+  // Rooms from before the selection phase contain the prior program binaries.
+  if (state.catalog && state.catalog.limit === undefined) state.catalog.limit = 100;
+  if (state.tradingStart === undefined) {
+    state.tradingStart = state.close;
+    state.end = state.close + 30 * state.daySeconds;
+    state.started = true;
+  }
   const identity = new Identity();
   identity.bound = bound;
   return Object.assign(Object.create(Room.prototype), state, { pool, clock, identity });

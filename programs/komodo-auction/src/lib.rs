@@ -17,6 +17,7 @@ const TICK: u64 = 100_000_000;
 const QUARTER: u64 = TICK / 4;
 const LOTS: usize = 30;
 const DAY: i64 = 86400;
+pub const SELECTION_SECONDS: i64 = 3 * DAY;
 pub const SEASON_SECONDS: i64 = 30 * DAY;
 const VAULT_PROGRAM: Pubkey = pubkey!("8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS");
 pub const NATIVE_MINT: Pubkey = pubkey!("So11111111111111111111111111111111111111112");
@@ -297,7 +298,10 @@ pub mod komodo_auction {
     // final ranks. Only distinct winning wallets can receive the fixed split.
     pub fn payout(ctx: Context<Payout>) -> Result<()> {
         let s = &mut ctx.accounts.season;
-        let end = s.close.checked_add(SEASON_SECONDS).ok_or(Problem::Window)?;
+        let end = s
+            .close
+            .checked_add(SELECTION_SECONDS + SEASON_SECONDS)
+            .ok_or(Problem::Window)?;
         require!(
             Clock::get()?.unix_timestamp >= end
                 && s.opened == s.count

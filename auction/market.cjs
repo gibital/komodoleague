@@ -1,4 +1,4 @@
-// Local quotes use the Jupiter v6 program with two synthetic SPL Token Swap pools.
+// Local quotes use the Jupiter v6 program with synthetic SPL Token Swap pools.
 // All mints, liquidity and balances stay in the room's isolated LiteSVM.
 const { createHash } = require('node:crypto');
 const local = require('node:module').createRequire(
@@ -8,6 +8,20 @@ const { PublicKey } = local('@solana/web3.js');
 const { TOKEN_PROGRAM_ID, AccountLayout, MintLayout } = local('@solana/spl-token');
 const seats = require('./seats.cjs');
 const { JUPITER, ORCA, USDC, NATIVE_MINT } = seats;
+const { mark, scale } = require('./prices.cjs');
+const mintFor = (symbol) => symbol === 'SOL' ? NATIVE_MINT : symbol === 'USDC' ? USDC :
+  new PublicKey(createHash('sha256').update('Komodo practice mint ' + symbol).digest());
+function register(vm, symbol) {
+  const mint = mintFor(symbol);
+  if (vm.getAccount(mint.toString()).exists) return mint;
+  const data = Buffer.alloc(MintLayout.span);
+  MintLayout.encode({ mintAuthorityOption: 0, mintAuthority: PublicKey.default, supply: 0n,
+    decimals: 7, isInitialized: true, freezeAuthorityOption: 0, freezeAuthority: PublicKey.default }, data);
+  vm.setAccount({ address: mint.toString(), programAddress: TOKEN_PROGRAM_ID.toString(),
+    lamports: vm.minimumBalanceForRentExemption(BigInt(data.length)), executable: false,
+    space: BigInt(data.length), data });
+  return mint;
+}
 const { defaultDirectory, load } = require('./jupiter-fixtures.cjs');
 function makePool(name, sol, dollars, fee) {
   const key = (tag) =>
@@ -75,8 +89,8 @@ function seed(vm, route) {
     );
     put(address, data, TOKEN_PROGRAM_ID, native ? amount : 0n);
   }
-  reserve(sol, NATIVE_MINT, route.sol * 1000000000n);
-  reserve(usd, USDC, route.dollars * 1000000n);
+  reserve(sol, route.input, route.inUnits ?? route.sol * 1000000000n);
+  reserve(usd, route.output, route.outUnits ?? route.dollars * 1000000n);
   reserve(fees, lp, 0n);
   const mint = Buffer.alloc(MintLayout.span);
   MintLayout.encode(
@@ -95,7 +109,7 @@ function seed(vm, route) {
   // SPL Token Swap v1 state, constant product, trading fee in basis points.
   const data = Buffer.alloc(324);
   data.set([1, 1, bump]);
-  [TOKEN_PROGRAM_ID, sol, usd, lp, NATIVE_MINT, USDC, fees].forEach((k, i) =>
+  [TOKEN_PROGRAM_ID, sol, usd, lp, route.input, route.output, fees].forEach((k, i) =>
     data.set(k.toBuffer(), 3 + 32 * i),
   );
   data.writeBigUInt64LE(fee, 227);
@@ -107,19 +121,37 @@ function installMarket(vm, dir) {
   vm.addProgram(ORCA.toString(), load(dir, 'orca_v2.so'));
   for (const route of routes) seed(vm, route);
 }
-function quote(pool, bid, side, amount) {
+// One direct market per selected pair. Openings get the same liquidity
+// for every seat. During play the synthetic market reprices each hour.
+function practiceRoute(pool, side, to, hour, opening) {
+  const [left, right] = [side, to].sort();
+  const route = makePool((opening ? 'Opening ' : 'League ') + left + '/' + right, 0n, 0n, opening ? 0n : 20n);
+  route.input = mintFor(left);
+  route.output = mintFor(right);
+  const liquidity = 500000000n * 1000000n;
+  route.inUnits = liquidity * scale(left) / mark(hour, left);
+  route.outUnits = liquidity * scale(right) / mark(hour, right);
+  pool.priceHours ??= new Map();
+  if (opening || pool.priceHours.get(route.label) !== hour) {
+    seed(pool.vm, route);
+    if (!opening) pool.priceHours.set(route.label, hour);
+  }
+  return route;
+}
+function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', hour, opening = false) {
   const seat = seats.inspect(pool, pool.address(bid.player, bid.id));
-  const sell = side === 'USDC';
-  if ((!sell && side !== 'SOL') || amount <= 0n || amount > seat.positions[+sell].units)
-    throw Error('Invalid amount');
-  const dest = sell ? seat.native : seat.usdc;
+  const input = mintFor(side), output = mintFor(to);
+  const src = seat.positions.find(p => p.mint.equals(input));
+  if (side === to || !src || amount <= 0n || amount > src.units ||
+      !seat.positions.some(p => p.mint.equals(output))) throw Error('Invalid amount or pair');
+  const dest = seats.asset(seat.seat, output);
   const before = pool.data(dest).readBigUInt64LE(64);
   let best;
-  for (const route of routes) {
+  const paths = hour === undefined ? routes : [practiceRoute(pool, side, to, hour, opening)];
+  for (const route of paths) {
     const [auth, sol, usd, lp, fees] = route.extra;
-    const path = sell
-      ? { ...route, input: USDC, output: NATIVE_MINT, extra: [auth, usd, sol, lp, fees] }
-      : route;
+    const path = route.input.equals(input) ? route :
+      { ...route, input, output, extra: [auth, usd, sol, lp, fees] };
     const instruction = (minimum) => seats.swap(bid.player.publicKey, seat.seat, path, amount, minimum);
     let post;
     try {
@@ -141,4 +173,4 @@ function quote(pool, bid, side, amount) {
   if (!best) throw Error('No executable route');
   return best;
 }
-module.exports = { defaultDirectory, installMarket, routes, quote };
+module.exports = { mintFor, register, defaultDirectory, installMarket, routes, practiceRoute, quote };

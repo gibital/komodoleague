@@ -40,7 +40,9 @@ async function example() {
     rank: i + 1,
     owner: room.players.get(u).publicKey.toBase58(),
   }));
-  room.award(standings, room.pool.close + 30 * 86400);
+  now = room.end;
+  room.sync();
+  room.award(standings, room.chainTime(now));
   room.exampleNote =
     'Three referral credits lifted the winning Pumice bid from 0.9 to 0.975 SOL. A losing credit added another 0.025 SOL to the pool.';
   return room;

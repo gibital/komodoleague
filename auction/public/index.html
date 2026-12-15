@@ -7,6 +7,7 @@
     <title>The first clutch · Komodo League</title>
     <link rel="icon" href="/art/mark.png" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/markets.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -32,7 +33,7 @@
       <section id="league" hidden>
         <div class="league-head">
           <div class="wrap">
-            <div class="tag"><i></i> Season 01 &nbsp; / &nbsp; <span id="season-time"></span></div>
+            <div class="tag"><i></i> <span class="season-id">Season</span> &nbsp; / &nbsp; <span id="season-time"></span></div>
             <div class="flex">
               <h1 id="league-title" tabindex="-1">League <em>standings</em></h1>
               <button class="outline" id="league-nav" hidden></button>
@@ -48,6 +49,54 @@
             <strong id="field-size"></strong>
             <span id="benchmark"></span>
           </div>
+          <section id="preparation" hidden>
+            <div><span class="label">All eggs hatch in</span><strong id="hatch-clock"></strong></div>
+            <p id="hatch-note"></p>
+            <button id="reveal" class="primary" hidden>Reveal vote now</button>
+            <button id="hatch" class="primary" hidden>Start trading now</button>
+          </section>
+          <nav id="seats" aria-label="Your seats" hidden></nav>
+          <section id="referendum" aria-label="Leverage referendum" hidden>
+            <div id="vote-open">
+              <div class="vote-title">
+                <span class="label">Leverage vote · closes in <strong id="vote-clock"></strong></span>
+                <h2 id="vote-egg"></h2>
+                <p id="vote-rules"></p>
+              </div>
+              <div class="ballot">
+                <div id="choices" role="group" aria-label="Maximum leverage"></div>
+                <p id="vote-status" role="status"></p>
+                <small>Spot trading only in this rehearsal. The local operator can read ballots.</small>
+              </div>
+            </div>
+            <div id="vote-result" role="status" hidden>
+              <div>
+                <span class="label">Season leverage cap</span>
+                <strong id="cap"></strong>
+              </div>
+              <div class="result-text">
+                <strong id="climate"></strong>
+                <span id="tally"></span>
+                <span id="vote-ending"></span>
+              </div>
+              <svg viewBox="0 0 420 160" aria-hidden="true" preserveAspectRatio="xMaxYMax slice">
+                <circle cx="330" cy="64" r="37" fill="#ffe8a1" opacity=".8"/>
+                <path d="M0 70 56 48 130 81 188 60 328 92 420 55V160H0Z" fill="#142e32" opacity=".48"/>
+                <g class="cloud" fill="#192936" opacity=".7">
+                  <path d="M0 0H420V31Q335 37 303 23Q274 58 208 39Q182 57 127 46Q44 66 0 41Z"/>
+                  <path d="M33 67Q46 43 74 60Q116 22 150 68Z"/>
+                </g>
+                <path class="bolt" fill="#fffada" d="M348 30 312 63 329 60 301 101 351 51 334 54Z"/>
+                <path class="ash" d="M226 62Q200 47 208 33Q180 42 167 24Q115 18 140 0H313Q337 26 275 23Q278 40 246 40L239 62Z" fill="#322930"/>
+                <path d="M48 160 119 122 177 91 214 59 250 59 278 84 328 107 420 134V160Z" fill="#152128"/>
+                <g class="fire" fill="#ffad48">
+                  <path d="M192 78 214 59H250L283 88 251 68 265 85 242 65 220 65 204 83 212 67Z"/>
+                  <path class="lava" d="M241 60 290 103 276 100 326 141 264 100 280 100 235 63 207 98 217 95 172 139 205 101 194 104 226 58 201 24 228 44 239 16 239 46 268 24Z"/>
+                </g>
+                <path d="M0 93Q46 71 81 113Q128 99 148 130Q223 121 262 152Q334 105 357 114Q391 83 420 88V160H0Z" fill="#081d1b"/>
+              </svg>
+            </div>
+          </section>
           <section id="creature" hidden aria-label="Live Komodo"></section>
           <div id="overview">
             <div id="board"></div>
@@ -57,22 +106,21 @@
             </details>
           </div>
           <div id="vault" hidden>
-            <nav id="seats" aria-label="Your seats"></nav>
             <div class="vault-layout">
               <div id="seat-card"></div>
-              <section id="trade-body" class="copy" aria-label="Trade in this vault"></section>
+              <section id="trade-body" class="copy" aria-label="Manage this portfolio"></section>
             </div>
           </div>
           <p class="league-note">
             Returns compare each portfolio’s current USDC value with its starting value at 150 USDC per
-            SOL. The simulated hourly SOL price can differ from swap quotes. One minute represents a day.
+            SOL. Every selected coin uses a simulated hourly price. One minute represents a day.
             Select a Komodo to see its auction receipt and live 3D model.
           </p>
         </div>
       </section>
       <section id="auction-hero" class="hero">
         <div class="wrap intro">
-          <div class="tag"><i></i> SEASON 01 &nbsp; / &nbsp; SEALED AUCTION</div>
+          <div class="tag"><i></i> <span class="season-id">Season</span> &nbsp; / &nbsp; SEALED AUCTION</div>
           <h1>The first <em>clutch</em></h1>
           <p>
             Thirty eggs. Each one holds a seat in the trading league. Choose an egg and seal your maximum

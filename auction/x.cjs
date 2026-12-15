@@ -63,7 +63,7 @@ function createX({ clientId, secret, transport = fetch, clock = Date.now } = set
     const room = rooms.get(flow.room),
       player = room?.players.get(user);
     if (!player || player.xState !== state) return null;
-    const back = '/?room=' + room.id + '&x=';
+    const back = '/?season=' + room.id + '&x=';
     const active = () =>
       player.xState === state &&
       flow.expiry > clock() &&

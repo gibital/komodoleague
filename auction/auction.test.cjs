@@ -214,6 +214,7 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   for (const path of [
     '/',
     '/?room=' + A.room,
+    '/?season=' + A.room,
     '/?room=' + A.room + '&ref=example',
     '/style.css',
     '/app.js',
@@ -260,7 +261,21 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   const finish = await a('state'),
     lost = await b('state');
   assert.equal((await fetch(origin + '/models/mosaic.js?room=' + A.room)).status, 404);
-  if (finish.models) {
+  assert.equal(finish.models, false);
+  const { sealVote } = require('./public/ballot.mjs');
+  const ballot = await sealVote(A.room, finish.league.vote.key, 0, 0, 50);
+  await a('practice');
+  const voted = await a('vote', ballot);
+  assert.equal(voted.mine[0].vote.choice, 50);
+  assert.deepEqual((await b('state')).league.vote, finish.league.vote);
+  await b('vote', ballot, 400);
+  t0 += 120;
+  assert.equal((await b('state')).league.vote.cap, 50);
+  await a('vote', ballot, 400);
+  assert.equal((await fetch(origin + '/models/pumice.js?room=' + A.room)).status, 404);
+  assert.equal((await fetch(origin + '/portraits/pumice-hatchling.webp?room=' + A.room)).status, 404);
+  t0 += 60;
+  if ((await a('state')).models) {
     for (const file of ['league.mjs', 'pumice.js']) {
       const response = await fetch(origin + '/models/' + file + '?room=' + A.room);
       assert.equal(response.status, 200);
@@ -431,7 +446,7 @@ test('X consent is optional, session-bound, revocable and visible only on winnin
   assert.equal(params.get('code_challenge_method'), 'S256');
   await b.callback(login, undefined, 400);
   assert.equal(calls.length, 0);
-  assert.equal(await a.callback(login), '/?room=' + room + '&x=connected');
+  assert.equal(await a.callback(login), '/?season=' + room + '&x=connected');
   await a.callback(login, undefined, 400);
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url, 'https://api.x.com/2/oauth2/token');
@@ -540,7 +555,7 @@ test('one fee per accepted submission, wallet-bound attribution, boosted ranking
   assert.equal(8n * TICK + 1125000000n, 300000000n + 987500000n + 75000000n + 562500000n);
   const podium = ['friend', 'other', 'inviter'].map(who);
   const rows = podium.map((owner, i) => ({ owner, rank: i + 1 }));
-  const finish = pool.close + 30 * 86400;
+  const finish = pool.close + 33 * 86400;
   assert.throws(() => room.award(rows, finish - 1));
   pool.time(finish);
   assert.throws(() => pool.payout([podium[0], podium[1], who('early')]));

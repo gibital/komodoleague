@@ -1060,3 +1060,86 @@ button.competitor:hover {
   .rig-stage { min-height: 0; aspect-ratio: 1.36; }
   .rig-camera { bottom: 6px; right: 6px; }
 }
+
+/* All eggs share one preparation window. */
+#preparation {
+  display: flex;
+  gap: 18px 30px;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--pine);
+  color: var(--paper);
+  border-radius: 16px;
+  padding: 20px 24px;
+  margin-bottom: 24px;
+}
+#preparation p { flex: 1 1 290px; margin: 0; font-size: .95rem; }
+#hatch-clock {
+  display: block;
+  color: var(--lime);
+  font-size: 1.85rem;
+  font-variant-numeric: tabular-nums;
+}
+/* The ballot shares the seat switcher with the portfolio editor. */
+#referendum { margin: 0 0 24px; }
+#vote-open, #vote-result {
+  border-radius: 16px;
+  padding: 22px 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px 36px;
+}
+#vote-open { background: #fffcf4; border: 1px solid var(--rule); flex-wrap: wrap; }
+.vote-title, .ballot { flex: 1 1 340px; }
+#vote-egg { font: 600 2.2rem/1 var(--serif); margin: 10px 0; }
+#vote-open p { font-size: .92rem; margin: 6px 0; }
+#vote-open small { color: var(--muted); }
+#vote-clock { font-size: .9rem; font-variant-numeric: tabular-nums; }
+#choices { display: flex; gap: 6px; flex-wrap: wrap; }
+#choices button {
+  flex: 1 0 45px;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+#choices button:hover { background: var(--lime); }
+#choices [aria-pressed=true] { opacity: 1; background: var(--pine); color: var(--lime); }
+#choices button:disabled:hover { background: var(--pine); }
+#vote-result {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--paper);
+  background: linear-gradient(110deg, var(--pine) 45%, var(--sky, #628f73));
+}
+#vote-result svg {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  width: min(39%, 440px);
+  mask-image: linear-gradient(to right, transparent, black 45%);
+  z-index: -1;
+}
+#cap { font: 600 4.5rem/1 var(--serif); color: var(--lime); }
+.result-text { display: grid; gap: 4px; width: 45%; font-size: .9rem; }
+#climate { font: 600 1.9rem/1 var(--serif); }
+#referendum[data-cap="5"] { --sky: #7c88a2; }
+#referendum[data-cap="10"] { --sky: #6273ab; }
+#referendum[data-cap="25"] { --sky: #d27840; }
+#referendum[data-cap="50"] { --sky: #e34f29; }
+[data-cap="2"] .cloud, [data-cap]:not([data-cap="10"]):not([data-cap="50"]) .bolt,
+[data-cap]:not([data-cap="25"]):not([data-cap="50"]) :is(.ash,.fire),
+[data-cap]:not([data-cap="50"]) .lava { display: none; }
+.compact #vote-result { padding-block: 12px; }
+.compact #cap { font-size: 2.8rem; }
+.compact #climate { display: none; }
+@media (max-width: 760px) {
+  #vote-open, #vote-result { padding: 16px; gap: 12px; }
+  #vote-result { flex-direction: column; align-items: start; }
+  #vote-result svg { width: 68%; height: 105px; top: 0; }
+  #cap { font-size: 3.4rem; }
+  .result-text { width: 100%; }
+  #referendum.compact svg { height: 76px; }
+}

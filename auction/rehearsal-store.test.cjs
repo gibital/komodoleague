@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const { Room } = require('./server.cjs');
 const { rehearsalStore } = require('./rehearsal-store.cjs');
 
-test('a restart preserves escrow, rivals, referrals and trading balances but drops login and quote', t => {
+test('a restart preserves escrow, rivals, referrals and trading balances but drops login and quote', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'komodo-room-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let time = 1000;
@@ -36,7 +36,30 @@ test('a restart preserves escrow, rivals, referrals and trading balances but dro
   const closed = room.handle('a', 'advance');
   assert.equal(closed.league.board.length, 30);
   const seat = room.handle('a', 'practice').mine[0];
+  const { sealVote } = require('./public/ballot.mjs');
+  room.handle('a', 'vote', await sealVote(room.id, closed.league.vote.key, 0, 0, 25));
   assert.ok(seat.holdings);
+  const allocations = [['SOL', 4500], ['USDC', 500], ['SKR', 5000]];
+  if (room.market) room.handle('a', 'portfolio', { id: 0, revision: 0, allocations });
+  restart();
+  const restored = room.handle('a', 'practice');
+  assert.deepEqual(restored.mine[0].vote, { choice: 25, revision: 1 });
+  assert.equal(restored.league.vote.cap, undefined);
+  time += 120;
+  const finalVote = room.handle('a', 'state').league.vote;
+  assert.ok(finalVote.turnout >= 1 && finalVote.turnout <= 30);
+  restart();
+  assert.deepEqual(room.handle('viewer', 'state').league.vote, finalVote);
+  assert.equal(room.poll.privateKey, undefined);
+  time += 60;
+  const opening = room.handle('a', 'practice').mine[0];
+  if (room.market) {
+    assert.deepEqual(opening.allocations, allocations);
+    assert.equal(opening.revision, 1);
+    // Each of the two Jupiter fills can leave up to ten input units behind.
+    const remainder = BigInt(opening.holdings.SOL) - BigInt(opening.initial) * 45n / 100n;
+    assert.ok(remainder >= 0n && remainder <= 20n);
+  }
   time += 200;
   const current = room.handle('a', 'state').league;
   assert.equal(current.hour, 80);
@@ -46,11 +69,11 @@ test('a restart preserves escrow, rivals, referrals and trading balances but dro
   assert.equal(room.handle('a', 'state').identity, null);
   const resumed = room.handle('a', 'practice');
   assert.deepEqual(resumed.league, current);
-  assert.deepEqual(resumed.mine[0].holdings, seat.holdings);
+  assert.deepEqual(resumed.mine[0].holdings, opening.holdings);
   if (room.market) {
     const { preview } = room.handle('a', 'quote', { id: 0, side: 'SOL', amount: '10000000' });
     const trade = room.handle('a', 'swap', preview);
-    assert.notDeepEqual(trade.mine[0].holdings, seat.holdings);
+    assert.notDeepEqual(trade.mine[0].holdings, opening.holdings);
     restart();
     assert.deepEqual(room.handle('a', 'practice').mine[0].holdings, trade.mine[0].holdings);
   }

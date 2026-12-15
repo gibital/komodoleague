@@ -24,7 +24,10 @@ const eggs = order.map((num, id) => {
   return { id, name: name[0].toUpperCase() + name.slice(1), image: '/art/' + file };
 });
 const { Identity, Invalid, check } = require('./identity.cjs');
-const { standings, openRivalPositions, beforeSwap } = require('./standings.cjs');
+const { standings, beforeSwap, seasonHour, mark } = require('./standings.cjs');
+const { catalog: coinCatalog } = require('./coins.cjs');
+const portfolio = require('./portfolio.cjs');
+const referendum = require('./referendum.cjs');
 const catalog = require('./review/catalog.js');
 const portraits = new Map();
 for (const { name, sources } of catalog) {
@@ -48,7 +51,10 @@ class Room {
     this.start = clock();
     this.close = this.start + seconds;
     this.daySeconds = seconds < DAY ? 60 : DAY;
-    this.end = this.close;
+    this.tradingStart = this.close + 3 * this.daySeconds;
+    this.end = this.tradingStart + 30 * this.daySeconds;
+    this.catalog = coinCatalog();
+    this.started = false;
     this.offset = 0;
     this.pool = new Pool(this.chainTime(this.close), this.chainTime(this.close) + 3600, this.start);
     this.market = Boolean(marketDir);
@@ -66,10 +72,20 @@ class Room {
   chainTime(t) {
     return this.start + Math.floor(((t - this.start) * DAY) / this.daySeconds);
   }
+  progress(time) {
+    if (this.podium) return;
+    referendum.finalize(this, time);
+    if (!this.started && time >= this.tradingStart) {
+      this.pool.time(this.chainTime(this.tradingStart));
+      portfolio.openPositions(this);
+      this.started = true;
+    }
+    this.pool.time(this.chainTime(time));
+  }
   sync() {
     const time = this.clock() + this.offset;
     if (this.results) {
-      if (!this.podium) this.pool.time(this.chainTime(time));
+      this.progress(time);
       return time;
     }
     // An event right on a daily boundary belongs to the following day.
@@ -158,7 +174,9 @@ class Room {
       this.totalBid = totalBid;
       this.runnerUp = runnerUp;
       this.winners = new Map([...this.winners].sort(([a], [b]) => a - b));
-      openRivalPositions(this);
+      if (this.catalog) portfolio.prepare(this);
+      referendum.open(this);
+      this.progress(time);
     }
     return time;
   }
@@ -243,6 +261,7 @@ class Room {
       phase: 'closed',
       identity,
       canPractice: canPractice(),
+      market: this.market,
       league: standings(this, time),
     });
     if (this.results && (!this.players.has(user) || (!connected && local?.linked))) {
@@ -260,10 +279,17 @@ class Room {
     }
     const player = this.players.get(user);
     let preview;
-    if (action === 'quote' || action === 'swap') {
+    if (action === 'hatch' || action === 'reveal') {
+      check(this.results && !this.started && this.players.size === 1 && this.players.has(user)
+        && time < this.tradingStart, 'Only solo rehearsals can skip preparation.');
+      const voting = this.poll && !this.poll.result;
+      check(action === 'reveal' ? voting : !voting, 'Check the leverage vote before hatching.');
+      this.offset += (voting ? this.poll.deadline : this.tradingStart) - time;
+      time = this.sync();
+    } else if (['vote', 'portfolio', 'quote', 'swap'].includes(action)) {
       const bid = this.orders.get(user + ':' + body.id);
       check(
-        this.market &&
+        (action === 'vote' || this.market) &&
           this.results &&
           !this.podium &&
           Number.isInteger(body.id) &&
@@ -272,20 +298,33 @@ class Room {
           this.winners.get(body.id) === bid &&
           this.results[body.id]?.winner === connected.key &&
           (player.linked || player.publicKey.toString()) === connected.key &&
-          time < this.close + 30 * this.daySeconds,
-        'Only a winning seat can trade during the season.',
+          time < this.end,
+        action === 'vote' ? 'Connect the winning wallet for this egg.' : 'Only a winning seat can trade during the season.',
       );
-      if (action === 'quote') {
-        const { side, amount } = body;
+      if (action === 'vote') {
+        referendum.cast(this, time, body);
+      } else if (action === 'portfolio') {
+        check(!this.started && time < this.tradingStart, 'Coin selection has closed.');
+        check(body.revision === (bid.revision ?? 0), 'Portfolio changed. Refresh before saving.');
+        bid.symbols = this.pool.atomic(() => portfolio.configure(this, bid, body.allocations));
+        bid.revision = (bid.revision ?? 0) + 1;
+      } else if (action === 'quote') {
+        check(this.started && time >= this.tradingStart, 'Trading starts after coin selection.');
+        const { side, amount, to = side === 'SOL' ? 'USDC' : 'SOL' } = body;
+        const symbols = bid.symbols ?? ['SOL', 'USDC'];
         check(
-          ['SOL', 'USDC'].includes(side) &&
+          symbols.includes(side) && symbols.includes(to) && side !== to,
+          'Choose two different coins from this seat.',
+        );
+        check(
             typeof amount === 'string' &&
             /^[1-9][0-9]{0,18}$/.test(amount),
           'Enter a positive amount.',
         );
         let order;
         try {
-          order = market.quote(this.pool, bid, side, BigInt(amount));
+          order = market.quote(this.pool, bid, side, BigInt(amount), to,
+            this.catalog ? seasonHour(this, time) : undefined);
         } catch {
           throw new Invalid(
             'No eligible route. Check your balance or try a smaller trade. The impact limit is 2%.',
@@ -293,7 +332,7 @@ class Room {
         }
         preview = {
           id: body.id,
-          side,
+          side, to,
           amount,
           route: order.label,
           minimum: String(order.minimum),
@@ -309,7 +348,7 @@ class Room {
       } else {
         const order = player.order;
         check(
-          order &&
+          this.started && time >= this.tradingStart && order &&
             order.session === connected.nonce &&
             order.id === body.id &&
             order.key === body.key &&
@@ -319,6 +358,8 @@ class Room {
         player.order = null;
         beforeSwap(this, bid, time);
         try {
+          // Reprice at execution while retaining the original preview minimum.
+          if (this.catalog) market.practiceRoute(this.pool, order.side, order.to, seasonHour(this, time));
           this.pool.send(player, [order.instruction]);
         } catch {
           throw new Invalid('The route changed. Preview the trade again.');
@@ -328,7 +369,7 @@ class Room {
       const next = this.checked + this.daySeconds;
       check(
         this.rivals && this.players.size === 1 && !this.results && next < this.close,
-        'Only solo rival rooms can advance to another snapshot.',
+        'Only solo seasons with simulated rivals can advance to another snapshot.',
       );
       this.offset += next - time;
       time = this.sync();
@@ -389,11 +430,14 @@ class Room {
             continue;
           }
           const vault = seats.inspect(this.pool, this.pool.address(player, id));
-          receipt.holdings = {
-            SOL: String(vault.positions[0].units),
-            USDC: String(vault.positions[1].units),
-          };
-          receipt.canTrade = this.market && !this.podium && time < this.close + 30 * this.daySeconds;
+          const symbols = bid.symbols ?? ['SOL', 'USDC'];
+          receipt.holdings = Object.fromEntries(symbols.map((s, i) => [s, String(vault.positions[i].units)]));
+          receipt.allocations = symbols.map((s, i) => [s, vault.weights[i]]);
+          receipt.initial = String(vault.initial);
+          receipt.revision = bid.revision ?? 0;
+          if (this.poll && !this.poll.result) receipt.vote = referendum.receipt(this, id);
+          receipt.canTrade = this.market && this.started && !this.podium && time >= this.tradingStart && time < this.end;
+          if (this.started) receipt.prices = Object.fromEntries(symbols.map(s => [s, String(mark(seasonHour(this, time), s))]));
         }
       }
       mine.push(receipt);
@@ -402,6 +446,8 @@ class Room {
       room: this.id,
       eggs,
       funded,
+      market: this.market,
+      catalog: this.results && !this.started && this.market && mine.some(b => b.vault) ? this.catalog : undefined,
       feeTicks: 1,
       splitHostFee: true,
       referred: Boolean(player.target),
@@ -488,7 +534,7 @@ function createServer(options = {}) {
             return send(400, {
               error: 'This X connection is invalid or expired. Return to your auction.',
             });
-          const room = rooms.get(new URL(target, origin).searchParams.get('room'));
+          const room = rooms.get(new URL(target, origin).searchParams.get('season'));
           if (room) store?.save(room);
           res.writeHead(303, { Location: target });
           return res.end();
@@ -498,7 +544,7 @@ function createServer(options = {}) {
         if (models.has(file) || file === '/models/league.mjs') {
           const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
           const path = join(builds, file.slice('/models/'.length));
-          if (!room?.results || (models.has(file) && !room.winners.has(models.get(file))) ||
+          if (!room?.started || !room.results || (models.has(file) && !room.winners.has(models.get(file))) ||
               !existsSync(path)) return send(404, { error: 'Unavailable' });
           res.writeHead(200, { 'Content-Type': 'text/javascript' });
           const stream = createReadStream(path);
@@ -507,7 +553,7 @@ function createServer(options = {}) {
         }
         if (portraits.has(file)) {
           const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
-          if (!room?.results) return send(404, { error: 'Unavailable' });
+          if (!room?.started || !room.results) return send(404, { error: 'Unavailable' });
           res.writeHead(200, { 'Content-Type': 'image/webp' });
           return res.end(readFileSync(portraits.get(file)));
         }
@@ -532,7 +578,7 @@ function createServer(options = {}) {
       let raw = '';
       for await (const chunk of req) {
         raw += chunk;
-        check(raw.length < 4096, 'Request too large.');
+        check(raw.length < 8192, 'Request too large.');
       }
       const body = JSON.parse(raw);
       check(body && typeof body === 'object', 'Invalid request.');
@@ -547,7 +593,7 @@ function createServer(options = {}) {
             if (store) store.remove(id);
             else rooms.delete(id);
           }
-        check(rooms.size < 32, 'All local rooms are in use. Try again when older rehearsals expire.');
+        check(rooms.size < 32, 'All local season slots are in use. Try again when older rehearsals expire.');
         room = new Room({ ...options, bots: body.bots !== false });
         action = 'join';
       }
@@ -572,13 +618,26 @@ function createServer(options = {}) {
         action = 'state';
       }
       // Save mutations and clock-driven auction changes, not every poll.
-      const cursor = room.rivals?.cursor, checked = room.checked, closed = !!room.results;
-      const result = room.handle(user, action, body, origin);
+      const cursor = room.rivals?.cursor, checked = room.checked, closed = !!room.results, started = room.started;
+      const priorPoll = room.poll;
+      let result;
+      try {
+        result = room.handle(user, action, body, origin);
+      } catch (error) {
+        // A late vote can be the first request to trigger the reveal.
+        if (priorPoll !== room.poll && room.poll?.result) store?.save(room);
+        throw error;
+      }
       if (disconnectX || !['state', 'quote', 'challenge', 'practice'].includes(action) ||
-          cursor !== room.rivals?.cursor || checked !== room.checked || closed !== !!room.results)
+          priorPoll !== room.poll || cursor !== room.rivals?.cursor || checked !== room.checked || closed !== !!room.results || started !== room.started)
         store?.save(room);
       if (creating) rooms.set(room.id, room);
-      send(200, { ...result, xEnabled: x.enabled, models: ready && !!result.league });
+      // During selection the discovery snapshot is immutable for this season.
+      if (action === 'state' && result.catalog && body.knownCatalog === room.id) {
+        delete result.catalog;
+        result.sameCatalog = true;
+      }
+      send(200, { ...result, xEnabled: x.enabled, models: ready && room.started && !!result.league });
     } catch (e) {
       if (e instanceof Invalid || e instanceof SyntaxError) return send(400, { error: e.message });
       console.error(e.message);

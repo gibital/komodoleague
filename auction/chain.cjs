@@ -31,6 +31,7 @@ class Pool {
     this.host = this.player();
     this.developer = this.player();
     this.close = close;
+    this.selectionDays = 3;
     this.season = pda(Buffer.from('season'), this.host.publicKey.toBuffer());
     this.reader = prove({ op: 'key' });
     this.parties = mpc.parties();
@@ -47,6 +48,14 @@ class Pool {
     const p = Keypair.generate();
     this.vm.airdrop(p.publicKey.toString(), 10000n * 1000000000n);
     return p;
+  }
+  // Publish a multi-instruction local edit or opening only after every
+  // transaction succeeds. Keep the original VM intact on any failure.
+  atomic(callback) {
+    const original = this.vm;
+    this.vm = LiteSVM.fromBytes(original.toBytes());
+    try { return callback(); }
+    catch (error) { this.vm = original; throw error; }
   }
   time(t) {
     const clock = this.vm.getClock();

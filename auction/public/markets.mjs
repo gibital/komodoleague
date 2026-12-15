@@ -1,0 +1,236 @@
+export const compact = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1,
+});
+const price = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumSignificantDigits: 5});
+const quantity = new Intl.NumberFormat('en-US', {notation:'compact', maximumFractionDigits: 2});
+const $ = id => document.getElementById(id);
+export function item(tag, text, className) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+const columns = {
+  name: 'Coin', price: 'Price', day: '24h', week: '7d', cap: 'Market cap',
+  reserve: 'Reserves', volume: '24h vol.', risk: 'Volatility',
+};
+function format(key, value) {
+  if (!Number.isFinite(value)) return '—';
+  if (key === 'price') return price.format(value);
+  if (['day','week','month','athChange','risk'].includes(key))
+    return (key !== 'risk' && value > 0 ? '+' : '') + value.toFixed(2) + '%';
+  if (['circulating','supply'].includes(key)) return quantity.format(value);
+  return compact.format(value);
+}
+function chart(series, large = false) {
+  if (!series?.length || !series.every(Number.isFinite)) return item('span', '—');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const path = document.createElementNS(svg.namespaceURI, 'polyline');
+  const low = Math.min(...series), high = Math.max(...series);
+  const width = large ? 600 : 82, height = large ? 108 : 32;
+  svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Price range ' + price.format(low) + ' to ' + price.format(high));
+  svg.setAttribute('class', series.at(-1) >= series[0] ? 'positive' : 'negative');
+  const points = series.map((n,i) => {
+    const x = i * width / Math.max(1, series.length - 1);
+    const y = high === low ? height / 2 : 3 + (high - n) / (high - low) * (height - 6);
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  });
+  path.setAttribute('points', points.join(' '));
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke','currentColor');
+  path.setAttribute('stroke-width',large ? '2.5' : '1.6');
+  svg.append(path);
+  return svg;
+}
+function research(c) {
+  const panel = $('research');
+  const head = item('div', '', 'flex');
+  const close = item('button','Close ×','inline');
+  close.onclick = () => panel.close();
+  head.append(item('h3', c.name + ' · ' + c.symbol), close);
+  panel.replaceChildren(head);
+  if (c.groups?.length) panel.append(item('p', c.groups.join(' · ')));
+  if (c.trend?.length) {
+    const line = item('div', '', 'price-line');
+    const periods = item('div', '', 'market-tabs');
+    const output = item('output', '');
+    function plot(days) {
+      const points = days === 1 ? c.trend.slice(-9) : c.trend;
+      line.replaceChildren(chart(points, true));
+      const show = i => {
+        const hours = Math.round((points.length - 1 - i) * days * 24 / Math.max(1, points.length - 1));
+        output.textContent = price.format(points[i]) + ' · ' + (hours ? 'about ' + hours + 'h before snapshot' : 'last sample');
+      };
+      const slider = item('input','');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = slider.value = String(points.length - 1);
+      slider.setAttribute('aria-label','Historical price sample');
+      slider.oninput = () => show(Number(slider.value));
+      line.append(slider);
+      show(points.length - 1);
+      for (const button of periods.children) button.setAttribute('aria-pressed', String(button.dataset.days === String(days)));
+    }
+    for (const days of [1,7]) {
+      const b = item('button', days === 1 ? '24h' : '7 days');
+      b.dataset.days = days;
+      b.onclick = () => plot(days);
+      periods.append(b);
+    }
+    plot(7);
+    panel.append(periods,line,output);
+  }
+  const dl = item('dl','');
+  for (const [key,title] of Object.entries({...columns, month:'30d', fdv:'Fully diluted', circulating:'Circulating',
+    supply:'Total supply', athChange:'From all-time high'})) {
+    if (key === 'name' || !Number.isFinite(c[key])) continue;
+    dl.append(item('dt',title),item('dd',format(key,c[key])));
+  }
+  panel.append(dl);
+  if (c.mint) panel.append(item('small','Solana mint'),item('code',c.mint));
+  if (c.id) {
+    const link = item('a','Project on CoinGecko ↗','inline');
+    link.href = 'https://www.coingecko.com/en/coins/' + encodeURIComponent(c.id);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    panel.append(link);
+  }
+  panel.append(item('p','Discovery data only. Trading uses simulated prices. No live route has been verified.'));
+  panel.showModal();
+}
+
+export function markets(catalog, draft, toggle, blocked) {
+  const { coins, asOf, screening } = catalog;
+  const watchKey = 'komodo:watchlist';
+  const watch = new Set();
+  try {
+    const prior = JSON.parse(localStorage.getItem(watchKey));
+    if (Array.isArray(prior)) for (const mint of prior) watch.add(mint);
+  } catch { /* A blocked browser store still permits a session watchlist. */ }
+  const key = c => c.mint || c.symbol;
+  const filters = {
+    All: () => true, '★ Watchlist': c => watch.has(key(c)), Selected: c => draft.inputs.has(c.symbol),
+  };
+  if (asOf) {
+    filters.Gainers = c => c.day > 0;
+    filters.Losers = c => c.day < 0;
+    filters['High volatility'] = c => c.risk != null && c.risk >= threshold;
+  }
+  const risks = coins.map(c => c.risk).filter(Number.isFinite).sort((a,b) => a-b);
+  const threshold = risks[Math.floor(risks.length * .75)];
+  const group = $('group');
+  for (const name of [...new Set(coins.flatMap(c => c.groups ?? []))].sort()) group.add(new Option(name, name));
+  group.hidden = group.options.length < 2;
+  group.value = draft.group;
+  group.onchange = () => { draft.group = group.value; browse(true); };
+  $('coin-search').value = draft.search;
+  $('coin-search').oninput = e => { draft.search = e.target.value; browse(true); };
+  const info = $('source');
+  if (asOf) {
+    const link = item('a','CoinGecko ↗','inline');
+    link.href = 'https://www.coingecko.com/';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    info.append(link,' · ' + new Date(asOf).toLocaleString() + ' · Simulated trading prices.');
+    const more = item('details','');
+    more.append(item('summary','How coins qualify'));
+    more.append(item('p',screening ?
+      'From ' + catalog.scanned + ' Solana mints, we require at least ' + compact.format(screening.reserve) +
+      ' in token-side reserves across Solana pools, ' + compact.format(screening.volume) +
+      ' in 24h Solana volume and a 30-day comparison price. Reserves do not guarantee execution. Category coverage is partial.' :
+      'This older season uses global volume and has no Solana liquidity screen.'));
+    more.append(item('p','Volatility is the standard deviation of hourly log returns over seven days. High volatility is the top quarter of this list. Select a coin name for more data.'));
+    info.append(more);
+  } else info.textContent = 'Offline practice list · Simulated trading prices.';
+  for (const name of Object.keys(filters)) {
+    const button = item('button', name);
+    button.onclick = () => {
+      draft.filter = name;
+      if (name === 'Losers' || name === 'Gainers') { draft.sort = 'day'; draft.direction = name === 'Losers' ? 1 : -1; }
+      if (name === 'High volatility') { draft.sort = 'risk'; draft.direction = -1; }
+      browse(true);
+    };
+    $('market-tabs').append(button);
+  }
+  const header = $('headings');
+  const fields = Object.keys(columns).filter(k => k === 'name' || coins.some(c => Number.isFinite(c[k])));
+  header.append(item('th','★'));
+  for (const field of fields) {
+    const th = item('th','');
+    th.dataset.field = field;
+    const b = item('button','');
+    b.onclick = () => {
+      draft.direction = draft.sort === field ? -draft.direction : field === 'name' ? 1 : -1;
+      draft.sort = field;
+      browse(true);
+    };
+    th.append(b);
+    header.append(th);
+  }
+  const trend = coins.some(c=>c.trend?.length);
+  if (trend) header.append(item('th','7d trend'));
+  header.append(item('th','Pick'));
+  function browse(reset = false) {
+    for (const b of $('market-tabs').children) b.setAttribute('aria-pressed',String(b.textContent === draft.filter));
+    for (const th of header.querySelectorAll('[data-field]')) {
+      const field = th.dataset.field;
+      const active = draft.sort === field;
+      th.firstChild.textContent = columns[field] + (active ? (draft.direction > 0 ? ' ↑' : ' ↓') : '');
+      th.setAttribute('aria-sort', !active ? 'none' : draft.direction > 0 ? 'ascending' : 'descending');
+    }
+    const query = draft.search.toLowerCase().trim();
+    const matches = coins.filter(c => filters[draft.filter](c) && (!draft.group || c.groups?.includes(draft.group))
+      && [c.name,c.symbol,c.mint].some(v=>v?.toLowerCase().includes(query))).sort((a,b) => {
+        const field = draft.sort;
+        if (field === 'name') return draft.direction * a.symbol.localeCompare(b.symbol);
+        if (a[field] == null || b[field] == null) return Number(a[field] == null) - Number(b[field] == null);
+        return draft.direction * (a[field] - b[field]);
+      });
+    $('matches').textContent = matches.length + ' of ' + coins.length;
+    const table = $('candidates');
+    const scroll = reset ? 0 : table.scrollTop;
+    const rows = document.createDocumentFragment();
+    for (const c of matches) {
+      const tr = item('tr','');
+      const cell = child => { const td = item('td',''); td.append(child); tr.append(td); };
+      const selected = draft.inputs.has(c.symbol);
+      tr.classList.toggle('picked',selected);
+      const star = item('button',watch.has(key(c)) ? '★' : '☆','star');
+      star.setAttribute('aria-label','Watch ' + c.symbol);
+      star.setAttribute('aria-pressed',String(watch.has(key(c))));
+      star.onclick = () => {
+        if (watch.has(key(c))) watch.delete(key(c)); else watch.add(key(c));
+        try { localStorage.setItem(watchKey,JSON.stringify([...watch])); } catch { /* session only */ }
+        browse();
+      };
+      cell(star);
+      const name = item('button',c.symbol,'market-name');
+      name.append(item('small',c.name));
+      name.title = 'Inspect ' + c.name;
+      name.onclick = () => research(c);
+      cell(name);
+      for (const f of fields.slice(1)) {
+        const value = c[f];
+        cell(item('span', format(f,value), ['day','week'].includes(f) && value ? (value > 0 ? 'positive' : 'negative') : ''));
+      }
+      if (trend) cell(chart(c.trend));
+      const add = item('button', selected ? '✓' : '+','candidate');
+      const reason = blocked(c.symbol);
+      add.disabled = Boolean(reason);
+      add.title = reason || (selected ? 'Remove ' : 'Add ') + c.symbol;
+      add.setAttribute('aria-label',add.title);
+      add.setAttribute('aria-pressed',String(selected));
+      add.onclick = () => toggle(c.symbol);
+      cell(add);
+      rows.append(tr);
+    }
+    $('market-body').replaceChildren(rows);
+    $('empty-markets').hidden = !!matches.length;
+    table.scrollTop = scroll;
+  }
+  browse();
+  return browse;
+}

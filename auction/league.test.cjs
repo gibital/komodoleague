@@ -58,6 +58,8 @@ test('hourly growth catches up without polling and a swap cannot rewrite earlier
   now = room.close;
   const growth = () => room.handle('a', 'state').league.board[0].growth;
   assert.equal(growth(), 0);
+  now = room.tradingStart;
+  const holdings = room.handle('a', 'practice').mine[0].holdings;
   now += 120;
   const partial = growth();
   assert.ok(partial > 0 && partial < 10);
@@ -69,16 +71,21 @@ test('hourly growth catches up without polling and a swap cannot rewrite earlier
     now += 10;
     room.handle('a', 'swap', preview);
   }
-  now = room.close + 1800;
+  now = room.tradingStart + 1800;
   const end = growth();
   assert.ok(end > 95 && end < 110);
   assert.equal(growth(), end);
   const path = room.observations.get(0);
   assert.equal(path.length, 721);
   assert.deepEqual(path.slice(0, past.length), past);
-  for (let h = 1; h <= 52; h++)
-    assert.equal(path[h], Number(((mark(h) - mark(0)) * 10000n) / mark(0)));
-  if (room.market) assert.notEqual(path[53], Number(((mark(53) - mark(0)) * 10000n) / mark(0)));
+  const start = 3900000000n * mark(0);
+  const withoutSwap = h => {
+    const current = BigInt(holdings.SOL) * mark(h) + BigInt(holdings.USDC) * 1000000000n +
+      BigInt(holdings.SKR ?? 0) * mark(h, 'SKR') * 100n;
+    return Number(((current - start) * 10000n) / start);
+  };
+  for (let h = 1; h <= 52; h++) assert.equal(path[h], withoutSwap(h));
+  if (room.market) assert.notEqual(path[53], withoutSwap(53));
 });
 test('only the linked winner can open their own seats across browsers after close', () => {
   let now = 1800000000;
@@ -117,16 +124,21 @@ test('only the linked winner can open their own seats across browsers after clos
   assert.throws(() => room.handle('fresh', 'quote', { id: 0, side: 'SOL', amount: '1000000' }));
   const winner = login(room, 'fresh', alice);
   assert.deepEqual(winner.mine, initial.mine);
+  assert.ok(winner.league.preparing);
+  now = room.tradingStart;
   if (room.market) {
-    const quote = room.handle('fresh', 'quote', { id: 0, side: 'SOL', amount: '1000000000' }).preview;
+    const quote = room.handle('fresh', 'quote', { id: 0, side: 'SOL', amount: '100000000' }).preview;
     room.handle('fresh', 'disconnect');
     assert.throws(() => room.handle('fresh', 'swap', quote));
     login(room, 'fresh', alice);
     assert.throws(() => room.handle('fresh', 'swap', quote));
-    const preview = room.handle('fresh', 'quote', { id: 0, side: 'SOL', amount: '1000000000' }).preview;
+    const preview = room.handle('fresh', 'quote', { id: 0, side: 'SOL', amount: '100000000' }).preview;
     const traded = room.handle('fresh', 'swap', preview);
     assert.equal(traded.league.board[0].id, 1);
-    assert.equal(traded.league.board[1].value, String(210000000n + BigInt(preview.received)));
+    const position = traded.mine[0].holdings;
+    const value = BigInt(position.SOL) * mark(0) + BigInt(position.USDC) * 1000000000n +
+      BigInt(position.SKR) * mark(0, 'SKR') * 100n;
+    assert.equal(traded.league.board[1].value, String(value / 1000000000n));
     assert.deepEqual(traded.league, room.handle('viewer', 'state').league);
   }
   now += 60;
@@ -152,4 +164,75 @@ test('practice seats stay with the original browser and require explicit entry',
   assert.throws(() => r.handle('b', 'practice'));
   assert.ok(r.handle('a', 'practice').mine[0].vault);
   assert.equal(r.handle('a', 'disconnect').mine[0].holdings, undefined);
+});
+
+test('shared selection deadline opens independent portfolios together and locks trading pairs', {
+  skip: !require('./market.cjs').defaultDirectory(),
+}, () => {
+  let now = 1800000000;
+  const r = new Room({ bots: false, clock: () => now });
+  for (const user of ['a','b']) r.handle(user, 'join');
+  bid(r, 'a', 0, 40);
+  bid(r, 'a', 1, 20);
+  bid(r, 'b', 2, 1);
+  now = r.close;
+  const a = r.handle('a', 'practice');
+  const b = r.handle('b', 'practice');
+  const extra = a.catalog.coins[3].symbol;
+  assert.equal(a.league.tradingStart, now + 180);
+  assert.equal(b.league.tradingStart, a.league.tradingStart);
+  assert.equal(r.end, now + 180 + 1800);
+  assert.ok(a.league.preparing);
+  assert.throws(() => r.handle('a', 'hatch'), /solo/);
+  const plan = { id: 0, revision: 0, allocations: [['SOL',3000],['USDC',2000],[extra,5000]] };
+  const quote = { id: 0, side: extra, to: 'USDC', amount: '10000000' };
+  assert.throws(() => r.handle('b', 'portfolio', plan));
+  assert.throws(() => r.handle('a', 'quote', quote), /after coin selection/);
+  assert.throws(() => r.handle('b', 'portfolio', { ...plan, id: 2, allocations: [['SOL',9900],['USDC',100]] }), /6.67/);
+  assert.equal(r.handle('visitor', 'state').catalog, undefined);
+  now = r.tradingStart - 1;
+  const saved = r.handle('a', 'portfolio', plan);
+  assert.deepEqual(saved.mine[0].allocations, plan.allocations);
+  assert.deepEqual(saved.mine[1].allocations, a.mine[1].allocations);
+  assert.throws(() => r.handle('a', 'portfolio', plan), /changed/);
+  now++;
+  assert.throws(() => r.handle('a', 'portfolio', { ...plan, revision: 1 }), /closed/);
+  const started = r.handle('a', 'state');
+  assert.equal(started.league.preparing, false);
+  assert.equal(started.league.hour, 0);
+  assert.equal(started.catalog, undefined);
+  const remainder = BigInt(started.mine[0].holdings.SOL) - 1170000000n;
+  assert.ok(remainder >= 0n && remainder <= 20n);
+  assert.ok(BigInt(started.mine[0].holdings[extra]) > 0n);
+  assert.ok(BigInt(r.handle('b', 'state').mine[0].holdings.SKR) > 0n);
+  assert.throws(() => r.handle('a', 'quote', { ...quote, id: 1 }), /different coins/);
+  const { preview } = r.handle('a', 'quote', quote);
+  const traded = r.handle('a', 'swap', preview);
+  const spent = BigInt(started.mine[0].holdings[extra]) - BigInt(traded.mine[0].holdings[extra]);
+  assert.ok(spent >= 9999990n && spent <= 10000000n);
+  assert.ok(BigInt(traded.mine[0].holdings.USDC) >= BigInt(started.mine[0].holdings.USDC) + BigInt(preview.minimum));
+  assert.deepEqual(traded.mine[1].holdings, started.mine[1].holdings);
+  now = r.end;
+  assert.equal(r.handle('a', 'state').league.hour, 720);
+  assert.throws(() => r.handle('a', 'quote', quote));
+});
+
+test('full-size coin lists use exact basis points and only eligible, unique coins', () => {
+  const { validate } = require('./portfolio.cjs');
+  const { split } = require('./public/weights.mjs');
+  const symbols = ['SOL','USDC', ...Array.from({length:29}, (_,i) => 'C' + i)];
+  const check = entries => validate({coins:symbols.map(symbol=>({symbol}))}, 1000000000n, entries);
+  assert.equal(check(split(symbols.slice(0,30))).size, 30);
+  assert.throws(() => check(split(symbols)));
+  for (const extra of ['SOL', 'FAKE']) assert.throws(() => check(split(['SOL','USDC',extra])));
+  assert.throws(() => check([['SOL',5000],['USDC',4999]]));
+  assert.throws(() => check(split(['SOL','C0'])));
+});
+
+test('rebalancing drafts keeps custom proportions and respects the floor without losing basis points', () => {
+  const { rebalance } = require('./public/weights.mjs');
+  const portfolio = [['SOL', 6600], ['USDC', 3300], ['SKR', 100]];
+  assert.deepEqual(rebalance(portfolio, 100, 'JUP'),
+    [['SOL', 4933], ['USDC', 2467], ['SKR', 100], ['JUP', 2500]]);
+  assert.deepEqual(rebalance(portfolio.slice(0,2), 100), [['SOL', 6667], ['USDC', 3333]]);
 });

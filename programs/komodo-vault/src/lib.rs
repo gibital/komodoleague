@@ -7,7 +7,9 @@ use anchor_lang::solana_program::{
 use anchor_spl::token::{
     self, CloseAccount, Mint, SyncNative, Token, TokenAccount, TransferChecked,
 };
-use komodo_auction::{program::KomodoAuction, Bid, Season, NATIVE_MINT, SEASON_SECONDS};
+use komodo_auction::{
+    program::KomodoAuction, Bid, Season, NATIVE_MINT, SEASON_SECONDS, SELECTION_SECONDS,
+};
 
 declare_id!("8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS");
 pub const DEVNET_USDC: Pubkey = pubkey!("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
@@ -16,7 +18,7 @@ const EVENT: Pubkey = pubkey!("D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf");
 const ORCA: Pubkey = pubkey!("9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP");
 const WHIRLPOOL: Pubkey = pubkey!("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
 const MEMO: Pubkey = pubkey!("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
-const MAX_MINTS: usize = 100;
+const MAX_MINTS: usize = 30;
 
 #[program]
 pub mod komodo_vault {
@@ -33,7 +35,11 @@ pub mod komodo_vault {
         seat.season = a.season.key();
         seat.lot = a.bid.lot;
         seat.bump = ctx.bumps.seat;
-        seat.start = a.season.close;
+        seat.start = a
+            .season
+            .close
+            .checked_add(SELECTION_SECONDS)
+            .ok_or(VaultError::Window)?;
         seat.end = seat
             .start
             .checked_add(SEASON_SECONDS)
@@ -73,10 +79,10 @@ pub mod komodo_vault {
         Ok(())
     }
 
-    // A selection becomes immutable at the first trade or automation grant.
+    // All seats use the auction's clock, even if activated late or never traded.
     pub fn select_asset(ctx: Context<SelectAsset>) -> Result<()> {
         let seat = &mut ctx.accounts.seat;
-        seat.check_window()?;
+        seat.check_selection()?;
         let mint = ctx.accounts.mint.key();
         require!(
             !seat.locked
@@ -85,6 +91,47 @@ pub mod komodo_vault {
             VaultError::Selection
         );
         seat.positions.push(Position { mint, units: 0 });
+        seat.weights.clear();
+        Ok(())
+    }
+
+    pub fn remove_asset(ctx: Context<SelectAsset>) -> Result<()> {
+        let seat = &mut ctx.accounts.seat;
+        seat.check_selection()?;
+        let index = seat.index(ctx.accounts.mint.key())?;
+        require!(
+            index >= 2 && seat.positions[index].units == 0,
+            VaultError::Selection
+        );
+        // Return rent on empty accounts. An unsolicited deposit should
+        // never let another user prevent the owner from changing the list.
+        if ctx.accounts.asset.amount == 0 {
+            let bump = [seat.bump];
+            token::close_account(CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                CloseAccount {
+                    account: ctx.accounts.asset.to_account_info(),
+                    destination: ctx.accounts.owner.to_account_info(),
+                    authority: seat.to_account_info(),
+                },
+                &[&[b"seat", seat.bid.as_ref(), &bump]],
+            ))?;
+        }
+        seat.positions.remove(index);
+        seat.weights.clear();
+        Ok(())
+    }
+
+    pub fn set_weights(ctx: Context<Control>, weights: Vec<u16>) -> Result<()> {
+        let seat = &mut ctx.accounts.seat;
+        seat.check_selection()?;
+        require!(
+            weights.len() == seat.positions.len()
+                && weights.iter().all(|w| *w >= 100)
+                && weights.iter().map(|w| u32::from(*w)).sum::<u32>() == 10_000,
+            VaultError::Selection
+        );
+        seat.weights = weights;
         Ok(())
     }
 
@@ -445,13 +492,23 @@ pub struct Seat {
     pub end: i64,
     pub initial: u64,
     pub locked: bool,
-    #[max_len(100)]
+    #[max_len(30)]
     pub positions: Vec<Position>,
     pub generation: u64,
     pub next: i64,
     pub policy: Option<Policy>,
+    #[max_len(30)]
+    pub weights: Vec<u16>,
 }
 impl Seat {
+    fn check_selection(&self) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        require!(
+            now >= self.start - SELECTION_SECONDS && now < self.start && !self.locked,
+            VaultError::Window
+        );
+        Ok(())
+    }
     fn check_window(&self) -> Result<i64> {
         let now = Clock::get()?.unix_timestamp;
         require!(now >= self.start && now < self.end, VaultError::Window);
@@ -517,7 +574,7 @@ pub struct SelectAsset<'info> {
     #[account(mut,has_one=owner,seeds=[b"seat",seat.bid.as_ref()],bump=seat.bump)]
     pub seat: Box<Account<'info, Seat>>,
     pub mint: Account<'info, Mint>,
-    #[account(init,payer=owner,seeds=[b"asset",seat.key().as_ref(),mint.key().as_ref()],bump,token::mint=mint,token::authority=seat)]
+    #[account(init_if_needed,payer=owner,seeds=[b"asset",seat.key().as_ref(),mint.key().as_ref()],bump,token::mint=mint,token::authority=seat)]
     pub asset: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,

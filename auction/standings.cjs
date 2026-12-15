@@ -1,20 +1,19 @@
 const seats = require('./seats.cjs');
-const market = require('./market.cjs');
+const referendum = require('./referendum.cjs');
+const { mark, scale } = require('./prices.cjs');
 const { stageProgress } = require('../mobile/src/stageProgress.ts');
-const UNIT = 1000000000n;
+const { opening, unit: UNIT } = require('./public/weights.mjs');
 const LIMIT = 720;
-const opening = 150000000n; // USDC base units for one SOL
-function mark(hour) {
-  // A common synthetic benchmark, independent of user trades and pool depth.
-  return (
-    opening +
-    BigInt(Math.round(10500000 * Math.sin(hour / 31) + 3400000 * Math.sin(hour / 7) + hour * 11000))
-  );
+
+function valueAt(bid, state, hour) {
+  const symbols = bid.symbols ?? ['SOL', 'USDC'];
+  return state.positions.reduce((sum, p, i) =>
+    sum + p.units * mark(hour, symbols[i]) * (UNIT / scale(symbols[i])), 0n);
 }
 function seasonHour(room, time) {
   return room.podium
     ? LIMIT
-    : Math.max(0, Math.min(LIMIT, Math.floor(((time - room.close) * 24) / room.daySeconds)));
+    : Math.max(0, Math.min(LIMIT, Math.floor(((time - room.tradingStart) * 24) / room.daySeconds)));
 }
 
 // Positions stay constant between swaps. Fill every elapsed hour at its
@@ -23,9 +22,8 @@ function observe(room, id, hour, state) {
   if (!room.observations.has(id)) room.observations.set(id, [0]);
   const path = room.observations.get(id);
   const initial = state.initial * opening;
-  const [sol, usdc] = state.positions;
   while (path.length <= hour) {
-    const value = sol.units * mark(path.length) + usdc.units * UNIT;
+    const value = valueAt(room.winners.get(id), state, path.length);
     path.push(Number(((value - initial) * 10000n) / initial));
   }
   return path;
@@ -42,9 +40,8 @@ function standings(room, time) {
   const rows = [];
   for (const [id, bid] of room.winners) {
     const state = seats.inspect(room.pool, room.pool.address(bid.player, id));
-    const [sol, usdc] = state.positions;
     const initial = state.initial * opening;
-    const current = sol.units * rate + usdc.units * UNIT;
+    const current = valueAt(bid, state, hour);
     const path = observe(room, id, hour, state);
     rows.push({
       id,
@@ -65,25 +62,8 @@ function standings(room, time) {
     if (!prior || prior.current * initial !== prior.initial * current) rank = i + 1;
     return { id, value, returnPpm, rank, growth };
   });
-  return { hour, rate: String(rate), board };
+  return { hour, rate: String(rate), board, tradingStart: room.tradingStart, vote: referendum.view(room),
+    preparing: time < room.tradingStart && !room.podium, daySeconds: room.daySeconds };
 }
 
-// Give each simulated winner a different opening allocation. Real players
-// keep full control over their own seats. Run once, in lot order.
-function openRivalPositions(room) {
-  if (!room.market || !room.rivals) return;
-  for (const [id, bid] of room.winners) {
-    if (!bid.rival) continue;
-    const seat = seats.inspect(room.pool, room.pool.address(bid.player, id));
-    const pct = (id * 37 + 11) % 91;
-    if (!pct) continue;
-    try {
-      const order = market.quote(room.pool, bid, 'SOL', (seat.initial * BigInt(pct)) / 100n);
-      room.pool.send(bid.player, [order.instruction]);
-    } catch (error) {
-      // An unfilled rival stays in SOL.
-      console.warn('Rival opening swap unavailable for seat', id, error.message);
-    }
-  }
-}
-module.exports = { standings, openRivalPositions, beforeSwap, mark };
+module.exports = { standings, beforeSwap, mark, seasonHour };

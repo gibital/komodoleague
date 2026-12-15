@@ -82,7 +82,11 @@ function inspect(pool, bid) {
     mint: key(135 + 40 * i),
     units: data.readBigUInt64LE(167 + 40 * i),
   }));
+  const weightsAt = 152 + n * 40 + (data[151 + n * 40] ? 194 : 0);
+  const count = data.length >= weightsAt + 4 ? data.readUInt32LE(weightsAt) : 0;
+  if (count && count !== n) throw Error('Invalid allocation');
   return {
+    weights: Array.from({ length: count }, (_, i) => data.readUInt16LE(weightsAt + 4 + 2 * i)),
     seat,
     native,
     usdc,
@@ -103,8 +107,8 @@ function verify(pool, bid, player, id, expected) {
     !state.owner.equals(player.publicKey) ||
     state.lot !== id ||
     state.initial !== expected ||
-    state.start !== pool.close ||
-    state.end !== pool.close + 30 * 86400
+    state.start !== pool.close + (pool.selectionDays ?? 0) * 86400 ||
+    state.end !== state.start + 30 * 86400
   )
     throw Error('Wrong trading seat');
   for (const [i, key] of [state.native, state.usdc].entries()) {
@@ -121,6 +125,19 @@ function verify(pool, bid, player, id, expected) {
       throw Error('Invalid seat custody');
   }
   return state;
+}
+function select(owner, seat, mint) {
+  return ix('select_asset', [meta(owner, true, true), meta(seat, true), meta(mint),
+    meta(asset(seat, mint), true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId)]);
+}
+function remove(owner, seat, mint) {
+  return ix('remove_asset', select(owner, seat, mint).keys);
+}
+function weights(owner, seat, values) {
+  const buf = Buffer.alloc(4 + values.length * 2);
+  buf.writeUInt32LE(values.length);
+  values.forEach((n, i) => buf.writeUInt16LE(n, 4 + i * 2));
+  return ix('set_weights', [meta(owner, false, true), meta(seat, true)], buf);
 }
 function release(owner, seat, mint, destination) {
   return ix('release', [
@@ -178,6 +195,7 @@ function authorize(owner, seat, route, executor, policy) {
 const revoke = (owner, seat) => ix('revoke', [meta(owner, false, true), meta(seat, true)]);
 module.exports = {
   install,
+  select, remove, weights,
   verify,
   addresses,
   activate,

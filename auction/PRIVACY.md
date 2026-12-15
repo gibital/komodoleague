@@ -33,6 +33,12 @@ After close, any opening must prove the exact amount of the stored ciphertext. A
 
 For this local rehearsal an optional Solana message signature links a wallet address to the room’s disposable signing key. One-use challenges expire after two minutes and include the address, origin and room. The server authorizes the browser session for an hour. Disconnect invalidates that session and its trade quotes. A bidder who skips sign-in uses the practice wallet tied to the browser cookie. The operator controls every simulated signing key. Real wallet custody and transaction signing are outside this rehearsal.
 
+## Leverage ballots
+
+Each local referendum uses a new RSA-OAEP key pair with SHA-256. The browser encrypts a single choice, binding it to the room, winning egg and current revision. The server verifies eligibility, decrypts to validate the choice and saves only the latest envelope per egg. During voting only the authenticated owner can request their receipt. The public response excludes turnout and choices. At the first request on or after the deadline, the room replaces its ballots and key with the final cap and turnout. A one-vote outcome or knowledge of other votes can reveal a choice by inference.
+
+The local operator has the private key in memory and in the private rehearsal snapshot while voting is open. This protects choices from other participants through the app. It provides no protection from a dishonest operator or earlier snapshot copies. Voting is separate from the bid MPC and the Solana programs. There is no independent proof of the tally.
+
 ## Referral visibility and payouts
 
 The native aggregate proof certifies the sum of the unboosted bids. The website adds the funded referral count from the season to compute effective total bids. The site withholds live credit counts, ranks and individual boosted maxima. Public program accounts would disclose referral relationships, counts and credit timing. A referral link is a room invitation and can be forwarded. A different wallet or browser profile can belong to the same person. Same-account checks cannot prevent that abuse.
