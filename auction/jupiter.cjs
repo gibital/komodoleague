@@ -149,7 +149,7 @@ function decode(build, { seat, input, output, amount }) {
 }
 // Network access is explicit. No RPC, signing or execution endpoints. Local
 // rooms never submit player addresses to Jupiter. Use a captured transport in tests.
-async function buildSwap(request, { transport, apiKey }) {
+async function buildSwap(request, { transport, apiKey, maxAccounts = 24, impactLimit = 0.02 }) {
   const { seat, input, output, amount, signer, generation = 0n } = request;
   check(typeof amount === 'bigint' && amount > 0n && amount <= max && !input.equals(output));
   const url = new URL('https://api.jup.ag/swap/v2/build');
@@ -163,7 +163,7 @@ async function buildSwap(request, { transport, apiKey }) {
     dynamicSwap: 'false',
     dexes: 'Orca V2,Whirlpool',
     slippageBps: '100',
-    maxAccounts: '24',
+    maxAccounts: String(maxAccounts),
   }).toString();
   const response = await transport(url, {
     redirect: 'error',
@@ -171,14 +171,15 @@ async function buildSwap(request, { transport, apiKey }) {
     headers: apiKey ? { 'x-api-key': apiKey } : {},
   });
   if (!response.ok) {
-    if (
-      response.status === 400 &&
-      (await response.json().catch(() => null))?.error === 'No routes found'
-    )
-      throw Error('No routes found');
+    if (response.status === 400) {
+      const error = (await response.json().catch(() => null))?.error;
+      if (error === 'No routes found' || error === 'Insufficient liquidity') throw Error(error);
+    }
     throw Error('Jupiter quote unavailable');
   }
-  const { route, received, minimum } = decode(await response.json(), request);
+  const body = await response.json();
+  if (impactLimit < 0.02 && Math.abs(Number(body.priceImpactPct)) > impactLimit) throw Error('Price impact too high');
+  const { route, received, minimum } = decode(body, request);
   // Never return raw instructions, setup/cleanup, lookup tables or a fee payer.
   return {
     instruction: seats.swap(signer, seat, route, amount, minimum, generation),

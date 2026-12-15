@@ -42,3 +42,33 @@ test('edits, presets and list changes preserve pinned coins, floors and exactly 
     }
   }
 });
+
+test('stablecoin and hourly volatility filters compose and keep both endpoints inclusive', () => {
+  const { accepts, bounds } = require('./public/market-filter.mjs');
+  const stable = { groups: ['Stablecoin'], risk: 0.5 };
+  const volatile = { symbol: 'SOL', risk: 2 };
+  const range = bounds('0.5', '2');
+  assert.ok(accepts(stable, 'Stablecoins', range));
+  assert.ok(!accepts(stable, 'Non-stable', range));
+  assert.ok(accepts(volatile, 'Non-stable', range));
+  assert.ok(!accepts(volatile, 'Any', bounds('', '1.99')));
+  assert.ok(!accepts({ risk: null }, 'Any', bounds('0', '')));
+  assert.ok(accepts({ symbol: 'USDC' }, 'Stablecoins', bounds('', '')));
+  assert.equal(bounds('3', '2'), null);
+  assert.equal(bounds('-1', ''), null);
+});
+
+test('publish only complete, matching two-way routes by mint, never fall back on an unchecked default', () => {
+  const { eligible } = require('./coins.cjs');
+  const asOf = '2026-12-11T14:00:00Z';
+  const coins = [...core,'NEW','EXCLUDED','ONEWAY'].map(symbol => ({symbol,mint:'mint'+symbol}));
+  const data = {asOf,coins,screening:{}};
+  const evidence = {base:'USDC', checkedAt:asOf, buyPool:'p', sellPool:'q', buyVenue:'v', sellVenue:'v'};
+  const entries = {mintSOL:evidence, mintUSDC:{...evidence,base:'SOL'}, mintSKR:evidence,
+    NEW:evidence, mintEXCLUDED:{reason:'Token-2022'}, mintONEWAY:{...evidence,sellVenue:null}};
+  const result = eligible(data,{asOf,entries});
+  assert.deepEqual(result.coins.map(c=>c.symbol),core);
+  assert.equal(result.coins[2].route.base, 'USDC');
+  assert.throws(() => eligible(data,{asOf:'old',entries}), /Mismatched/);
+  assert.throws(() => eligible(data,{asOf,entries:{...entries,mintSKR:null}}), /default/);
+});

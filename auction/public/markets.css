@@ -38,7 +38,29 @@
   background: white;
   border: 1px solid var(--rule);
 }
-.picker-tools input { text-align: left; }
+.market-search { position: relative; flex: 1; min-width: 0; }
+.market-search svg, #show-filters svg { width: 18px; height: 18px; flex: none; }
+.market-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.market-search input { text-align: left; padding-left: 38px; height: 44px; border-radius: 12px; }
+#show-filters {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 12px;
+  color: var(--pine); background: #edf0e5; font-size: .88rem; border: 1px solid var(--rule);
+}
+#show-filters[aria-expanded=true] { background: var(--pine); color: var(--paper); }
+#filter-count:not(:empty) { background: var(--lime); color: var(--pine); border-radius: 12px; padding: 2px 6px; }
+#market-filters {
+  display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: end;
+  margin: 0 18px 14px; padding: 14px; background: #f3f5ec; border: 1px solid var(--rule); border-radius: 12px;
+}
+#market-filters .label { padding: 0 0 6px; }
+#stable-filter { padding: 0; flex-wrap: wrap; }
+#stable-filter button[aria-pressed=false] { background: white; box-shadow: inset 0 0 0 1px var(--rule); }
+.risk-range, .risk-range label { display: flex; align-items: center; color: var(--muted); font-size: .82rem; gap: 6px; }
+.risk-range label { background: white; padding: 5px 9px; border-radius: 9px; border: 1px solid var(--rule); gap: 2px; }
+.risk-range input { font-size: 1rem; width: 62px; padding: 0; color: var(--ink); text-align: left; }
+#clear-filters { min-height: 32px; margin-left: auto; font-size: .82rem; }
+#filter-help { flex-basis: 100%; font-size: .76rem; line-height: 1.45; }
+.route-note { display: block; font-size: .78rem; color: var(--muted); margin: 8px 0; }
 #trade-body select { min-width: 0; max-width: 48%; }
 #trade-body :is(#copy-seat,#to) { max-width: 100%; }
 #trade-body #to { width: 100%; }
@@ -71,13 +93,19 @@
 #candidates :is(th,td):first-child { padding: 0 2px 0 6px; text-align: center; }
 .star { font-size: 1.2rem; width: 30px; color: #657b69; }
 .star[aria-pressed=true] { color: #995c10; }
-.market-name { text-align: left; font-size: .88rem; font-weight: 650; }
+.market-name { min-height: 58px; line-height: 1.45; text-align: left; font-size: .88rem; font-weight: 650; }
 .market-name small { display: block; max-width: 112px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: var(--muted); font-weight: 430; }
-.candidate { width: 36px; min-height: 36px; border-radius: 50%; background: #e4ecde; font-size: 1.2rem; }
+.stable-tag { display: inline-block; color: #376454; background: #e0ede3; border-radius: 5px; padding: 2px 4px; margin-left: 5px; font-size: .65rem; vertical-align: middle; }
+.candidate {
+  display: inline-grid; place-items: center; vertical-align: middle; padding: 0; line-height: 0;
+  width: 38px; height: 38px; min-height: 38px; border-radius: 50%; box-sizing: border-box;
+  background: #e6efe4; color: var(--pine); box-shadow: inset 0 0 0 1px #274c3021;
+}
+.candidate svg { display: block; width: 18px; height: 18px; }
 .candidate[aria-pressed=true] { background: var(--pine); color: var(--lime); }
 .candidate:hover:not(:disabled) { background: var(--lime); color: var(--pine); }
 #empty-markets { padding: 0 18px; }
-#candidates svg { display: block; width: 78px; }
+#candidates td > svg { display: block; width: 78px; }
 #research { padding: 20px; }
 #research h3 { font-size: 1.7rem; overflow-wrap: anywhere; }
 #research .price-line svg { width: 100%; display: block; }
@@ -132,7 +160,8 @@
   #builder:not(.expanded) #editor { display: none; }
   #editor { padding: 12px; }
   #weights { max-height: 24dvh; }
-  #trade-body #group { max-width: 42%; }
+  #market-filters { margin-inline: 10px; padding: 10px; }
+  #stable-filter button { padding-inline: 8px; }
   #market-browser > :is(.plan-header,.picker-tools,#source,#market-tabs) { padding-inline: 10px; }
   #candidates td, #candidates th { padding-inline: 6px; }
   .market-name small { max-width: 84px; }

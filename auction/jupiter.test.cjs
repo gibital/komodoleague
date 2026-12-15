@@ -223,3 +223,22 @@ test(
     assert.equal(quote(p, bid, 'SOL', 10000000n).label, routes[1].label);
   },
 );
+
+test('discovery applies tighter impact and round-trip limits and requires a usable sell', async () => {
+  const { roundTrip } = require('./check-coins.cjs');
+  const { request, body, transport } = sample(random(),random(),true);
+  body.priceImpactPct = '-0.011';
+  await assert.rejects(buildSwap(request,{transport,impactLimit:0.01}), /impact/);
+  const base = {symbol:'SOL'}, coin = {symbol:'JUP'};
+  function builder(output) {
+    return async (a,b,amount) => {
+      assert.equal(b, a === base ? coin : base);
+      assert.equal(amount, a === base ? 100n : 467n);
+      if (a === coin && !output) throw Error('No routes found');
+      return {received:a === base ? 467n : output,venue:'orca',pool:'pool'};
+    };
+  }
+  await assert.rejects(roundTrip(base,coin,100n,builder(null)), /No routes/);
+  await assert.rejects(roundTrip(base,coin,100n,builder(97n)), /loss/);
+  assert.equal((await roundTrip(base,coin,100n,builder(98n))).base,'SOL');
+});

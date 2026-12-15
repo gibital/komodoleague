@@ -749,6 +749,7 @@ function tradePanel(egg) {
   const symbols = Object.keys(seat.holdings);
   const detail = seat.canTrade
     ? '<p>Your selected coins are locked for the season. Jupiter trades against simulated Orca pools.</p>' +
+      (seat.pairs ? '<p>Only screened pairs appear here. To switch between two other coins, trade through SOL or USDC.</p>' : '') +
       '<label for="from">Spend</label><div class="field"><select id="from"></select><input id="quantity" inputmode="decimal" autocomplete="off" aria-label="Amount to trade" placeholder="0.00"><button id="max" class="inline">Max</button></div>' +
       '<label for="to">Receive</label><div class="field"><select id="to"></select></div>' +
       '<div id="estimate"  aria-live="polite"></div><button id="swap" class="submit">Preview swap</button>'
@@ -780,7 +781,7 @@ function tradePanel(egg) {
   for (const symbol of symbols) side.add(new Option(symbol, symbol));
   destination.onchange = reset;
   side.onchange = () => {
-    destination.replaceChildren(...symbols.filter(s => s !== side.value).map(s => new Option(s, s)));
+    destination.replaceChildren(...(seat.pairs?.[side.value] ?? symbols.filter(s => s !== side.value)).map(s => new Option(s, s)));
     input.value = '';
     reset();
   };

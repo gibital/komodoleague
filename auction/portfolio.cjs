@@ -10,7 +10,8 @@ function vault(room, bid) {
 
 function validate(catalog, initial, entries) {
   const { minimum, maximum } = limits(initial, catalog.limit);
-  const available = new Set(catalog.coins.map(c => c.symbol));
+  const available = new Set(catalog.coins.filter(c => !catalog.routes ||
+    (['SOL','USDC'].includes(c.route?.base) && c.symbol !== c.route.base)).map(c => c.symbol));
   check(Array.isArray(entries) && entries.length >= 2 && entries.length <= maximum,
     'Select between 2 and ' + maximum + ' coins.');
   const weights = new Map();
@@ -72,17 +73,63 @@ function prepare(room) {
   }
 }
 
+function bases(room) {
+  return new Map(room.catalog?.coins.map(c => [c.symbol, c.route?.base]) ?? []);
+}
+
+function pairs(room, symbols) {
+  if (!room.catalog?.routes) return undefined; // Preserve old seasons.
+  const base = bases(room);
+  return Object.fromEntries(symbols.map(s => [s, symbols.filter(t => base.get(s) === t || base.get(t) === s)]));
+}
+
+function openSeat(room, bid, symbols, verify = false) {
+  const { initial, weights } = vault(room, bid);
+  const base = bases(room);
+  function swap(from, spend, to) {
+    const order = market.quote(room.pool, bid, from, spend, to, 0, true);
+    room.pool.send(bid.player, [order.instruction]);
+    return order.received;
+  }
+  for (let i = 1; i < symbols.length; i++) {
+    const target = symbols[i];
+    const from = room.catalog.routes ? base.get(target) : 'SOL';
+    const spend = initial * BigInt(weights[i]) / 10000n;
+    // Route a USDC-quoted allocation through the screened bridge. Spend
+    // only this leg's proceeds, preserving the independently weighted USDC.
+    const input = from === 'USDC' ? swap('SOL', spend, 'USDC') : spend;
+    swap(from, input, target);
+  }
+  if (verify) {
+    const { positions } = vault(room, bid);
+    for (let i = symbols.length - 1; i > 0; i--) {
+      const from = symbols[i];
+      swap(from, positions[i].units, base.get(from));
+    }
+  }
+}
+
+function save(room, bid, entries) {
+  return room.pool.atomic(() => {
+    const symbols = configure(room, bid, entries);
+    if (room.catalog.routes) {
+      try {
+        room.pool.preview(() => {
+          room.pool.time(room.chainTime(room.tradingStart));
+          openSeat(room, bid, symbols, true);
+        });
+      } catch {
+        check(false, 'The practice vault could not buy and sell this allocation. Your previous plan is unchanged.');
+      }
+    }
+    return symbols;
+  });
+}
+
 function openPositions(room) {
   if (!room.market) return;
   room.pool.atomic(() => {
-    for (const bid of room.winners.values()) {
-      const { initial, weights } = vault(room, bid);
-      for (let i = 1; i < bid.symbols.length; i++) {
-        const spend = initial * BigInt(weights[i]) / 10000n;
-        const order = market.quote(room.pool, bid, 'SOL', spend, bid.symbols[i], 0, true);
-        room.pool.send(bid.player, [order.instruction]);
-      }
-    }
+    for (const bid of room.winners.values()) openSeat(room, bid, bid.symbols);
   });
 }
-module.exports = { validate, configure, prepare, openPositions };
+module.exports = { validate, configure, prepare, openPositions, pairs, save };

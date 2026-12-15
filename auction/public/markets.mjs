@@ -1,3 +1,5 @@
+import { bounds, accepts, isStable } from './market-filter.mjs';
+export { isStable };
 export const compact = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1,
 });
@@ -42,7 +44,12 @@ function chart(series, large = false) {
   path.setAttribute('fill', 'none');
   path.setAttribute('stroke','currentColor');
   path.setAttribute('stroke-width',large ? '2.5' : '1.6');
-  svg.append(path);
+  const area = document.createElementNS(svg.namespaceURI, 'polygon');
+  area.setAttribute('points', '0,' + height + ' ' + points.join(' ') + ' ' + width + ',' + height);
+  area.setAttribute('fill','currentColor');
+  area.setAttribute('opacity','0.09');
+  path.setAttribute('stroke-linejoin','round');
+  svg.append(area, path);
   return svg;
 }
 function research(c) {
@@ -98,7 +105,10 @@ function research(c) {
     link.rel = 'noopener noreferrer';
     panel.append(link);
   }
-  panel.append(item('p','Discovery data only. Trading uses simulated prices. No live route has been verified.'));
+  panel.append(item('p', c.route ?
+    'Jupiter · Buy and sell builds against ' + c.route.base + ' passed the vault decoder on ' +
+      new Date(c.route.checkedAt).toLocaleString() + '. The practice vault uses simulated prices. Live execution is unverified.' :
+    'Discovery data only. Trading uses simulated prices. No live route has been verified.'));
   panel.showModal();
 }
 
@@ -121,11 +131,34 @@ export function markets(catalog, draft, toggle, blocked) {
   }
   const risks = coins.map(c => c.risk).filter(Number.isFinite).sort((a,b) => a-b);
   const threshold = risks[Math.floor(risks.length * .75)];
-  const group = $('group');
-  for (const name of [...new Set(coins.flatMap(c => c.groups ?? []))].sort()) group.add(new Option(name, name));
-  group.hidden = group.options.length < 2;
-  group.value = draft.group;
-  group.onchange = () => { draft.group = group.value; browse(true); };
+  const type = $('stable-filter');
+  for (const mode of ['Any','Non-stable','Stablecoins']) {
+    const b = item('button',mode);
+    b.onclick = () => { draft.stable = mode; browse(true); };
+    type.append(b);
+  }
+  $('show-filters').onclick = () => {
+    const panel = $('market-filters');
+    panel.hidden = !panel.hidden;
+    draft.openFilters = !panel.hidden;
+    $('show-filters').setAttribute('aria-expanded',String(draft.openFilters));
+  };
+  if (draft.openFilters) $('show-filters').click();
+  $('vol-filter').hidden = !risks.length;
+  $('vol-min').value = draft.low;
+  $('vol-max').value = draft.high;
+  $('vol-min').oninput = $('vol-max').oninput = () => {
+    draft.low = $('vol-min').value;
+    draft.high = $('vol-max').value;
+    browse(true);
+  };
+  $('clear-filters').onclick = () => {
+    draft.low = draft.high = draft.search = '';
+    draft.filter = 'All';
+    draft.stable = 'Any';
+    $('vol-min').value = $('vol-max').value = $('coin-search').value = '';
+    browse(true);
+  };
   $('coin-search').value = draft.search;
   $('coin-search').oninput = e => { draft.search = e.target.value; browse(true); };
   const info = $('source');
@@ -143,6 +176,9 @@ export function markets(catalog, draft, toggle, blocked) {
       ' in 24h Solana volume and a 30-day comparison price. Reserves do not guarantee execution. Category coverage is partial.' :
       'This older season uses global volume and has no Solana liquidity screen.'));
     more.append(item('p','Volatility is the standard deviation of hourly log returns over seven days. High volatility is the top quarter of this list. Select a coin name for more data.'));
+    if (catalog.routes) more.append(item('p', catalog.liquid + ' passed the liquidity and history checks. ' +
+      coins.length + ' also passed the vault’s token and two-way Jupiter route checks through SOL or USDC at about $1,000. ' +
+      'We require at most 1% impact each way and at most 2% round-trip loss. Saved portfolios are tested in a local vault. Live execution is unverified.'));
     info.append(more);
   } else info.textContent = 'Offline practice list · Simulated trading prices.';
   for (const name of Object.keys(filters)) {
@@ -181,15 +217,24 @@ export function markets(catalog, draft, toggle, blocked) {
       th.firstChild.textContent = columns[field] + (active ? (draft.direction > 0 ? ' ↑' : ' ↓') : '');
       th.setAttribute('aria-sort', !active ? 'none' : draft.direction > 0 ? 'ascending' : 'descending');
     }
+    const range = bounds(draft.low,draft.high);
+    const valid = range && !$('vol-min').validity.badInput && !$('vol-max').validity.badInput;
+    for (const b of type.children) b.setAttribute('aria-pressed', String(b.textContent === draft.stable));
+    const count = Number(draft.stable !== 'Any') + Number(draft.low !== '' || draft.high !== '');
+    $('filter-count').textContent = count ? String(count) : '';
+    $('filter-help').textContent = !valid ? 'Use positive values or zero. The maximum must be at least the minimum.' :
+      (risks.length ? 'Hourly volatility over seven days, in percent. Leave either end blank for no limit. ' : '') +
+      'Stablecoin labels follow the season snapshot. Filtering never removes a pick.';
+    $('filter-help').classList.toggle('negative', !valid);
     const query = draft.search.toLowerCase().trim();
-    const matches = coins.filter(c => filters[draft.filter](c) && (!draft.group || c.groups?.includes(draft.group))
+    const matches = coins.filter(c => valid && filters[draft.filter](c) && accepts(c,draft.stable,range)
       && [c.name,c.symbol,c.mint].some(v=>v?.toLowerCase().includes(query))).sort((a,b) => {
         const field = draft.sort;
         if (field === 'name') return draft.direction * a.symbol.localeCompare(b.symbol);
         if (a[field] == null || b[field] == null) return Number(a[field] == null) - Number(b[field] == null);
         return draft.direction * (a[field] - b[field]);
       });
-    $('matches').textContent = matches.length + ' of ' + coins.length;
+    $('matches').textContent = matches.length + ' of ' + coins.length + ' coins';
     const table = $('candidates');
     const scroll = reset ? 0 : table.scrollTop;
     const rows = document.createDocumentFragment();
@@ -210,6 +255,7 @@ export function markets(catalog, draft, toggle, blocked) {
       const name = item('button',c.symbol,'market-name');
       name.append(item('small',c.name));
       name.title = 'Inspect ' + c.name;
+      if (isStable(c)) name.insertBefore(item('span','Stable','stable-tag'),name.firstElementChild);
       name.onclick = () => research(c);
       cell(name);
       for (const f of fields.slice(1)) {
@@ -217,11 +263,14 @@ export function markets(catalog, draft, toggle, blocked) {
         cell(item('span', format(f,value), ['day','week'].includes(f) && value ? (value > 0 ? 'positive' : 'negative') : ''));
       }
       if (trend) cell(chart(c.trend));
-      const add = item('button', selected ? '✓' : '+','candidate');
+      const add = item('button', '', 'candidate');
+      // Use a square drawing area independent of the typeface and line height.
+      add.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
+        (selected ? 'M4 10.5 8 14.5 16 5.5' : 'M4 10H16 M10 4V16') + '"/></svg>';
       const reason = blocked(c.symbol);
       add.disabled = Boolean(reason);
       add.title = reason || (selected ? 'Remove ' : 'Add ') + c.symbol;
-      add.setAttribute('aria-label',add.title);
+      add.setAttribute('aria-label',reason ? c.symbol + ' · ' + reason : add.title);
       add.setAttribute('aria-pressed',String(selected));
       add.onclick = () => toggle(c.symbol);
       cell(add);

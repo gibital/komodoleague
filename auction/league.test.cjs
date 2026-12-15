@@ -178,7 +178,7 @@ test('shared selection deadline opens independent portfolios together and locks 
   now = r.close;
   const a = r.handle('a', 'practice');
   const b = r.handle('b', 'practice');
-  const extra = a.catalog.coins[3].symbol;
+  const extra = a.catalog.coins.slice(3).find(c => c.route.base === 'USDC')?.symbol ?? 'SKR';
   assert.equal(a.league.tradingStart, now + 180);
   assert.equal(b.league.tradingStart, a.league.tradingStart);
   assert.equal(r.end, now + 180 + 1800);
@@ -191,7 +191,21 @@ test('shared selection deadline opens independent portfolios together and locks 
   assert.throws(() => r.handle('b', 'portfolio', { ...plan, id: 2, allocations: [['SOL',9900],['USDC',100]] }), /6.67/);
   assert.equal(r.handle('visitor', 'state').catalog, undefined);
   now = r.tradingStart - 1;
+  const market = require('./market.cjs');
+  const originalQuote = market.quote;
+  try {
+    market.quote = (pool,bid,side,...rest) => {
+      if (side === extra) throw Error('No executable exit');
+      return originalQuote(pool,bid,side,...rest);
+    };
+    assert.throws(() => r.handle('a', 'portfolio', plan), /previous plan/);
+    const unchanged = r.handle('a', 'state').mine[0];
+    assert.deepEqual(unchanged.allocations, a.mine[0].allocations);
+    assert.deepEqual(unchanged.holdings, a.mine[0].holdings);
+  } finally { market.quote = originalQuote; }
   const saved = r.handle('a', 'portfolio', plan);
+  assert.equal(saved.mine[0].holdings.SOL,a.mine[0].holdings.SOL);
+  assert.equal(saved.mine[0].holdings[extra],'0');
   assert.deepEqual(saved.mine[0].allocations, plan.allocations);
   assert.deepEqual(saved.mine[1].allocations, a.mine[1].allocations);
   assert.throws(() => r.handle('a', 'portfolio', plan), /changed/);
@@ -206,6 +220,8 @@ test('shared selection deadline opens independent portfolios together and locks 
   assert.ok(BigInt(started.mine[0].holdings[extra]) > 0n);
   assert.ok(BigInt(r.handle('b', 'state').mine[0].holdings.SKR) > 0n);
   assert.throws(() => r.handle('a', 'quote', { ...quote, id: 1 }), /different coins/);
+  assert.deepEqual(started.mine[0].pairs[extra],['USDC']);
+  assert.throws(() => r.handle('a','quote',{...quote,to:'SOL'}), /screened/);
   const { preview } = r.handle('a', 'quote', quote);
   const traded = r.handle('a', 'swap', preview);
   const spent = BigInt(started.mine[0].holdings[extra]) - BigInt(traded.mine[0].holdings[extra]);

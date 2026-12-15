@@ -1,0 +1,14 @@
+[
+  {"symbol":"SOL","name":"Solana","mint":"So11111111111111111111111111111111111111112","groups":[],"route":{"base":"USDC","checkedAt":"2026-12-15T15:55:27.057Z"}},
+  {"symbol":"USDC","name":"USDC","mint":"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v","groups":["Stablecoin"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:55:27.057Z"}},
+  {"symbol":"SKR","name":"Seeker","mint":"SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3","groups":[],"route":{"base":"USDC","checkedAt":"2026-12-15T15:55:27.137Z"}},
+  {"symbol":"USDT","name":"Tether","mint":"Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB","groups":["Stablecoin"],"route":{"base":"USDC","checkedAt":"2026-12-15T15:55:37.677Z"}},
+  {"symbol":"JUP","name":"Jupiter","mint":"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN","groups":["DeFi"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:56:07.641Z"}},
+  {"symbol":"JITOSOL","name":"Jito Staked SOL","mint":"J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn","groups":["Liquid staking"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:56:16.607Z"}},
+  {"symbol":"RENDER","name":"Render","mint":"rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof","groups":["AI"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:56:17.702Z"}},
+  {"symbol":"PYTH","name":"Pyth Network","mint":"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3","groups":["DeFi"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:56:37.799Z"}},
+  {"symbol":"RAY","name":"Raydium","mint":"4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R","groups":["DeFi"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:56:47.665Z"}},
+  {"symbol":"PENGU","name":"Pudgy Penguins","mint":"2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv","groups":["Meme"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:57:17.747Z"}},
+  {"symbol":"BONK","name":"Bonk","mint":"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263","groups":["Meme"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:57:27.757Z"}},
+  {"symbol":"ORCA","name":"Orca","mint":"orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE","groups":["DeFi"],"route":{"base":"SOL","checkedAt":"2026-12-15T15:59:27.815Z"}}
+]

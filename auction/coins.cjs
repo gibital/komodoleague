@@ -7,21 +7,38 @@ const file = join(__dirname, '../artifacts/auction-coins.json');
 const { seatLimit } = require('./public/weights.mjs');
 const screening = { reserve: 100000, volume: 50000, history: 30 };
 const core = ['SOL', 'USDC', 'SKR'];
-const offline = [
-  ['SOL', 'Solana'], ['USDC', 'USD Coin'], ['SKR', 'Seeker'], ['JUP', 'Jupiter'],
-  ['BONK', 'Bonk'], ['RAY', 'Raydium'], ['WIF', 'dogwifhat'], ['JTO', 'Jito'],
-  ['ORCA', 'Orca'], ['PYTH', 'Pyth Network'], ['HNT', 'Helium'], ['PENGU', 'Pudgy Penguins'],
-].map(([symbol, name]) => ({ symbol, name }));
+const published = join(__dirname, '../artifacts/auction-markets.json');
+function eligible(data, report) {
+  if (!data.screening || !data.asOf || report.asOf !== data.asOf ||
+      !core.every((symbol, i) => data.coins[i]?.symbol === symbol)) throw Error('Mismatched route snapshot');
+  const coins = [];
+  for (const c of data.coins) {
+    const r = report.entries[c.mint];
+    if (!r || r.reason || !['SOL','USDC'].includes(r.base) || r.base === c.symbol ||
+        !r.buyPool || !r.sellPool || !r.buyVenue || !r.sellVenue ||
+        !(Date.parse(r.checkedAt) >= Date.parse(data.asOf))) continue;
+    coins.push({...c, route: {base: r.base, checkedAt: r.checkedAt}});
+  }
+  if (!core.every((symbol, i) => coins[i]?.symbol === symbol))
+    throw Error('Missing two-way route for a default asset. Keeping previous snapshot.');
+  return {...data, liquid: data.coins.length, coins, routes: true, limit: seatLimit};
+}
+function publish(data, report) {
+  const checked = eligible(data, report);
+  writeFileSync(published + '.tmp', JSON.stringify(checked));
+  renameSync(published + '.tmp', published);
+  return checked.coins.length;
+}
 function catalog() {
   try {
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    if (!Array.isArray(data.coins) || !core.every((symbol, i) => data.coins[i]?.symbol === symbol))
-      throw Error('Invalid coin list');
-    if (!data.screening) return { asOf: null, coins: offline, limit: seatLimit };
-    return { ...data, limit: seatLimit };
+    const data = JSON.parse(readFileSync(published, 'utf8'));
+    if (!data.routes || !core.every((s,i) => data.coins[i]?.symbol === s) ||
+        !data.coins.every(c => c.route?.base && c.route?.checkedAt)) throw Error('Invalid season snapshot');
+    return data;
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
-    return { asOf: null, coins: offline, limit: seatLimit };
+    // A dated subset of previously checked pairs for offline rehearsals.
+    return { asOf: null, routes: true, coins: require('./practice-coins.json'), limit: seatLimit };
   }
 }
 function volatility(series) {
@@ -115,7 +132,7 @@ async function refresh() {
   mkdirSync(join(__dirname, '../artifacts'), { recursive: true });
   writeFileSync(file + '.tmp', JSON.stringify({ asOf: new Date().toISOString(), screening, scanned: candidates.length, coins }));
   renameSync(file + '.tmp', file);
-  console.log('CoinGecko ·', coins.length, 'Solana assets for new rehearsals');
+  console.log('CoinGecko ·', coins.length, 'Solana assets ready for Jupiter screening');
 }
 if (require.main === module) refresh().catch(e => { console.error(e.message); process.exitCode = 1; });
-module.exports = { catalog, assemble, screen, core, volatility };
+module.exports = { publish, eligible, catalog, assemble, screen, core, volatility };

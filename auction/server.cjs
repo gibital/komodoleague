@@ -306,7 +306,7 @@ class Room {
       } else if (action === 'portfolio') {
         check(!this.started && time < this.tradingStart, 'Coin selection has closed.');
         check(body.revision === (bid.revision ?? 0), 'Portfolio changed. Refresh before saving.');
-        bid.symbols = this.pool.atomic(() => portfolio.configure(this, bid, body.allocations));
+        bid.symbols = portfolio.save(this, bid, body.allocations);
         bid.revision = (bid.revision ?? 0) + 1;
       } else if (action === 'quote') {
         check(this.started && time >= this.tradingStart, 'Trading starts after coin selection.');
@@ -316,6 +316,8 @@ class Room {
           symbols.includes(side) && symbols.includes(to) && side !== to,
           'Choose two different coins from this seat.',
         );
+        const pairs = portfolio.pairs(this, symbols);
+        check(!pairs || pairs[side].includes(to), 'Choose a screened route through SOL or USDC.');
         check(
             typeof amount === 'string' &&
             /^[1-9][0-9]{0,18}$/.test(amount),
@@ -437,6 +439,7 @@ class Room {
           receipt.revision = bid.revision ?? 0;
           if (this.poll && !this.poll.result) receipt.vote = referendum.receipt(this, id);
           receipt.canTrade = this.market && this.started && !this.podium && time >= this.tradingStart && time < this.end;
+          if (this.started) receipt.pairs = portfolio.pairs(this, symbols);
           if (this.started) receipt.prices = Object.fromEntries(symbols.map(s => [s, String(mark(seasonHour(this, time), s))]));
         }
       }

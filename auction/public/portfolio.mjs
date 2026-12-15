@@ -1,5 +1,5 @@
 import { basisPoints, limits, opening, rebalance, distribute, unit } from './weights.mjs';
-import { item, markets } from './markets.mjs';
+import { item, markets, isStable } from './markets.mjs';
 
 const $ = id => document.getElementById(id);
 const cash = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -22,18 +22,42 @@ export function showPortfolio(state, seat, save) {
   const prior = drafts.get(seat.vault);
   const draft = prior?.revision === seat.revision ? prior : {
     revision: seat.revision, inputs: new Map(saved), locks: new Set(), undo: [], redo: [],
-    dollars: false, group: '', filter: 'All', search: '', sort: asOf ? 'cap' : 'name', direction: asOf ? -1 : 1,
+    dollars: false, stable: 'Any', low: '', high: '', filter: 'All', search: '', sort: asOf ? 'cap' : 'name', direction: asOf ? -1 : 1,
   };
   drafts.set(seat.vault, draft);
   host.innerHTML = `
     <section id="market-browser">
-      <div class="flex plan-header"><h3>Explore markets</h3><small id="matches"></small></div>
-      <div class="picker-tools"><input type="search" id="coin-search" aria-label="Search coins" placeholder="Search name, ticker or mint">
-        <select id="group" aria-label="Category"><option value="">All categories</option></select></div>
+      <div class="flex plan-header"><h3>Explore markets</h3><small id="matches" aria-live="polite"></small></div>
+      <div class="picker-tools">
+        <label class="market-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+          </svg>
+          <input type="search" id="coin-search" aria-label="Search coins" placeholder="Name, ticker or mint">
+        </label>
+        <button id="show-filters" aria-expanded="false" aria-controls="market-filters">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M2 7h4m5 0h11M2 17h11m5 0h4"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+          </svg>Filters<span id="filter-count"></span>
+        </button>
+      </div>
+      <div id="market-filters" hidden>
+        <div><span class="label">Coin type</span><div id="stable-filter" class="market-tabs" role="group" aria-label="Coin type"></div></div>
+        <div id="vol-filter">
+          <span class="label">Volatility · 7 days</span>
+          <div class="risk-range">
+            <label><input id="vol-min" type="number" inputmode="decimal" min="0" step="any" aria-label="Minimum hourly volatility in percent" placeholder="Min">%</label>
+            <span>to</span>
+            <label><input id="vol-max" type="number" inputmode="decimal" min="0" step="any" aria-label="Maximum hourly volatility in percent" placeholder="Max">%</label>
+          </div>
+        </div>
+        <button id="clear-filters" class="inline">Reset</button>
+        <small id="filter-help"></small>
+      </div>
       <div id="market-tabs" class="market-tabs"></div>
       <div id="candidates" tabindex="0" aria-label="Market data. Scroll horizontally for more columns">
         <table aria-label="Eligible coins"><thead><tr id="headings"></tr></thead><tbody id="market-body"></tbody></table>
-        <p id="empty-markets" hidden>No matches. Try another category or search.</p>
+        <p id="empty-markets" hidden>No matches. Adjust your filters or search.</p>
       </div>
       <div id="source"></div>
       <dialog id="research" aria-label="Coin details"></dialog>
@@ -130,7 +154,7 @@ export function showPortfolio(state, seat, save) {
       slider.setAttribute('aria-valuetext',percent(w) + '%');
       amount.textContent = draft.dollars ? percent(w) + '%' : cash.format(budget * w / 10000);
       largest = Math.max(largest,w);
-      if (bySymbol.get(symbol).groups?.includes('Stablecoin') || symbol === 'USDC') stable += w;
+      if (isStable(bySymbol.get(symbol))) stable += w;
       const part = item('i', '');
       part.style.width = w / 100 + '%';
       part.title = symbol + ' · ' + percent(w) + '%';
@@ -249,5 +273,11 @@ export function showPortfolio(state, seat, save) {
     update();
   }
   const browse = markets(state.catalog,draft,toggle,blocked);
+  if (state.catalog.routes) {
+    const oldest = Math.min(...coins.map(c => Date.parse(c.route.checkedAt)));
+    const detail = item('small', 'Jupiter · Two-way routes checked ' +
+      new Date(oldest).toLocaleDateString() + '. Practice fills only.', 'route-note');
+    $('portfolio-title').parentNode.after(detail);
+  }
   rows();
 }

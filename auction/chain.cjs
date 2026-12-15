@@ -57,6 +57,13 @@ class Pool {
     try { return callback(); }
     catch (error) { this.vm = original; throw error; }
   }
+  preview(callback) {
+    const original = this.vm;
+    const prices = this.priceHours;
+    this.priceHours = new Map(prices);
+    try { return this.atomic(callback); }
+    finally { this.vm = original; this.priceHours = prices; }
+  }
   time(t) {
     const clock = this.vm.getClock();
     clock.unixTimestamp = BigInt(t);
