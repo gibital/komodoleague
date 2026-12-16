@@ -19,9 +19,9 @@ export function ground(x, z) {
   );
 }
 
-// Choose territories once, independently of leaderboard order and viewport.
+// Choose stops once, independently of leaderboard order and viewport.
 // Scatter the centres on dry ground, leaving a corridor along the water.
-export function territories(count) {
+function stops(count) {
   const rand = random('Riverbend');
   const slots = [];
   for (let i = 0; i < count; i++) {
@@ -41,39 +41,138 @@ export function territories(count) {
     slots.push({
       ...best,
       phase: rand() * 2 * PI,
-      direction: rand() < 0.5 ? 1 : -1,
       speed: 0.84 + 0.32 * rand(),
     });
   }
   return slots;
 }
 
-// Distribute pauses around a continuous path. The gait clock advances by
-// distance walked so smaller animals take more steps to cover a metre.
-export function patrol(slot, time, scale) {
-  const radius = 0.42;
-  const t = slot.phase * 5 + time * slot.speed * 0.27;
-  const u = t + 0.94 * sin(t);
-  const angle = slot.phase + slot.direction * u * 0.39;
-  const yaw = -angle - (slot.direction * PI) / 2;
-  const x = slot.x + radius * cos(angle),
-    z = slot.z + radius * sin(angle);
-  const reach = 0.27 * scale,
-    dx = reach * cos(yaw),
-    dz = -reach * sin(yaw);
-  const front = ground(x + dx, z + dz),
-    back = ground(x - dx, z - dz);
-  const gait = 0.5 + 0.47 * cos(t);
-  return {
-    x,
-    z,
-    scale,
-    y: (front + back) * 0.5,
-    yaw,
-    pitch: Math.atan2(front - back, 2 * reach),
-    step: (u * 0.39 * radius) / (0.19 * scale),
-    walking: smooth(gait, 0.035, 0.32),
+// Stops belong to the landscape. An animal reserves a clear path to a free
+// stop, then leaves its old stop available to anyone on the same bank.
+function distanceToPath(p, a, b) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z;
+  const t = T.MathUtils.clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+  return hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
+}
+
+export function riverWalks(count, seed) {
+  const rand = random('walks-' + seed);
+  const slots = stops(Math.max(60, count));
+  const trails = [];
+  const routes = slots.map((a) =>
+    slots.filter((b) => {
+      const length = hypot(b.x - a.x, b.z - a.z);
+      if (!length || length > 4.35) return false;
+      for (let i = 1; i < 10; i++) {
+        if (shore(a.x + ((b.x - a.x) * i) / 10, a.z + ((b.z - a.z) * i) / 10) < 1.18) return false;
+      }
+      if (a.x < b.x) trails.push([a, b]);
+      return true;
+    }),
+  );
+  const clearance = (x, z) => {
+    let d = Infinity;
+    const point = { x, z };
+    for (const [a, b] of trails) d = Math.min(d, distanceToPath(point, a, b));
+    return d;
   };
+  const heading = (a, b) => Math.atan2(a.z - b.z, b.x - a.x);
+  const turn = (angle) => Math.atan2(sin(angle), cos(angle));
+  const walkers = slots.slice(0, count).map((start) => ({
+    x: start.x,
+    z: start.z,
+    yaw: start.phase,
+    speed: start.speed,
+    scale: 1,
+    from: start,
+    to: null,
+    last: null,
+    wait: rand() * 4,
+    step: 0,
+    walking: 0,
+    distance: 0,
+    pose(scale) {
+      this.scale = scale;
+      const reach = 0.27 * scale,
+        dx = reach * cos(this.yaw),
+        dz = -reach * sin(this.yaw);
+      const front = ground(this.x + dx, this.z + dz),
+        back = ground(this.x - dx, this.z - dz);
+      return {
+        x: this.x,
+        z: this.z,
+        y: (front + back + 2 * ground(this.x, this.z)) / 4,
+        yaw: this.yaw,
+        scale,
+        pitch: Math.atan2(front - back, 2 * reach),
+        walking: this.walking,
+        step: this.step,
+      };
+    },
+  }));
+
+  function free(a, b, walker) {
+    return walkers.every((other) => {
+      if (other === walker) return true;
+      const c = other.from,
+        d = other.to;
+      const gap = T.MathUtils.clamp(0.66 * (walker.scale + other.scale), 1.32, 1.84);
+      if (distanceToPath(c, a, b) < gap) return false;
+      if (!d) return true;
+      if (distanceToPath(d, a, b) < gap || distanceToPath(a, c, d) < gap || distanceToPath(b, c, d) < gap)
+        return false;
+      // Test for intersecting interiors as well as near misses at the ends.
+      const side = (p, q, r) => (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x);
+      return side(a, b, c) * side(a, b, d) >= 0 || side(c, d, a) * side(c, d, b) >= 0;
+    });
+  }
+
+  function advance(dt) {
+    if (!(dt > 0)) return;
+    for (const w of walkers) {
+      if (!w.to && (w.wait -= dt) <= 0) {
+        let best = -Infinity;
+        for (const dest of routes[slots.indexOf(w.from)]) {
+          if (!free(w.from, dest, w)) continue;
+          const score = rand() - 0.26 * abs(turn(heading(w, dest) - w.yaw)) - (dest === w.last ? 2 : 0);
+          if (score > best) {
+            best = score;
+            w.to = dest;
+          }
+        }
+        if (!w.to) w.wait = 0.4 + rand();
+        else w.distance = 0;
+      }
+      if (!w.to) {
+        w.walking = Math.max(0, w.walking - dt * 3);
+        continue;
+      }
+      const to = w.to;
+      const remaining = hypot(to.x - w.x, to.z - w.z);
+      const angle = turn(heading(w, to) - w.yaw);
+      const pivot = T.MathUtils.clamp(angle, -1.32 * dt, 1.32 * dt);
+      w.yaw += pivot;
+      const speed = 0.45 * w.speed * Math.pow(w.scale, 0.55);
+      const pace = (0.2 + 0.8 * smooth(w.distance, 0, 0.42)) * (0.2 + 0.8 * smooth(remaining, 0, 0.44));
+      const step = Math.min(remaining, speed * dt * pace * (1 - smooth(abs(angle), 0.04, 0.45)));
+      w.distance += step;
+      w.step += step / (0.38 * w.scale) + abs(pivot) * 0.6;
+      w.walking +=
+        (Math.min(1, (abs(pivot) * 0.52) / dt + step / (dt * speed)) - w.walking) * Math.min(1, dt * 8);
+      w.x += cos(w.yaw) * step;
+      w.z -= sin(w.yaw) * step;
+      if (remaining - step < 0.001) {
+        w.x = to.x;
+        w.z = to.z;
+        w.last = w.from;
+        w.from = to;
+        w.to = null;
+        w.wait = 0.5 + rand() * 5;
+      }
+    }
+  }
+  return { walkers, slots, clearance, advance };
 }
 
 function land(soil, cpu) {
@@ -245,18 +344,18 @@ function tileIndex(mesh) {
   };
 }
 
-export function riverbank(scene, slots, maps, cpu) {
+export function riverbank(scene, { slots, clearance }, maps, cpu) {
   const floor = land(maps.soil, cpu);
   const rand = random('Riverbend groves');
   function decorate({ plant, rock }) {
     // Clumps are rooted in the terrain and never shrink when an animal moves.
-    const clearance = (x, z) => Math.min(...slots.map((p) => hypot(x - p.x, z - p.z)));
     for (let i = 0; i < 650; i++) {
       const x = rand() * 27 - 13.5,
         z = rand() * 21 - 10.5;
-      if (shore(x, z) < 0.15 || clearance(x, z) < 1.43) continue;
+      const space = clearance(x, z);
+      if (shore(x, z) < 0.15 || space < 0.68) continue;
       const fringe = smooth(Math.max(abs(x) / 9.6, abs(z) / 6.5), 0.72, 1.3);
-      const size = Math.min(clearance(x, z) - 1.08, (0.65 + 1.13 * fringe) * (0.38 + 0.73 * rand()));
+      const size = Math.min(space - 0.48, (0.65 + 1.13 * fringe) * (0.38 + 0.73 * rand()));
       if (rand() < 0.17) rock(x, z, size, rand() < 0.6 ? 2 : 0);
       else {
         plant(x, z, size, rand() < 0.47 ? 0 : 1);
@@ -293,7 +392,9 @@ export function riverbank(scene, slots, maps, cpu) {
     if (light) {
       if (focused) {
         tiles ??= landscape.map(tileIndex);
-        view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        view.setFromProjectionMatrix(
+          matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        );
       }
       if (tiles) for (const select of tiles) select(focused ? view : null);
       light.align(camera);

@@ -142,7 +142,13 @@
               <div class="arena-field"><canvas aria-hidden="true"></canvas><div class="arena-targets"></div></div>
               <div role="status"></div>
             </div>
-            <div class="arena-readout" aria-live="polite" aria-atomic="true"><strong id="arena-name"></strong><span id="arena-performance"></span>
+            <div class="arena-readout" aria-live="polite" aria-atomic="true">
+              <div class="arena-identity"><span class="place" id="arena-rank"></span>
+                <strong id="arena-name"></strong><small id="arena-pin" hidden>Pinned</small>
+              </div>
+              <div class="arena-stat"><small>Return</small><span class="yield" id="arena-performance"></span></div>
+              <div class="arena-stat"><small>Portfolio</small><span id="arena-value"></span></div>
+              <div class="arena-stat"><small>Growth</small><span id="arena-growth"></span></div>
               <button id="inspect" class="primary">Inspect in 3D ↗</button>
             </div>
           </section>
@@ -300,8 +306,8 @@
         <div class="live-info">
           <div class="specimen">
             <span class="label">Live evolution</span>
-            <h2></h2>
-            <p class="live-performance"></p>
+            <div class="arena-identity"><span class="place"></span><h2></h2></div>
+            <p class="live-performance"><span class="yield"></span> since hatch</p>
             <div class="vitals"><output></output> growth · <strong class="rig-length"></strong></div>
             <button class="outline back-to-board">All Komodos ↓</button>
           </div>

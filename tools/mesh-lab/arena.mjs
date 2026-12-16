@@ -3,7 +3,7 @@ import { GLTFLoader } from '../../mobile/node_modules/three/examples/jsm/loaders
 import { growthAt, maxPercent } from './review-growth.mjs';
 import { software } from './clearing-cpu.mjs';
 import { atmosphere } from './clearing-sky.mjs';
-import { territories, patrol, riverbank, frameBank } from './riverbank.mjs';
+import { riverWalks, riverbank, frameBank } from './riverbank.mjs';
 import { ceremonyLights, embers, gildScales, podiumLayout } from './podium.mjs';
 
 // Interpolate the fitted landmarks on a single indexed surface. Updating
@@ -62,7 +62,7 @@ export function animal(mesh, id) {
       }
     }
     const { scale, pullback } = growth;
-    const path = slot.size ? null : patrol(slot, stride ? time : 0, scale);
+    const path = slot.size ? null : slot.pose(scale);
     const gait = stride && path ? path.walking : 0;
     const breath = (0.5 - 0.5 * Math.cos(time * 1.31 + id * 2.3)) * (1 - gait);
     if (gait) {
@@ -147,7 +147,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   const items = podium
     ? [entries[1], entries[0], entries[2]]
     : entries.map((row) => ({ ...row })).sort((a, b) => a.id - b.id);
-  const slots = podium ? null : territories(items.length);
+  const herd = podium ? null : riverWalks(items.length, room);
   let animateBank, selected, focus;
   const zoom = host.querySelector('.arena-zoom');
   const labels = host.querySelector('.arena-labels');
@@ -161,7 +161,11 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       zoom.textContent = focus == null ? 'Zoom in' : 'Overview';
       resize();
     };
-    labels.onclick = () => labels.setAttribute('aria-pressed', String(cards.classList.toggle('named')));
+    labels.onclick = () => {
+      labels.setAttribute('aria-pressed', String(cards.classList.toggle('named')));
+      dirty = true;
+      wake();
+    };
   }
   cards.replaceChildren();
   cards.hidden = true;
@@ -170,9 +174,12 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     if (podium) {
       button.dataset.rank = rank;
       button.setAttribute('aria-controls', 'medal-' + id);
-      button.innerHTML = '<span aria-hidden="true"></span>';
+      button.innerHTML = '<span aria-hidden="true"></span><b></b>';
+    } else {
+      button.innerHTML =
+        '<span class="field-tag"><span class="place"></span><strong></strong><span class="yield"></span></span>';
+      button.querySelector('strong').textContent = name;
     }
-    button.append(document.createElement('b'));
     button.setAttribute('aria-label', name);
     button.dataset.id = id;
     button.onpointerenter = (e) => {
@@ -197,11 +204,18 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   function project(paths) {
     const w = stage.clientWidth,
       h = stage.clientHeight;
+    const chosen = items.findIndex((item) => item.id === selected);
     const target = focus == null ? null : paths[items.findIndex((item) => item.id === focus)];
-    const labelMargin = Math.min(72, w * 0.22);
+    const placed = [];
+    const named = cards.classList.contains('named');
+    cards.classList.toggle('zoomed', !!target);
     frameBank(camera, w / h, target);
 
-    for (const [i, path] of paths.entries()) {
+    // Place the selected plaque first. Estimate the compact name bounds so
+    // moving 30 labels never requires a per-frame DOM measurement.
+    for (let k = 0; k < paths.length; k++) {
+      const i = chosen < 0 ? k : k === 0 ? chosen : k <= chosen ? k - 1 : k;
+      const path = paths[i];
       const button = buttons[i];
       const { scale } = path;
       point.set(path.x, path.y + 0.23 * scale, path.z);
@@ -213,10 +227,32 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       const hidden = target != null && (x < 0 || x > w || y < 0 || y > h || Math.abs(point.z) > 1);
       if (button.hidden !== hidden) button.hidden = hidden;
       if (hidden) continue;
-      button.style.setProperty(
-        '--label-offset',
-        T.MathUtils.clamp(x, labelMargin, w - labelMargin) - x + 'px',
-      );
+      if (named || i === chosen) {
+        const active = i === chosen,
+          small = w <= 780;
+        const half = active
+          ? target
+            ? 99
+            : small
+              ? 64
+              : 80
+          : (small ? 8 : 22) + (small ? 3 : 3.6) * items[i].name.length;
+        const height = active ? (target ? 70 : small ? 49 : 58) : small ? 23 : 32;
+        const center = T.MathUtils.clamp(x, half + 4, w - half - 4);
+        const lift = Math.max(18, Math.min(length * (target ? 0.22 : 0.29), h * 0.33));
+        const clear = (top) =>
+          !placed.some(
+            (box) => Math.abs(box.x - center) < half + box.half && top + height > box.top && top < box.bottom,
+          );
+        const above = y - lift - height,
+          below = y + lift;
+        const flip = above < 64 || (!clear(above) && below + height < h && clear(below));
+        const top = flip ? below : above;
+        placed.push({ x: center, half, top, bottom: top + height });
+        button.style.setProperty('--label-offset', Math.round(center - x) + 'px');
+        button.style.setProperty('--lift', Math.round(lift) + 'px');
+        button.classList.toggle('below', flip);
+      }
       button.style.transform =
         'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-50%)';
       button.style.width = Math.round(Math.max(32, Math.min(w * 0.16, length * 0.83))) + 'px';
@@ -233,6 +269,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       lastWeather = now;
     }
     if (render && (dirty || engine)) {
+      if (herd && engine && !motion.matches) herd.advance(Math.min(0.1, (now - previous) / 1000));
       const paths = animals.map((pose, i) => pose(items[i].growth, engine ? time : 0, layout[i]));
       if (!podium) project(paths);
       animateBank?.(camera, paths, time, focus != null);
@@ -271,17 +308,20 @@ export function mountArena(host, room, entries, inspect, podium = false) {
         style.height = slot.rise + slot.drop + 'px';
         style.setProperty('--plinth', slot.height + 'px');
       }
-    } else layout = slots;
+    } else layout = herd.walkers;
     dirty = true;
     wake();
   }
   const observer = new ResizeObserver(resize);
   observer.observe(stage);
-  const visibility = new IntersectionObserver(([entry]) => {
-    // A sliver of the bank often remains above a centred inspection.
-    visible = entry.isIntersecting && entry.intersectionRatio >= 0.3;
-    wake();
-  }, { threshold: 0.3 });
+  const visibility = new IntersectionObserver(
+    ([entry]) => {
+      // A sliver of the bank often remains above a centred inspection.
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.3;
+      wake();
+    },
+    { threshold: 0.3 },
+  );
   visibility.observe(stage);
   document.addEventListener('visibilitychange', wake, { signal: abort.signal });
   motion.addEventListener(
@@ -348,7 +388,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     const [soil, understory] = await Promise.all([get('soil'), get('understory')]);
     soil.wrapS = soil.wrapT = T.RepeatWrapping;
     soil.anisotropy = 4;
-    animateBank = riverbank(scene, slots, { soil, understory }, !engine);
+    animateBank = riverbank(scene, herd, { soil, understory }, !engine);
   }
   Promise.all([landscape(), ...Array.from({ length: 4 }, worker)])
     .then(() => {
@@ -367,6 +407,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     });
   return {
     update(board, chosen) {
+      if (selected !== chosen) dirty = true;
       selected = chosen;
       const byId = new Map(board.map((row) => [row.id, row]));
       for (const [i, item] of items.entries()) {
@@ -377,21 +418,23 @@ export function mountArena(host, room, entries, inspect, podium = false) {
         if (!podium) button.setAttribute('aria-pressed', String(chosen === item.id));
         button.setAttribute(
           'aria-label',
-          item.name + ' · rank ' + row.rank + ' · ' + (row.returnPpm / 10000).toFixed(2) + '%' +
+          item.name +
+            ' · rank ' +
+            row.rank +
+            ' · ' +
+            (row.returnPpm / 10000).toFixed(2) +
+            '%' +
             (podium ? ' · Open award receipt' : ''),
         );
         if (podium) {
           button.querySelector('b').textContent = ['I', 'II', 'III'][row.rank - 1];
           continue;
         }
-        button.querySelector('b').textContent =
-          '#' +
-          row.rank +
-          ' ' +
-          item.name +
-          (chosen === item.id
-            ? '  ' + (row.returnPpm > 0 ? '+' : '') + (row.returnPpm / 10000).toFixed(2) + '%'
-            : '');
+        button.dataset.rank = row.rank;
+        button.querySelector('.place').textContent = row.rank;
+        const rate = button.querySelector('.yield');
+        rate.dataset.sign = Math.sign(row.returnPpm);
+        rate.textContent = (row.returnPpm > 0 ? '+' : '') + (row.returnPpm / 10000).toFixed(2) + '%';
       }
       if (dirty) wake();
     },

@@ -649,7 +649,7 @@ function showModel(entry, vault) {
     };
     host.hidden = false;
     host.replaceChildren(panel);
-    import('/models/league.mjs?habitat=4&room=' + state.room).then(({ mount }) => {
+    import('/models/league.mjs?habitat=5&room=' + state.room).then(({ mount }) => {
       if (selected === target) model = mount(panel, target);
     }).catch(() => {
       panel.querySelector('.rig-status').textContent = '3D viewer unavailable. Reload to retry.';
@@ -658,8 +658,15 @@ function showModel(entry, vault) {
   selected.growth = growth;
   model?.grow(growth);
   inspectVault(host, entry);
-  host.querySelector('.live-performance').textContent =
-    'Rank ' + rank + '  ·  ' + (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
+  showReturn(host.querySelector('.place'), host.querySelector('.yield'), rank, returnPpm);
+}
+
+function showReturn(place, rate, rank, ppm) {
+  place.textContent = rank;
+  place.setAttribute('aria-label', 'Rank ' + rank);
+  place.parentElement.dataset.rank = rank;
+  rate.dataset.sign = Math.sign(ppm);
+  rate.textContent = (ppm > 0 ? '+' : '') + (ppm / 10000).toFixed(2) + '%';
 }
 
 let arena, arenaRoom, watched, pinned;
@@ -677,9 +684,11 @@ function watchLeague(enabled) {
     watched = id;
     const row = state.league.board.find(b => b.id === watched);
     if (!row) return;
-    $('arena-name').textContent = '#' + row.rank + ' · ' + state.eggs[watched].name + (watched === pinned ? ' · Pinned' : '');
-    $('arena-performance').textContent = (row.returnPpm>0?'+':'') + (row.returnPpm/10000).toFixed(2) +
-      '% · ' + usdc(row.value) + ' · ' + row.growth.toFixed(1)+'% growth';
+    $('arena-name').textContent = state.eggs[watched].name;
+    $('arena-pin').hidden = watched !== pinned;
+    showReturn($('arena-rank'), $('arena-performance'), row.rank, row.returnPpm);
+    $('arena-value').textContent = usdc(row.value);
+    $('arena-growth').textContent = row.growth.toFixed(1) + '%';
     $('inspect').onclick = () => {
       showModel(row,false);
       $('creature').scrollIntoView({block:'center'});
@@ -692,7 +701,7 @@ function watchLeague(enabled) {
     host.querySelector('[role=status]').textContent='Preparing the clearing…';
     const canvas=host.querySelector('.arena-field canvas');
     canvas.replaceWith(canvas.cloneNode(false));
-    import('/models/league.mjs?habitat=4&room='+state.room).then(({mountArena})=>{
+    import('/models/league.mjs?habitat=5&room='+state.room).then(({mountArena})=>{
       if(arenaRoom!==session)return;
       const entries=state.league.board.map(row=>({...row,name:state.eggs[row.id].name}));
       arena=mountArena(host,state.room,entries,inspect);
