@@ -435,7 +435,7 @@ class Room {
         try {
           // Reprice at execution while retaining the original preview minimum.
           if (this.catalog) market.practiceRoute(this.pool, order.side, order.to, seasonHour(this, time));
-          this.pool.send(player, [order.instruction]);
+          portfolio.fill(bid, portfolio.execute(this, bid, order.instruction, order.side, order.to, seasonHour(this, time)));
         } catch {
           throw new Invalid('The route changed. Preview the trade again.');
         }

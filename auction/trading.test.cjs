@@ -137,3 +137,22 @@ test(
     assert.equal(end.mine[0].desk.history[0].hour, 720);
   },
 );
+
+test('spectators see five recent fills, never the active rules or pending instructions', enabled, async () => {
+  const {room, handle, trade} = await demo();
+  const inspect = () => room.handle('visitor','state').league.vaults[0];
+  const before = inspect();
+  trade({...rule, runs: 10});
+  assert.deepEqual(inspect(), before);
+  trade({...long, revision: 1});
+  assert.deepEqual(inspect().trades[0], {hour:0, action:'Opened', market:'SOL', side:'long', leverage:5});
+  trade({command:'close', revision:2});
+  assert.equal(inspect().trades[0].action, 'Closed');
+  const state = handle('forward', {hours: 24});
+  const view = inspect();
+  assert.deepEqual(view.trades.map(t=>t.hour), [20,18,16,14,12]);
+  assert.ok(view.trades.every(t=>t.from==='USDC' && t.to==='SOL' && BigInt(t.amount)>0n));
+  assert.doesNotMatch(JSON.stringify(view), /threshold|interval|trigger|rules|stop|instruction|revision|history|quoteKey/);
+  assert.deepEqual(view, state.league.vaults[0]);
+  assert.equal(view.perpAdjustment, state.mine[0].desk.realized);
+});

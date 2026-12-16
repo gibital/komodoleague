@@ -222,19 +222,7 @@
 .personal [data-habitat] .rig-stage .habitat-sky {
   display: none;
 }
-.personal [data-habitat] .live-info {
-  grid-template-columns: 1fr 1fr 2.35fr;
-}
-.personal [data-habitat] fieldset.motion-bar {
-  margin: 0;
-}
 @media (max-width: 880px) {
-  .personal [data-habitat] .live-info {
-    display: block;
-  }
-  .personal [data-habitat] fieldset.motion-bar {
-    margin: 12px 0;
-  }
   .headland .age {
     display: block;
   }

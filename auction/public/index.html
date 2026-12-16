@@ -294,14 +294,21 @@
           <button class="outline rig-cpu">Use CPU renderer</button>
         </div>
         <div class="live-info">
-          <span class="label">Live evolution</span>
-          <h2></h2>
-          <p class="live-performance"></p>
-          <div class="row"><span>Growth</span><output></output></div>
-          <div class="row"><span>Length</span><strong class="rig-length"></strong></div>
-          <fieldset class="motion-bar" aria-label="Komodo actions" disabled></fieldset>
-          <p class="rig-hint">Drag to orbit. Each simulated hour adds growth based on time and portfolio performance.</p>
-          <button class="outline back-to-board">All Komodos ↓</button>
+          <div class="specimen">
+            <span class="label">Live evolution</span>
+            <h2></h2>
+            <p class="live-performance"></p>
+            <div class="vitals"><output></output> growth · <strong class="rig-length"></strong></div>
+            <button class="outline back-to-board">All Komodos ↓</button>
+          </div>
+          <section class="vault-summary">
+            <h3>Vault portfolio <span></span></h3>
+            <ul class="coin-breakdown"></ul>
+          </section>
+          <section class="recent-trades">
+            <h3>Recent trades</h3>
+            <ol></ol>
+          </section>
         </div>
       </article>
     </template>

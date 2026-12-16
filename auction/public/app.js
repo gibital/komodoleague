@@ -436,6 +436,53 @@ function portrait(card, entry, receipt) {
   if (receipt) card.onclick = () => showLot(id);
 }
 
+function inspectVault(panel, entry) {
+  const vault = state.league.vaults?.[entry.id];
+  const coins = panel.querySelector('.coin-breakdown');
+  const trades = panel.querySelector('.recent-trades ol');
+  const item = (label, detail) => {
+    const li = document.createElement('li');
+    const text = document.createElement('span');
+    const value = document.createElement('strong');
+    text.textContent = label;
+    value.textContent = detail;
+    li.append(text, value);
+    return li;
+  };
+  panel.querySelector('.vault-summary h3 span').textContent = usdc(entry.value);
+  if (!vault) {
+    coins.replaceChildren(item('Holdings unavailable', ''));
+    trades.replaceChildren(item('History unavailable', ''));
+    return;
+  }
+  const quantity = (units, symbol) => {
+    const n = Number(units) / (symbol === 'SOL' ? 1e9 : symbol === 'USDC' ? 1e6 : 1e7);
+    return n.toLocaleString('en-US', { maximumFractionDigits: n < .001 ? 9 : n < 1 ? 6 : 4 }) + ' ' + symbol;
+  };
+  const positions = vault.coins.slice().sort((a,b) => Number(b.value) - Number(a.value));
+  const total = positions.reduce((sum,c) => sum + Number(c.value), 0);
+  const holdings = positions.map(c => {
+    const share = total ? Number(c.value) / total * 100 : 0;
+    const li = item(quantity(c.units, c.symbol), share.toFixed(1) + '%');
+    li.style.setProperty('--weight', share + '%');
+    li.title = tokenAmount(c.units, c.symbol) + ' · ' + usdc(c.value);
+    return li;
+  });
+  if (Number(vault.perpAdjustment)) holdings.push(item('Perps P&L', usdc(vault.perpAdjustment)));
+  coins.replaceChildren(...holdings);
+  const fills = vault.trades.map(t => {
+    const when = t.opening ? 'Hatch' : 'Hour ' + t.hour;
+    if (t.from) {
+      const li = item(quantity(t.amount, t.from) + ' → ' + quantity(t.received, t.to), when);
+      li.title = tokenAmount(t.amount, t.from) + ' → ' + tokenAmount(t.received, t.to);
+      return li;
+    }
+    const amount = t.action === 'Opened' ? t.leverage + '×' : usdc(t.net);
+    return item(t.action + ' ' + t.market + ' ' + t.side + ' · ' + amount, when);
+  });
+  trades.replaceChildren(...(fills.length ? fills : [item('No trades yet', '')]));
+}
+
 let model, selected;
 function showModel(entry, vault) {
   const host = $('creature');
@@ -467,7 +514,7 @@ function showModel(entry, vault) {
     };
     host.hidden = false;
     host.replaceChildren(panel);
-    import('/models/league.mjs?room=' + state.room).then(({ mount }) => {
+    import('/models/league.mjs?habitat=2&room=' + state.room).then(({ mount }) => {
       if (selected === target) model = mount(panel, target);
     }).catch(() => {
       panel.querySelector('.rig-status').textContent = '3D viewer unavailable. Reload to retry.';
@@ -475,6 +522,7 @@ function showModel(entry, vault) {
   }
   selected.growth = growth;
   model?.grow(growth);
+  inspectVault(host, entry);
   host.querySelector('.live-performance').textContent =
     'Rank ' + rank + '  ·  ' + (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
 }
@@ -509,7 +557,7 @@ function watchLeague(enabled) {
     host.querySelector('[role=status]').textContent='Preparing the clearing…';
     const canvas=host.querySelector('.arena-field canvas');
     canvas.replaceWith(canvas.cloneNode(false));
-    import('/models/league.mjs?habitat=1&room='+state.room).then(({mountArena})=>{
+    import('/models/league.mjs?habitat=2&room='+state.room).then(({mountArena})=>{
       if(arenaRoom!==session)return;
       const entries=state.league.board.map(row=>({...row,name:state.eggs[row.id].name}));
       arena=mountArena(host,state.room,entries,inspect);

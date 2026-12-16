@@ -58,11 +58,24 @@ function standings(room, time) {
   const hour = seasonHour(room, time);
   const rate = mark(hour);
   const rows = [];
+  const vaults = {};
   for (const [id, bid] of room.winners) {
     const state = seats.inspect(room.pool, room.pool.address(bid.player, id));
     const initial = state.initial * opening;
     const current = valueAt(bid, state, hour);
     const path = observe(room, id, hour, state);
+    if (room.started) {
+      const symbols = bid.symbols ?? ['SOL', 'USDC'];
+      const coins = state.positions.map(({units}, i) => {
+        const symbol = symbols[i];
+        return { symbol, units: String(units), value: String(units * mark(hour, symbol) / scale(symbol)) };
+      });
+      vaults[id] = {
+        coins,
+        trades: (bid.fills ?? []).slice(),
+        perpAdjustment: String(trading.adjustment(bid, hour)),
+      };
+    }
     rows.push({
       id,
       growth: stageProgress(path, LIMIT).at(-1) * 50,
@@ -82,7 +95,7 @@ function standings(room, time) {
     if (!prior || prior.current * initial !== prior.initial * current) rank = i + 1;
     return { id, value, returnPpm, rank, growth };
   });
-  return { hour, rate: String(rate), board, tradingStart: room.tradingStart, vote: referendum.view(room),
+  return { hour, rate: String(rate), board, vaults, tradingStart: room.tradingStart, vote: referendum.view(room),
     preparing: time < room.tradingStart && !room.podium, daySeconds: room.daySeconds };
 }
 

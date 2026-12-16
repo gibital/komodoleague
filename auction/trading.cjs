@@ -2,7 +2,7 @@
 // through the seat's Jupiter adapter. Cash, fees and prices are micro-USDC.
 const { check } = require('./identity.cjs');
 const { mark } = require('./prices.cjs');
-const { pairs } = require('./portfolio.cjs');
+const { pairs, execute, fill } = require('./portfolio.cjs');
 const seats = require('./seats.cjs');
 const market = require('./market.cjs');
 const perps = require('./perps.cjs');
@@ -37,6 +37,8 @@ function record(bid, hour, text) {
 }
 function close(bid, hour, reason) {
   const net = pnl(bid.position, hour);
+  fill(bid, { hour, action: 'Closed', market: bid.position.jupiter?.market ?? 'SOL',
+    side: bid.position.side, net: String(net) });
   bid.cash = cash(bid) + net;
   record(bid, hour, reason + ' · ' + (net > 0n ? '+' : '') + (Number(net) / 1e6).toFixed(4) + ' USDC');
   delete bid.position;
@@ -127,6 +129,7 @@ function control(room, bid, hour, body, session) {
         stop,
         take,
       };
+      fill(bid, { hour, action: 'Opened', market: quote?.market ?? 'SOL', side, leverage });
       record(
         bid,
         hour,
@@ -234,7 +237,7 @@ function settleHour(room, bid, hour) {
     const amount = (free * BigInt(rule.percent)) / 100n;
     try {
       const order = market.quote(room.pool, bid, rule.side, amount, rule.to, hour);
-      room.pool.send(bid.player, [order.instruction]);
+      fill(bid, execute(room, bid, order.instruction, rule.side, rule.to, hour));
       rule.runs--;
       record(bid, hour, 'Rule ' + rule.id + ' · ' + rule.percent + '% ' + rule.side + ' → ' + rule.to);
     } catch {

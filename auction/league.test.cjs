@@ -219,6 +219,8 @@ test('shared selection deadline opens independent portfolios together and locks 
     assert.deepEqual(unchanged.holdings, a.mine[0].holdings);
   } finally { market.quote = originalQuote; }
   const saved = r.handle('a', 'portfolio', plan);
+  assert.deepEqual(r.handle('visitor', 'state').league.vaults, {});
+  assert.equal(r.winners.get(0).fills, undefined);
   assert.equal(saved.mine[0].holdings.SOL,a.mine[0].holdings.SOL);
   assert.equal(saved.mine[0].holdings[extra],'0');
   assert.deepEqual(saved.mine[0].allocations, plan.allocations);
@@ -237,9 +239,18 @@ test('shared selection deadline opens independent portfolios together and locks 
   assert.throws(() => r.handle('a', 'quote', { ...quote, id: 1 }), /different coins/);
   assert.deepEqual(started.mine[0].pairs[extra],['USDC']);
   assert.throws(() => r.handle('a','quote',{...quote,to:'SOL'}), /screened/);
+  const inspect = () => r.handle('visitor', 'state').league.vaults[0];
+  const opening = inspect();
+  assert.ok(opening.trades.length && opening.trades.every(t => t.opening && t.hour === 0));
   const { preview } = r.handle('a', 'quote', quote);
+  assert.deepEqual(inspect(), opening);
   const traded = r.handle('a', 'swap', preview);
+  const visible = inspect();
+  assert.deepEqual(Object.fromEntries(visible.coins.map(c => [c.symbol, c.units])), traded.mine[0].holdings);
+  assert.deepEqual(traded.league.vaults[1], started.league.vaults[1]);
   const spent = BigInt(started.mine[0].holdings[extra]) - BigInt(traded.mine[0].holdings[extra]);
+  const received = BigInt(traded.mine[0].holdings.USDC) - BigInt(started.mine[0].holdings.USDC);
+  assert.deepEqual(visible.trades[0], { hour: 0, from: extra, to: 'USDC', amount: String(spent), received: String(received) });
   assert.ok(spent >= 9999990n && spent <= 10000000n);
   assert.ok(BigInt(traded.mine[0].holdings.USDC) >= BigInt(started.mine[0].holdings.USDC) + BigInt(preview.minimum));
   assert.deepEqual(traded.mine[1].holdings, started.mine[1].holdings);

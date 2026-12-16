@@ -1,3 +1,4 @@
+import { behaviour } from './habitat-motion.mjs';
 import {actionBar,habitatEngine,habitats} from './habitat-viewer.mjs';
 import { atmosphere } from './clearing-sky.mjs';
 export { mountArena } from './arena.mjs';
@@ -234,29 +235,21 @@ export function mount(panel, live) {
     marks.append(button);
   }
   if(habitat){
-    const bar=find('fieldset');
-    state.motion=actionBar(bar,state.mode==='Still',pause=>{
-      state.mode=pause?'Still':'Idle';last=0;request();
-    },habitat.track);
-    find('.rig-hint').textContent='Drag to orbit '+habitat.title+'. Zoom in to follow the head. Scent triggers a tongue flick.';
+    if (live.preview) {
+      state.motion=actionBar(find('fieldset'),state.mode==='Still',pause=>{
+        state.mode=pause?'Still':'Idle';last=0;request();
+      },habitat.track);
+      find('.rig-hint').textContent='Drag to orbit '+habitat.title+'. Zoom in to follow the head. Scent triggers a tongue flick.';
+    } else {
+      state.motion = behaviour(habitat.track);
+      if (state.mode === 'Still') state.motion.choose('Pause');
+    }
     const portrait=document.createElement('button');
     portrait.type='button';
     portrait.textContent='Face';
     portrait.onclick=()=>{Object.assign(state,{zoom:3,yaw:.58,pitch:.12});request()};
     find('.rig-camera').prepend(portrait);
-  } else if(live){
-    const buttons=poses.map(mode=>{
-      const b=document.createElement('button');
-      b.type='button';b.textContent=mode;
-      b.setAttribute('aria-pressed',String(mode===state.mode));
-      b.onclick=()=>{
-        state.mode=mode;state.time=0;
-        buttons.forEach(other=>other.setAttribute('aria-pressed',String(b===other)));
-        request();
-      };
-      find('fieldset').append(b);return b;
-    });
-  } else {
+  } else if (!live) {
     const motion = find('.rig-motion');
     for (const mode of poses) motion.add(new Option(mode,mode));
     motion.value = state.mode;
@@ -376,7 +369,7 @@ export function mount(panel, live) {
     console.error(name, phase, error);
     render = null;
     playing = false;
-    fieldset.disabled = true;
+    if (fieldset) fieldset.disabled = true;
     controls.hidden = true;
     status.hidden = false;
     status.textContent = name + ' preview paused';
@@ -400,7 +393,7 @@ export function mount(panel, live) {
     engine?.dispose?.();
     engine = rigs = null;
     canvas.width = canvas.height = 1;
-    fieldset.disabled = true;
+    if (fieldset) fieldset.disabled = true;
     controls.hidden = true;
     status.hidden = false;
     status.textContent = 'Preparing the 3D preview…';
@@ -413,7 +406,7 @@ export function mount(panel, live) {
     last = 0;
     render = null;
     diagnostic = '';
-    fieldset.disabled = true;
+    if (fieldset) fieldset.disabled = true;
     controls.hidden = true;
     cpu.disabled = retry.disabled = true;
     status.hidden = false;
@@ -469,7 +462,7 @@ export function mount(panel, live) {
       }
       status.hidden = true;
       controls.hidden = false;
-      fieldset.disabled = false;
+      if (fieldset) fieldset.disabled = false;
       retry.textContent = 'Retry WebGL 2';
       retry.disabled = false;
       request();

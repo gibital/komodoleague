@@ -86,13 +86,35 @@ function pairs(room, symbols) {
   return Object.fromEntries(symbols.map(s => [s, symbols.filter(t => base.get(s) === t || base.get(t) === s)]));
 }
 
+// Only executed orders belong in public inspection. Keep previews and
+// private strategy events separate, including when saving a trial allocation.
+function fill(bid, event) {
+  bid.fills ??= [];
+  bid.fills.unshift(event);
+  if (bid.fills.length > 5) bid.fills.pop();
+}
+
+// Read actual token deltas. A quote may be stale or leave input dust.
+function execute(room, bid, instruction, from, to, hour) {
+  const { pool } = room;
+  const { seat } = seats.addresses(pool.address(bid.player, bid.id));
+  const src = seats.asset(seat, market.mintFor(from));
+  const dest = seats.asset(seat, market.mintFor(to));
+  const balance = key => pool.data(key).readBigUInt64LE(64);
+  const before = balance(src), prior = balance(dest);
+  pool.send(bid.player, [instruction]);
+  return { hour, from, to, amount: String(before - balance(src)), received: String(balance(dest) - prior) };
+}
+
 function openSeat(room, bid, symbols, verify = false) {
+  const opening = [];
   const { initial, weights } = vault(room, bid);
   const base = bases(room);
   function swap(from, spend, to) {
     const order = market.quote(room.pool, bid, from, spend, to, 0, true);
-    room.pool.send(bid.player, [order.instruction]);
-    return order.received;
+    const trade = execute(room, bid, order.instruction, from, to, 0);
+    if (!verify) opening.push({ ...trade, opening: true });
+    return BigInt(trade.received);
   }
   for (let i = 1; i < symbols.length; i++) {
     const target = symbols[i];
@@ -111,6 +133,7 @@ function openSeat(room, bid, symbols, verify = false) {
       swap(from, positions[i].units, base.get(from));
     }
   }
+  return opening;
 }
 
 function save(room, bid, entries) {
@@ -132,8 +155,10 @@ function save(room, bid, entries) {
 
 function openPositions(room) {
   if (!room.market) return;
-  room.pool.atomic(() => {
-    for (const bid of room.winners.values()) openSeat(room, bid, bid.symbols);
-  });
+  const opened = room.pool.atomic(() =>
+    [...room.winners.values()].map(bid => [bid, openSeat(room, bid, bid.symbols)]),
+  );
+  // Publish only after the entire opening batch has committed.
+  for (const [bid, trades] of opened) for (const trade of trades) fill(bid, trade);
 }
-module.exports = { validate, configure, prepare, openPositions, pairs, save };
+module.exports = { execute, fill, validate, configure, prepare, openPositions, pairs, save };
