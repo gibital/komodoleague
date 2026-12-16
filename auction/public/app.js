@@ -514,7 +514,7 @@ function showModel(entry, vault) {
     };
     host.hidden = false;
     host.replaceChildren(panel);
-    import('/models/league.mjs?habitat=2&room=' + state.room).then(({ mount }) => {
+    import('/models/league.mjs?habitat=3&room=' + state.room).then(({ mount }) => {
       if (selected === target) model = mount(panel, target);
     }).catch(() => {
       panel.querySelector('.rig-status').textContent = '3D viewer unavailable. Reload to retry.';
@@ -557,7 +557,7 @@ function watchLeague(enabled) {
     host.querySelector('[role=status]').textContent='Preparing the clearing…';
     const canvas=host.querySelector('.arena-field canvas');
     canvas.replaceWith(canvas.cloneNode(false));
-    import('/models/league.mjs?habitat=2&room='+state.room).then(({mountArena})=>{
+    import('/models/league.mjs?habitat=3&room='+state.room).then(({mountArena})=>{
       if(arenaRoom!==session)return;
       const entries=state.league.board.map(row=>({...row,name:state.eggs[row.id].name}));
       arena=mountArena(host,state.room,entries,inspect);

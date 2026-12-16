@@ -472,8 +472,9 @@ export function mount(panel, live) {
   }
   retry.onclick = () => load(phase === 'Rig loading' && software);
   cpu.onclick = () => load(true);
+  const threshold = live && !live.preview ? .2 : 0;
   const observer = new IntersectionObserver(([entry])=>{
-    visible = entry.isIntersecting;
+    visible = entry.isIntersecting && entry.intersectionRatio >= threshold;
     last = 0;
     if (visible) {
       offscreen.delete(release);
@@ -487,8 +488,8 @@ export function mount(panel, live) {
         oldest();
       }
     }
-  });
-  observer.observe(panel);
+  }, {threshold});
+  observer.observe(threshold ? find('.rig-stage') : panel);
   document.addEventListener('visibilitychange',request);
   if(live?.preview) {
     slider.max=maxPercent;

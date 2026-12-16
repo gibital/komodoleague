@@ -202,6 +202,49 @@ function contact(floor) {
   };
 }
 
+// Keep one draw per material. In close-ups, submit just the terrain tiles
+// within the camera frustum, including a margin for wind and cast shadows.
+function tileIndex(mesh) {
+  const g = mesh.geometry,
+    p = g.attributes.position,
+    index = g.index;
+  const bins = new Map(),
+    point = new T.Vector3();
+  for (let i = 0; i < index.count; i += 3) {
+    const first = index.array[i];
+    const key = Math.floor(p.getX(first) / 3) * 100 + Math.floor(p.getZ(first) / 3);
+    if (!bins.has(key)) bins.set(key, { box: new T.Box3(), indices: [], active: true });
+    const tile = bins.get(key);
+    for (let j = i; j < i + 3; j++) {
+      const id = index.array[j];
+      tile.box.expandByPoint(point.fromBufferAttribute(p, id));
+      tile.indices.push(id);
+    }
+  }
+  const tiles = [...bins.values()];
+  for (const tile of tiles) {
+    tile.indices = index.array.constructor.from(tile.indices);
+    tile.box.expandByScalar(mesh.castShadow ? 2.5 : 0.25);
+  }
+  return (view) => {
+    let changed = false;
+    for (const tile of tiles) {
+      const active = !view || view.intersectsBox(tile.box);
+      if (tile.active !== active) changed = true;
+      tile.active = active;
+    }
+    if (!changed) return;
+    let count = 0;
+    for (const tile of tiles) {
+      if (!tile.active) continue;
+      index.array.set(tile.indices, count);
+      count += tile.indices.length;
+    }
+    g.setDrawRange(0, count);
+    index.needsUpdate = true;
+  };
+}
+
 export function riverbank(scene, slots, maps, cpu) {
   const floor = land(maps.soil, cpu);
   const rand = random('Riverbend groves');
@@ -233,6 +276,7 @@ export function riverbank(scene, slots, maps, cpu) {
       if (shore(x, z) > 0.45 && clearance(x, z) > 0.88) rock(x, z, 0.038 + 0.14 * rand() ** 2, 1);
     }
   }
+  const start = scene.children.length;
   const { foliage, leaves } = dress(scene, slots, maps, rand, floor, null, { ground, decorate });
   scene.add(floor);
   const sun = sunrise(scene);
@@ -240,9 +284,18 @@ export function riverbank(scene, slots, maps, cpu) {
   const light = cpu ? null : morning({ scene, sun, foliage, leaves });
   scene.add(water(light?.windTime));
   const shade = contact(floor);
-  return (camera, paths, time) => {
+  const landscape = scene.children.slice(start).filter((m) => m.isMesh);
+  const view = new T.Frustum(),
+    matrix = new T.Matrix4();
+  let tiles;
+  return (camera, paths, time, focused = false) => {
     shade(paths);
     if (light) {
+      if (focused) {
+        tiles ??= landscape.map(tileIndex);
+        view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      }
+      if (tiles) for (const select of tiles) select(focused ? view : null);
       light.align(camera);
       light.windTime.value = time;
     }

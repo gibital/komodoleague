@@ -41,6 +41,26 @@ test('each habitat uses a published rig and the walking route follows the render
   }
 });
 
+test('ridge ledges and rocks leave room for the tail through maximum growth', () => {
+  for (const [name, habitat] of habitats) {
+    if (habitat.title !== 'Sky Ridge') continue;
+    const { radius } = habitat.track;
+    const { scene } = habitat.build({}, true);
+    for (const label of ['Ledges', 'Stones', 'Quartz', 'Mossy stones']) {
+      const mesh = scene.getObjectByName(label);
+      if (!mesh) {
+        assert.ok(label === 'Quartz' || label === 'Mossy stones');
+        continue;
+      }
+      const p = mesh.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const distance = Math.hypot(p.getX(i), p.getZ(i) - radius);
+        assert.ok(Math.abs(distance - radius) >= 1.5, name + ' ' + label);
+      }
+    }
+  }
+});
+
 test('wet tracks, mud prints and scree only respond to landing, stay put on pause and expire', () => {
   for (const name of ['Flint', 'Slate', 'Tamarind', 'Pebble']) {
     const { track, view, build } = habitats.get(name);

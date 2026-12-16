@@ -115,6 +115,7 @@ export function habitatEngine(canvas, software, location, habitat) {
   if (!renderer && !context) throw Error('Canvas 2D unavailable.');
   if (renderer) {
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
       throw Error(
@@ -126,6 +127,7 @@ export function habitatEngine(canvas, software, location, habitat) {
     };
   }
   let world,
+    lastShadow = -Infinity,
     actor,
     paint,
     image,
@@ -165,7 +167,8 @@ export function habitatEngine(canvas, software, location, habitat) {
       const w = canvas.clientWidth,
         h = canvas.clientHeight;
       if (!w || !h) return;
-      const ratio = Math.min(devicePixelRatio || 1, 1.7, (software ? 820 : 1600) / Math.max(w, h));
+      const limit = software ? 820 : state.zoom > 1.1 ? 1200 : 1440;
+      const ratio = Math.min(devicePixelRatio || 1, 1.7, limit / Math.max(w, h));
       const width = Math.max(1, Math.round(w * ratio)),
         height = Math.max(1, Math.round(h * ratio));
       if (software && (!image || image.width !== width || image.height !== height)) {
@@ -180,6 +183,12 @@ export function habitatEngine(canvas, software, location, habitat) {
       world.update(pose, state.percent, head, state, w / h, actor);
       if (renderer) {
         world.reflection?.draw(renderer);
+        // Only the main camera refreshes the depth map. Reuse it for the
+        // reflection and between shadow samples while the rig moves.
+        if (state.time - lastShadow >= 0.048 || !state.dt || state.mode === 'Still') {
+          renderer.shadowMap.needsUpdate = true;
+          lastShadow = state.time;
+        }
         renderer.render(world.scene, world.camera);
       } else {
         paint(image, pose, state.percent);

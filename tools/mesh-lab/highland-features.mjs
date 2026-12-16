@@ -27,6 +27,21 @@ export function formations({ scene, maps, site, track: { radius, bed }, rock, ra
   const stones = layer(scene, rock.clone());
   const quartz = effect === 'quartz' ? layer(scene, matte()) : null;
   const moss = effect === 'lichen' || falls ? layer(scene, matte(maps.moss)) : null;
+  // The contact solver samples the bed. Keep whole ridge outcrops outside
+  // the swept width of the feet and curved tail, even at maximum growth.
+  const clearance = site.family === 'ridge' ? 1.55 : 0;
+  function clearRoute(x, z, extent) {
+    if (!clearance) return [x, z];
+    const r = hypot(x, z - radius);
+    const gap = clearance + extent;
+    // Compress the surrounding scatter so the rocks don't line up at the edge.
+    const distance = abs(r - radius);
+    if (distance >= radius) return [x, z];
+    const offset = gap + distance * (1 - gap / radius);
+    const target = r < radius ? radius - offset : radius + offset;
+    if (!r) return [target, radius];
+    return [x * target / r, radius + (z - radius) * target / r];
+  }
   // Embed gravel and low weathered blocks in the surface.
   function stone(x, y, z, w, h, depth, phase) {
     const cols = w > 0.15 ? 15 : 6;
@@ -48,10 +63,9 @@ export function formations({ scene, maps, site, track: { radius, bed }, rock, ra
     const a = random() * tau,
       r = Math.sqrt(random()) * 8.6;
     if (abs(r - radius) < 0.63) continue;
-    const x = r * cos(a),
-      z = radius + r * sin(a),
-      y = bed(x, z),
-      w = 0.026 + random() ** 3 * (r > 5.6 ? 0.47 : 0.25);
+    const w = 0.026 + random() ** 3 * (r > 5.6 ? 0.47 : 0.25);
+    const [x, z] = clearRoute(r * cos(a), radius + r * sin(a), Math.max(1.34 * w, quartz ? 0.31 : 0));
+    const y = bed(x, z);
     const h = w * (0.24 + random() * 0.55);
     stone(x, y - 0.24 * h, z, w, h, w * 0.77, i);
     if (quartz && w > 0.214)
@@ -82,7 +96,8 @@ export function formations({ scene, maps, site, track: { radius, bed }, rock, ra
       const x = r * cos(a) + random() * 0.47 - 0.235,
         z = radius + r * sin(a) + random() * 0.47 - 0.235,
         w = 0.008 + random() ** 3 * 0.046;
-      stone(x, bed(x, z), z, w, w * 0.41, w * 0.84, i + j);
+      const [px, pz] = clearRoute(x, z, 1.34 * w);
+      stone(px, bed(px, pz), pz, w, w * 0.41, w * 0.84, i + j);
     }
   }
   // Short weathered ledges sit in individual groups. The long view
@@ -135,9 +150,11 @@ export function formations({ scene, maps, site, track: { radius, bed }, rock, ra
     for (let j = 0; j < 13; j++) {
       const a = j * 2.4 + site.seed,
         r = 6.8 + random() * 3;
-      const [x, z] = point(a, r);
-      const top = Math.min(0.46, bed(x, z) + 0.12 + random() * 0.52);
-      shelf(a, r, 0, 0.62 + random() * 0.99, 0.47 + random() * 0.63, top, j);
+      const height = random() * 0.52;
+      const width = 0.62 + random() * 0.99, depth = 0.47 + random() * 0.63;
+      const [x, z] = clearRoute(...point(a, r), 1.36 * Math.max(width, depth));
+      const top = Math.min(0.46, bed(x, z) + 0.12 + height);
+      shelf(a, x * cos(a) + z * sin(a), z * cos(a) - x * sin(a), width, depth, top, j);
     }
   }
   if (cave || effect === 'arch') {
@@ -201,11 +218,12 @@ export function formations({ scene, maps, site, track: { radius, bed }, rock, ra
       if (j === 0 || j === 5) shelf(a, d - 0.5, s, 1.91, 1.11, 0.53, j);
     }
   }
-  ledges?.finish();
+  if (ledges) ledges.finish().name = 'Ledges';
   const wall = stones.finish();
+  wall.name = 'Stones';
   wall.castShadow = wall.receiveShadow = true;
-  quartz?.finish();
-  moss?.finish();
+  if (quartz) quartz.finish().name = 'Quartz';
+  if (moss) moss.finish().name = 'Mossy stones';
   if (cave) {
     const ray = layer(scene, matte(null, true));
     for (let i = 0; i < 6; i++)

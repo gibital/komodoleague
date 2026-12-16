@@ -55,6 +55,34 @@ test('moving shadows leave no trails on the riverbank in software rendering', ()
   assert.deepEqual(colors, original);
 });
 
+test('zoom culls terrain and returns every triangle when switching back to overview', () => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(30, 1, 0.1, 180);
+  const draw = riverbank(scene, sites, { soil: null, understory: null }, false);
+  const paths = sites.map((site) => patrol(site, 0, 1));
+  const meshes = scene.children.filter((m) => m.isMesh);
+  const triangles = ({ geometry: g }) => {
+    const indices = g.index.array;
+    const keys = [];
+    for (let i = 0; i < indices.length; i += 3)
+      keys.push(indices[i] + ',' + indices[i + 1] + ',' + indices[i + 2]);
+    return keys.sort();
+  };
+  const all = meshes.map(triangles);
+  for (const aspect of [0.55, 1.33]) {
+    frameBank(camera, aspect, paths[7]);
+    draw(camera, paths, 1, true);
+    const count = (m) => Math.min(m.geometry.drawRange.count, m.geometry.index.count);
+    assert.ok(meshes.some((m) => count(m) > 0 && count(m) < m.geometry.index.count));
+    frameBank(camera, aspect);
+    draw(camera, paths, 2);
+    for (const [i, m] of meshes.entries()) {
+      assert.equal(count(m), m.geometry.index.count);
+      assert.deepEqual(triangles(m), all[i]);
+    }
+  }
+});
+
 test('cameras stay low over the riverbank and lower again to follow an animal', () => {
   const camera = new PerspectiveCamera(30, 1, 0.1, 180);
   const elevation = () => Math.asin(-camera.getWorldDirection(new Vector3()).y) * 180 / Math.PI;

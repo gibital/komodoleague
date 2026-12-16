@@ -160,8 +160,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     zoom.onclick = () => {
       focus = focus == null ? selected : null;
       zoom.textContent = focus == null ? 'Zoom in' : 'Overview';
-      dirty = true;
-      wake();
+      resize();
     };
     labels.onclick = () => labels.setAttribute('aria-pressed', String(cards.classList.toggle('named')));
   }
@@ -233,7 +232,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     if (render && (dirty || engine)) {
       const paths = animals.map((pose, i) => pose(items[i].growth, engine ? time : 0, layout[i]));
       if (!podium) project(paths);
-      animateBank?.(camera, paths, time);
+      animateBank?.(camera, paths, time, focus != null);
       if (engine && !podium && (dirty || now - lastShadow >= 96)) {
         engine.shadowMap.needsUpdate = true;
         lastShadow = now;
@@ -248,8 +247,9 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     const w = stage.clientWidth,
       h = stage.clientHeight;
     if (!w || !h) return;
+    const limit = focus == null ? 1850 : 1320;
     const ratio = engine
-      ? Math.min(devicePixelRatio || 1, 1.6, 1850 / Math.max(w, h))
+      ? Math.min(devicePixelRatio || 1, 1.6, limit / Math.max(w, h))
       : Math.min(1, 1100 / Math.max(w, h));
     if (engine) engine.setSize(Math.round(w * ratio), Math.round(h * ratio), false);
     else {
@@ -289,10 +289,11 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   const observer = new ResizeObserver(resize);
   observer.observe(stage);
   const visibility = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
+    // A sliver of the bank often remains above a centred inspection.
+    visible = entry.isIntersecting && entry.intersectionRatio >= 0.3;
     wake();
-  });
-  visibility.observe(host);
+  }, { threshold: 0.3 });
+  visibility.observe(stage);
   document.addEventListener('visibilitychange', wake, { signal: abort.signal });
   motion.addEventListener(
     'change',
