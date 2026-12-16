@@ -49,9 +49,29 @@ async function request(action, body = {}) {
       ...(action === 'state' && state?.catalog ? { knownCatalog: state.room } : {}) }),
   });
   const data = await response.json();
+  // Existing local servers can still return the original, untagged 404.
+  if (response.status === 404 && (data.code === 'SEASON_UNAVAILABLE' ||
+      (!data.code && data.error?.includes('auction has expired')))) endSession();
   if (!response.ok) throw Error(data.error || 'Please refresh.');
   if (data.sameCatalog && state?.room === data.room) data.catalog = state.catalog;
   return data;
+}
+function endSession() {
+  if (!$('expired').hidden) return;
+  clearScene();
+  watchLeague(false);
+  showModel(null);
+  picker.close();
+  modal.close();
+  $('season-details').close();
+  unsubscribe?.();
+  document.querySelector('body > header').hidden = $('top').hidden = true;
+  document.body.classList.remove('in-nest');
+  $('expired').hidden = false;
+  $('restart').href = state?.guided || !state ? '/demo' : $('new').href;
+  document.title = 'Season ended · Komodo League';
+  finishLaunch();
+  $('expired-title').focus();
 }
 function accept(data) {
   if (!data.reader || (data.results && !data.league))
@@ -76,7 +96,7 @@ function accept(data) {
     bidDrafts.clear();
     closeBidPanel();
   }
-  if (state?.room !== data.room) $('season-details').open = false;
+  if (state?.room !== data.room) $('season-details').close();
   if (changed || signedOut || state?.room !== data.room) {
     picker.close();
     modal.close();
@@ -100,13 +120,14 @@ function accept(data) {
   }
 }
 async function run(task) {
-  if (busy) return;
+  if (busy || !$('expired').hidden) return;
   busy = true;
   try {
     await task();
     message('error');
     render();
   } catch (e) {
+    if (!$('expired').hidden) return;
     message('error', e.message);
     if (modal.open) modal.close();
     $('error').scrollIntoView({ block: 'center' });
@@ -172,7 +193,7 @@ function start(room, bots = true, authResult, ref) {
 }
 const refresh = () => state && !picker.open() && run(async () => accept(await request('state')));
 function tick() {
-  if (!state) return;
+  if (!state || !$('expired').hidden) return;
   $('vote-prefix').hidden = !!state.guided;
   if (state.guided) {
     for(const id of ['timer','nest-clock','hatch-clock'])$(id).textContent='Paused';
@@ -202,18 +223,17 @@ function tick() {
   $('timer').textContent = (left >= 3600 ? [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60] : [Math.floor(left / 60), left % 60])
     .map((n) => String(n).padStart(2, '0'))
     .join(':');
-  if (clearing) $('nest-clock').textContent = $('timer').textContent;
+  $('nest-clock').textContent = $('timer').textContent;
   if (!left) {
     $('timer').textContent = 'Settling…';
     refresh();
   }
 }
 function showMine(mine) {
+  $('egg-query').value = '';
   filter = mine;
   render();
-  if (clearing && !mine) closeBidPanel();
-  if (clearing && mine && state.mine.length && selectedEgg===undefined)
-    selectEgg(state.mine[0].id);
+  searchEggs();
   $('catalogue').scrollIntoView();
 }
 function status(b, result) {
@@ -229,9 +249,29 @@ function bidderCount(result) {
     ? ''
     : ' · ' + result.bidders + (result.bidders === 1 ? ' bidder' : ' bidders');
 }
-// Keep live auction controls outside the collapsible season information.
-$('season-details').after($('next-day'), $('advance'));
-$('season-details').append($('sandbox'), $('prizes'), $('rivals'));
+const overview = $('season-details');
+const guideDock = $('guide-next').parentElement;
+$('season-stats').before($('next-day'), $('advance'));
+$('season-open').onclick = () => overview.showModal();
+$('season-close').onclick = () => overview.close();
+$('season-rules').onclick = () => {
+  overview.close();
+  $('rules').click();
+};
+
+function placeAuctionActions() {
+  const inNest = clearing && !state.results;
+  document.body.classList.toggle('in-nest', inNest);
+  const destination = !inNest ? guideDock : $('bid-success') ? $('bid-action') : $('nest-action');
+  if ($('guide-next').parentElement !== destination) destination.append($('guide-next'));
+  $('guide-next').hidden = !state.guided;
+  if (inNest && $('advance').parentElement !== $('nest-action')) {
+    $('nest-action').append($('advance'));
+    $('sandbox').querySelector('.tools').prepend($('next-day'));
+  } else if (!inNest && $('advance').parentElement !== $('season-stats').parentElement) {
+    $('season-stats').before($('next-day'), $('advance'));
+  }
+}
 
 function renderPool() {
   const { summary, phase } = state;
@@ -245,7 +285,7 @@ function renderPool() {
       ? (units / 1000).toLocaleString('en-US',{maximumFractionDigits:9}) + ' test SOL'
       : sol(units);
     $('jackpot').textContent = prize == null ? 'Pending' : prizeSol(prize / 4);
-    $('season-pool').textContent = 'Prize pool ' + $('jackpot').textContent;
+    $('season-pool').textContent = $('jackpot').textContent;
     $('shares').textContent = [70, 25, 5]
       .map(
         (share, i) =>
@@ -272,6 +312,7 @@ function renderPool() {
         'The total can change until bidding closes.';
     }
   }
+  $('season-open').querySelector('.label').textContent = state.feeTicks ? 'Prize pool' : 'Season';
   if (!state.feeTicks) $('season-pool').textContent = 'Practice';
 }
 function inviteLink(bid, egg) {
@@ -994,7 +1035,7 @@ function renderLeague() {
   }
 }
 function render() {
-  if (!state) return;
+  if (!state || !$('expired').hidden) return;
   tick();
   // A snapshot can change without changing any of this player's egg cards.
   // Leave the grid and keyboard focus alone when only the pool has changed.
@@ -1031,14 +1072,15 @@ function render() {
   $('seasons').hidden = !!state.guided;
   picker.render();
   $('league').hidden = !results || !!state.canceled;
-  $('rules').hidden = $('mine').hidden = !!results;
+  $('rules').hidden = $('mine').hidden = $('season-rules').hidden = !!results;
+  $('nest-stamp').hidden = !!(results || state.guided);
   $('auction-hero').hidden = !!results || clearing;
   $('catalogue').hidden = !!results;
   $('brand').href = results ? '#standings' : '#top';
   if (!results || state.canceled) {
     $('season-result').hidden = true;
     $('referendum').hidden = true;
-    $('season-progress').textContent = state.canceled ? 'Auction canceled' : state.guided ? 'Blind auction' : 'Blind auction · Simulated SOL';
+    $('season-progress').textContent = state.canceled ? 'Auction canceled' : 'Blind auction · Simulated SOL';
   }
   $('new').textContent = results ? 'Play again' : 'New auction';
   $('new').hidden = !!state.guided && state.league?.hour === 720;
@@ -1090,8 +1132,9 @@ function render() {
       }),
     );
   }
-  $('advance').textContent = 'Close bidding now';
+  $('advance').textContent = 'Close bidding';
   if (results) {
+    if (selectedEgg !== undefined) closeBidPanel();
     if (clearing) setClearing(false);
     $('grid').replaceChildren();
     message('notice');
@@ -1103,13 +1146,15 @@ function render() {
   $('trade-body').replaceChildren();
   $('board').replaceChildren();
   $('seat-card').replaceChildren();
-  $('mine').textContent = 'My bids · ' + mine.length;
+  $('clutch-prompt').textContent = !mine.length ? 'Choose an egg to bid.'
+    : state.guided ? 'Bid sealed. Pick another egg or close bidding.' : 'Bid sealed. You can bid on more eggs.';
+  $('browse-bids').textContent = $('mine').textContent = mine.length ? 'My bids · ' + mine.length : 'My bids';
   $('title').textContent = filter ? 'Eggs you bid on' : clearing ? 'The first clutch' : 'All eggs';
   if (clearing && $('clearing').hidden) setClearing(true);
   guide(state, pickSurprise, fastForward);
   $('all').setAttribute('aria-pressed', String(!filter));
   $('filter').setAttribute('aria-pressed', String(filter));
-  let info = mine.length ? 'Bid sealed. Your bids settle automatically when bidding closes.' : '';
+  let info = !clearing && mine.length ? 'Bid sealed. Your bids settle automatically when bidding closes.' : '';
   if (state.referred)
     info += ' You joined by referral. Each submission boosts your inviter’s bid by 0.025 SOL.';
   message('notice', info);
@@ -1150,6 +1195,7 @@ function render() {
     return [button];
   });
   $('grid').replaceChildren(...cards);
+  searchEggs();
   syncBidPanel();
   syncClearing();
   if (!cards.length) {
@@ -1158,6 +1204,20 @@ function render() {
     $('browse').onclick = () => showMine(false);
   }
 }
+function searchEggs() {
+  const query = $('egg-query').value.trim().toLowerCase();
+  let count = 0;
+  for (const card of $('grid').querySelectorAll('.lot')) {
+    const id = Number(card.dataset.egg);
+    card.hidden = !!query && !state.eggs[id].name.toLowerCase().includes(query) &&
+      !lot(id).toLowerCase().includes(query);
+    if (!card.hidden) count++;
+  }
+  $('egg-count').textContent = !query ? '' : count ? count + (count === 1 ? ' egg' : ' eggs') : 'No matching eggs';
+  if (selectedCard()?.hidden) closeBidPanel();
+  else if (selectedEgg !== undefined) placeBidPanel();
+}
+$('egg-query').oninput = searchEggs;
 function display(title, content, egg) {
   $('panel').innerHTML =
     (egg ? '<img class="feature" src="' + egg.image + '" alt="">' : '') +
@@ -1398,7 +1458,7 @@ function placeBidPanel() {
   if (!card) return;
   if (!clearing && narrowCatalogue?.matches) {
     // Continue the selected card below its two-column row, even in My bids.
-    const cards = [...$('grid').querySelectorAll('.lot')];
+    const cards = [...$('grid').querySelectorAll('.lot:not([hidden])')];
     const index = cards.indexOf(card);
     const end = cards[index + 1 - index % 2] ?? card;
     if (end.nextElementSibling !== bidPanel) end.after(bidPanel);
@@ -1417,11 +1477,11 @@ function closeBidPanel(focus = false) {
   $('bid-details').replaceChildren();
   selectedEgg = panelRevision = lastSeal = undefined;
   syncClearing(true);
-  if (focus) (clearing ? $('nest-canvas') : card)?.focus();
+  if (focus) (clearing ? $('nest-canvas') : card)?.focus({preventScroll:true});
 }
 $('close-bid').onclick = () => closeBidPanel(true);
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !picker.open() && !modal.open && !bidPanel.hidden) closeBidPanel(true);
+  if (event.key === 'Escape' && !overview.open && !picker.open() && !modal.open && !bidPanel.hidden) closeBidPanel(true);
 });
 
 function pickSurprise() {
@@ -1429,6 +1489,8 @@ function pickSurprise() {
   const id = surpriseEgg(state.eggs, selectedEgg);
   if (id === undefined) return;
   if (filter) showMine(false);
+  $('egg-query').value = '';
+  searchEggs();
   selectEgg(id);
 }
 
@@ -1441,10 +1503,7 @@ function selectEgg(id) {
   syncClearing();
   bidPanel.scrollTop = 0;
   $('bid-title').focus({ preventScroll: true });
-  if (clearing) {
-    if (narrowCatalogue?.matches) bidPanel.scrollIntoView({block:'nearest'});
-    return;
-  }
+  if (clearing) return;
   if (narrowCatalogue?.matches) bidPanel.scrollIntoView({ block: 'start' });
   else {
     selectedCard().scrollIntoView({ block: 'nearest' });
@@ -1471,6 +1530,7 @@ function syncBidPanel() {
     bidPanel.hidden = false;
     panelRevision = key;
     renderBidForm(egg, bid);
+    if (clearing) placeAuctionActions();
   }
   // A referral can arrive while the player is typing. Never reset the input.
   if ($('bid-boost')) {
@@ -1515,6 +1575,7 @@ function renderBidForm(egg, bid, raising = false) {
         '<p>Insufficient balance for another submission.</p>');
     if ($('raise-bid')) $('raise-bid').onclick = () => {
       renderBidForm(egg,bid,true);
+      if (clearing) placeAuctionActions();
       focusStep($('amount'));
     };
     inviteLink(bid,egg);
@@ -1536,6 +1597,7 @@ function renderBidForm(egg, bid, raising = false) {
   const feeNote = fee ? 'Includes a ' + sol(fee) + ' fee, even if you lose.' : 'Losing bids are refunded.';
   host.innerHTML =
     '<form id="bid" novalidate>' +
+    (state.guided && !state.mine.length ? '<p class="bid-tip">50 simulated SOL wins a seat in this demo. No wallet needed.</p>' : '') +
     '<div class="bid-label"><label for="amount">' + (old ? 'New maximum bid' : 'Your maximum bid') + '</label>' +
     '<span>' + sol(wallet.free) + ' available</span></div>' +
     '<div class="field"><input id="amount" inputmode="decimal" autocomplete="off" required aria-describedby="bid-hint warning"><strong>SOL</strong></div>' +
@@ -1763,9 +1825,8 @@ async function openScene(cpu=false) {
   const version=loadVersion;
   $('nest-canvas').replaceWith($('nest-canvas').cloneNode(false));
   $('nest-message').hidden=false;
-  $('nest-home').hidden=$('nest-recovery').hidden=$('nest-hint').hidden=true;
+  $('nest-recovery').hidden=$('nest-hint').hidden=true;
   $('nest-mode').textContent='';
-  $('nest-clock-label').hidden=state.guided;
   $('nest-clock').textContent=$('timer').textContent;
   $('nest-status').textContent='Preparing the clearing…';
   function failed(reason) {
@@ -1793,7 +1854,9 @@ async function openScene(cpu=false) {
 function setClearing(enabled) {
   clearing=enabled;
   $('clearing').hidden=!enabled;
-  $('nest-intro').hidden=!enabled||selectedEgg!==undefined;
+  $('egg-query').value = '';
+  searchEggs();
+  placeAuctionActions();
   $('grid').hidden=enabled;
   $('auction-hero').hidden=enabled||!!state.results;
   $('change-view').textContent=enabled?'Catalogue':'3D clearing ↗';
@@ -1818,15 +1881,8 @@ function setClearing(enabled) {
 function syncClearing(reset=false) {
   if(!clearing||!state||state.results)return;
   const ids=state.eggs.filter(egg=>!filter||state.mine.some(b=>b.id===egg.id)).map(e=>e.id);
-  $('nest-intro').hidden=selectedEgg!==undefined;
-  $('nest-home').hidden=selectedEgg===undefined;
-  const list=$('nest-list');
-  list.replaceChildren(new Option(ids.length?'Find an egg':'No bids yet',''),
-    ...ids.map(id=>new Option(lot(id)+' · '+state.eggs[id].name+
-      (state.mine.some(b=>b.id===id)?' · Sealed':''),String(id))));
-  list.value=selectedEgg===undefined?'':String(selectedEgg);
-  $('nest-prev').disabled=$('nest-next').disabled=list.disabled=!ids.length;
-  $('nest-instructions').textContent=ids.length?'Select an egg to bid':'No bids yet · Choose All 30 to browse';
+  placeAuctionActions();
+  $('nest-prev').disabled=$('nest-next').disabled=ids.length < 2;
   for (const [button,step] of [['nest-prev',-1],['nest-next',1]]) {
     $(button).onclick=()=>{
       const i=selectedEgg===undefined?(step>0?-1:0):ids.indexOf(selectedEgg);
@@ -1836,14 +1892,23 @@ function syncClearing(reset=false) {
   }
   nest?.update(selectedEgg,ids,reset);
 }
-$('nest-list').onchange=e=>e.target.value===''?closeBidPanel():selectEgg(Number(e.target.value));
-$('nest-home').onclick=()=>closeBidPanel(true);
+$('browse-catalogue').onclick = () => openCatalogue(false);
+$('browse-bids').onclick = () => openCatalogue(true);
+function openCatalogue(mine) {
+  closeBidPanel();
+  setClearing(false);
+  showMine(mine);
+  if (window.matchMedia('(pointer:fine)').matches) $('egg-query').focus({preventScroll:true});
+}
 $('nest-retry').onclick=()=>openScene();
 $('nest-cpu').onclick=()=>openScene(true);
 $('change-view').onclick=$('nest-flat').onclick=()=>{
   if(!state||state.results)return;
-  setClearing(!clearing);
-  $('catalogue').scrollIntoView();
+  if (clearing) return openCatalogue(false);
+  if (filter) showMine(false);
+  setClearing(true);
+  window.scrollTo(0, 0);
+  $('nest-canvas').focus({preventScroll:true});
 };
 
 // A fresh page gives each auction its own URL and leaves the previous room

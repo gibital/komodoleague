@@ -24,6 +24,14 @@
       Komodo League
       <noscript>Enable JavaScript to enter the clearing.</noscript>
     </div>
+    <section id="expired" hidden aria-labelledby="expired-title">
+      <div>
+        <img src="/art/mark.png" width="78" height="60" alt="Komodo League" />
+        <h1 id="expired-title" tabindex="-1">This season has ended</h1>
+        <p>A new clutch awaits.</p>
+        <a id="restart" class="primary" href="/">Start a new auction <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
     <header>
       <div class="wrap bar">
         <a href="#top" class="brand" id="brand"
@@ -31,7 +39,7 @@
         >
         <button id="seasons" aria-expanded="false" aria-controls="season-panel" hidden>My seasons ▾</button>
         <div class="tools">
-          <button id="rules">How it works</button><button class="outline" id="mine">My bids · 0</button>
+          <button id="rules">How it works</button><button class="outline" id="mine">My bids</button>
           <button id="wallet" class="primary" aria-haspopup="dialog" aria-expanded="false" aria-controls="wallet-panel" hidden>
             Connect wallet
           </button>
@@ -60,7 +68,20 @@
       <section id="guide" hidden><div class="wrap flex"><div><span class="label" id="guide-stage"></span><p id="guide-text"></p></div>
         <div class="guide-dock"><span id="guide-context" role="status"></span><button class="primary" id="guide-next" aria-describedby="guide-context"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M3 6h2.5c5 0 7 12 12 12H21m-3-3 3 3-3 3M3 18h2.5c2 0 3.5-1.8 5-4M14 9c1-1.7 2.2-3 3.5-3H21m-3-3 3 3-3 3"/></svg><span id="guide-action"></span></button></div></div></section>
       <section id="season-info" aria-label="Season information">
-        <div class="wrap flex"><span id="season-progress"></span><details id="season-details"><summary>Season info · <span id="season-pool"></span></summary></details></div>
+        <div class="wrap flex">
+          <div id="clutch-heading">
+            <span id="season-progress"></span>
+            <h1>The first <em>clutch</em></h1>
+            <p id="clutch-prompt">Choose an egg to bid.</p>
+          </div>
+          <div id="season-stats">
+            <div id="nest-stamp" hidden><span class="label">Closes in</span><strong id="nest-clock"></strong></div>
+            <button id="season-open" title="Season overview" aria-haspopup="dialog" aria-controls="season-details">
+              <span class="label">Prize pool</span><strong id="season-pool"></strong>
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 5 7 7-7 7"/></svg>
+            </button>
+          </div>
+        </div>
       </section>
       <section id="podium" class="wrap" hidden aria-label="Season awards"></section>
       <div id="season-result" class="wrap" role="status" hidden><span></span><button class="outline">View my rank ↓</button></div>
@@ -207,30 +228,36 @@
           </div>
         </div>
       </section>
-      <section id="prizes" hidden aria-label="Tournament prize pool">
-        <div class="wrap">
-          <div aria-live="polite" aria-atomic="true"><span class="label">Tournament prize pool</span><strong id="jackpot"></strong></div>
-          <div>
-            <strong id="shares"></strong>
-            <p id="prizeNote"></p>
+      <dialog id="season-details" aria-labelledby="season-name">
+        <button id="season-close" aria-label="Close season overview">×</button>
+        <span class="season-id label"></span>
+        <h2 id="season-name">Season overview</h2>
+        <button id="season-rules">How bidding works →</button>
+        <section id="prizes" hidden aria-label="Tournament prize pool">
+          <div class="wrap">
+            <div aria-live="polite" aria-atomic="true"><span class="label">Tournament prize pool</span><strong id="jackpot"></strong></div>
+            <div>
+              <strong id="shares"></strong>
+              <p id="prizeNote"></p>
+            </div>
+          </div>
+        </section>
+        <div class="sandbox" id="sandbox">
+          <div class="wrap flex">
+            <span id="mode">Local simulation · No real SOL</span>
+            <div class="tools">
+              <button id="next-day" hidden>Next day</button
+              ><button id="advance" hidden>Close bidding</button>
+              <a href="/demo" id="demo">Guided demo</a>
+              <a id="new" href="/">New auction</a>
+              <a id="empty" href="/?players=only">Players only</a>
+            </div>
           </div>
         </div>
-      </section>
-      <div class="sandbox" id="sandbox">
-        <div class="wrap flex">
-          <span id="mode">Local simulation · No real SOL</span>
-          <div class="tools">
-            <button id="next-day" hidden>Next day</button
-            ><button id="advance" hidden>Close bidding</button>
-            <a href="/demo" id="demo">Guided demo</a>
-            <a id="new" href="/">New auction</a>
-            <a id="empty" href="/?players=only">Players only</a>
-          </div>
-        </div>
-      </div>
+        <section id="rivals" hidden aria-label="Simulated rival activity"></section>
+      </dialog>
       <div class="wrap">
         <div id="notice" role="status" hidden></div>
-        <section id="rivals" hidden aria-label="Simulated rival activity"></section>
 
         <div id="social" hidden></div>
         <section id="catalogue">
@@ -239,18 +266,20 @@
             <div class="tools">
               <button id="change-view">3D clearing ↗</button>
               <button id="all" aria-pressed="true">All 30</button
-              ><button id="filter" aria-pressed="false">Bid on</button>
+              ><button id="filter" aria-pressed="false">My bids</button>
             </div>
+          </div>
+          <div id="egg-search"><label for="egg-query">Find an egg</label>
+            <input type="search" id="egg-query" placeholder="Name or egg number" autocomplete="off" />
+            <span id="egg-count" role="status"></span>
           </div>
           <div id="ledger"></div>
           <div id="auction-layout">
             <section id="clearing" hidden aria-label="The first clutch in 3D">
               <div id="nest-stage">
+                <div id="nest-backdrop"><canvas id="nest-sky" aria-hidden="true"></canvas></div>
                 <canvas id="nest-canvas" tabindex="0" aria-label="Select an egg or use left and right arrows to browse. Home clears the selection."></canvas>
-                <canvas id="nest-sky" aria-hidden="true"></canvas>
                 <span id="nest-hint" hidden></span>
-                <div id="nest-stamp"><span class="label">Sealed auction · Simulated SOL</span>
-                  <span><span id="nest-clock-label">Closes in</span> <strong id="nest-clock"></strong></span></div>
                 <div id="nest-message" role="status">
                   <p id="nest-status">Preparing the clearing…</p>
                   <div id="nest-recovery" hidden>
@@ -261,21 +290,13 @@
                 </div>
 
               </div>
-              <div id="nest-controls">
-                <button id="nest-prev" aria-label="Previous egg">←</button>
-                <select id="nest-list" aria-label="Find an egg"></select>
-                <button id="nest-next" aria-label="Next egg">→</button>
-                <button id="nest-home" hidden>Overview</button>
-                <span id="nest-instructions">Select an egg to bid</span>
-                <span id="nest-mode"></span>
-              </div>
+              <nav id="nest-controls" aria-label="Browse eggs">
+                <button id="browse-catalogue"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1"/><rect x="12" y="2" width="6" height="6" rx="1"/><rect x="2" y="12" width="6" height="6" rx="1"/><rect x="12" y="12" width="6" height="6" rx="1"/></svg>Catalogue</button>
+                <div id="nest-action"></div>
+                <button id="browse-bids">My bids</button>
+              </nav>
+              <span id="nest-mode" role="status"></span>
             </section>
-            <aside id="nest-intro" hidden>
-              <span class="label">Season auction · Simulated SOL</span>
-              <h3>Choose your egg</h3>
-              <p>Each egg holds one seat in the trading league. Select a shell to see its markings and place a sealed bid.</p>
-              <p>Switch to the list to browse eggs by name or find those you’ve bid on.</p>
-            </aside>
             <div id="grid"></div>
             <aside id="bid-panel" aria-labelledby="bid-title" hidden>
               <div class="bid-cover">
@@ -285,10 +306,15 @@
                   <span class="label" id="bid-lot"></span>
                   <h2 id="bid-title" tabindex="-1"></h2>
                 </div>
+                <div id="egg-arrows">
+                  <button id="nest-prev" aria-label="Previous egg">←</button>
+                  <button id="nest-next" aria-label="Next egg">→</button>
+                </div>
                 <button type="button" id="close-bid" aria-label="Close egg details">×</button>
               </div>
               <div class="copy">
                 <div id="bid-details"></div>
+                <div id="bid-action"></div>
               </div>
             </aside>
           </div>

@@ -1,7 +1,6 @@
 /* A consistent trigger, including browsers that use a native picker sheet. */
 #desk select,
 #trade-body select,
-#nest-list,
 .live-info select {
   appearance: none;
   font:
@@ -22,17 +21,7 @@
     box-shadow 0.2s,
     border-color 0.2s;
 }
-#nest-list {
-  --picker-surface: #1b362b;
-  --arrow: #c8dbb9;
-  color: #f2f1e6;
-  border-color: #94bfa44f;
-}
-#nest-list option { color: #f2f1e6; background: #1b362b; }
-#nest-list option:is(:focus, :hover) { background: #304f31; }
-#nest-list option:checked { color: var(--lime); }
 :is(#desk, #trade-body, .live-info) select:is(:hover, :focus-visible),
-#nest-list:is(:hover, :focus-visible),
 #desk input:focus-visible {
   border-color: #62864d;
   box-shadow: 0 0 0 3px #a2c78054;
@@ -47,7 +36,6 @@ select option {
 }
 @supports (appearance: base-select) {
   :is(#trade-body, #desk, .live-info) select,
-  #nest-list,
   select::picker(select) {
     appearance: base-select;
   }
@@ -63,7 +51,6 @@ select option {
     margin-block: 5px;
     max-height: min(45dvh, 22rem);
   }
-  #nest-list::picker(select) { background: #1b362b; border-color: #94bfa44f; }
   select option {
     border-radius: 10px;
     padding: 11px 14px;

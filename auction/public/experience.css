@@ -5,9 +5,7 @@
 }
 #season-info > .flex { flex-wrap: wrap; gap: 0 14px; padding-block: 3px; }
 #season-progress { padding-block: 7px; margin-right: auto; }
-#season-details summary { padding-block: 10px; cursor: pointer; color: var(--paper); }
-#season-pool { color: #f0d69d; }
-#season-details[open] { flex-basis: 100%; }
+#season-info > .flex #season-stats { order: 1; }
 #season-details .wrap { width: 100%; flex-wrap: wrap; }
 #season-details .tools { flex-wrap: wrap; }
 #season-details #rivals { margin-block: 10px; }
@@ -40,7 +38,7 @@
 #board-controls { justify-content: flex-end; margin-block: 0 14px; }
 #board-controls #my-rank { color: #ead39e; font-size: .88rem; }
 #board-controls #find-seat { margin-right: auto; }
-#season-info #referendum { margin: 14px auto; }
+#season-details #referendum { margin: 14px auto; }
 #season-details #sandbox, #season-details #prizes { background: transparent; color: var(--paper); --muted: #bdcdbd; }
 #season-details #rivals { color: var(--paper); --muted: #bdcdbd; }
 #league .competitor.owned { border-color: #ecd49c; }
@@ -127,8 +125,8 @@
   #next-order { flex-basis: 100%; }
 }
 @media (max-width: 680px) {
-  html:has(#guide:not([hidden])) { scroll-padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
-  body:has(#guide:not([hidden])) { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+  html:has(body:not(.in-nest) #guide:not([hidden])) { scroll-padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+  body:not(.in-nest):has(#guide:not([hidden])) { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
   #guide .guide-dock {
     position: fixed; z-index: 19; bottom: 0; inset-inline: 0; background: #0d231cf7;
     border-top: 1px solid #cdeab936; box-shadow: 0 -8px 30px #0003;

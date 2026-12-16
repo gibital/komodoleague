@@ -282,6 +282,10 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   };
   const a = client(),
     b = client();
+  for (const action of ['join', 'state', 'bid']) {
+    const missing = await a(action, { room: 'missing' }, 404);
+    assert.equal(missing.code, 'SEASON_UNAVAILABLE');
+  }
   const A = await a('create', { bots: false }),
     B = await b('join', { room: A.room });
   assert.equal(A.eggs.length, 30);

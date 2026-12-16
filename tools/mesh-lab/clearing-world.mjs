@@ -766,10 +766,10 @@ export function cameraFor(world, aspect) {
   // Portrait screens keep a little more room for tapping individual eggs.
   // A shorter panorama leaves room to bring the portrait camera closer.
   // Reuse this ratio for the backdrop, atmosphere and ground blend.
-  const skyRatio = portrait ? 0.73 : 1;
-  const offset = portrait ? 0.275 : 0.385;
+  const skyRatio = portrait ? Math.max(0.66, 0.97 - 0.42 * aspect) : 0.89;
+  const offset = portrait ? 0.21 : 0.265;
   const halfWidth = portrait ? 0.9 : 0.82;
-  const halfHeight = portrait ? 0.62 : 0.455;
+  const halfHeight = portrait ? 0.62 : 0.43;
   const right = new T.Vector3(cos(angle), 0, -sin(angle));
   const up = new T.Vector3().crossVectors(direction, right);
   const slope = Math.tan((camera.fov * PI) / 360);
@@ -793,6 +793,30 @@ export function cameraFor(world, aspect) {
   camera.projectionMatrix.elements[9] = offset;
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   return { camera, skyRatio };
+}
+
+// Crop the same perspective frustum for both the renderer and pointer rays.
+// Offsets are in viewport fractions, shared with the painted horizon and mist.
+export function eggFrame(camera, shell, bottomSheet) {
+  if (!shell) return { zoom: 1, x: 0, y: 0 };
+  const p = shell.position.clone().project(camera);
+  const zoom = bottomSheet ? 3.8 : 3.2;
+  return {
+    zoom,
+    x: (bottomSheet ? 0.5 : 0.33) - zoom * (1 + p.x) / 2,
+    // The soil extends past the overview. Keep even the nearest egg above the sheet.
+    y: (bottomSheet ? 0.22 : 0.55) - zoom * (1 - p.y) / 2,
+  };
+}
+
+export function frameCamera(camera, original, { zoom, x, y }) {
+  camera.projectionMatrix.copy(original);
+  const m = camera.projectionMatrix.elements;
+  m[0] *= zoom;
+  m[5] *= zoom;
+  m[8] = 1 - zoom - 2 * x;
+  m[9] = zoom * (1 + m[9]) + 2 * y - 1;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
 // Illuminate only the silhouette. Keep the original textures and geometry intact.

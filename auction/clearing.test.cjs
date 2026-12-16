@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { layout, cameraFor, buildWorld, highlight } = require('../tools/mesh-lab/clearing-world.mjs');
+const { layout, cameraFor, buildWorld, highlight, eggFrame, frameCamera } = require('../tools/mesh-lab/clearing-world.mjs');
 const { Raycaster, Vector3 } = require('../mobile/node_modules/three');
 const eggs = require('./review/catalog.js').map(({ name }, id) => ({ name, id }));
 
@@ -51,6 +51,28 @@ test('every egg remains visible and selectable through the foreground foliage', 
         assert.equal(ray.intersectObjects(objects, false)[0]?.object.name, shell.name);
       }
     }
+  }
+});
+
+test('the camera can visit every egg in succession and return to the exact overview', () => {
+  const world = buildWorld(eggs, 'first', { eggs: eggs.map(() => null), understory: null, soil: null });
+  const ray = new Raycaster();
+  for (const [width, height] of [[320, 580], [390, 844], [768, 1024], [900, 900], [1440, 860]]) {
+    const { camera } = cameraFor(world, width / height);
+    const overview = camera.clone();
+    const sheet = width <= 890;
+    for (const mesh of world.shells) {
+      const frame = eggFrame(overview, mesh, sheet);
+      frameCamera(camera, overview.projectionMatrix, frame);
+      const p = mesh.position.clone().project(camera);
+      const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
+      assert.ok(sheet ? y > 0.15 && y < 0.28 : x > 0.22 && x < 0.57);
+      ray.setFromCamera(p, camera);
+      assert.equal(ray.intersectObjects(world.shells, false)[0].object, mesh);
+    }
+    frameCamera(camera, overview.projectionMatrix, eggFrame(overview));
+    camera.projectionMatrix.elements.forEach((n, i) =>
+      assert.ok(Math.abs(n - overview.projectionMatrix.elements[i]) < 1e-10));
   }
 });
 

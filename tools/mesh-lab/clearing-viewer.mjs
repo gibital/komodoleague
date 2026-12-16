@@ -1,5 +1,5 @@
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
-import { buildWorld, cameraFor, highlight } from './clearing-world.mjs';
+import { buildWorld, cameraFor, highlight, eggFrame, frameCamera } from './clearing-world.mjs';
 import { morning } from './clearing-light.mjs';
 import { atmosphere } from './clearing-sky.mjs';
 import { software } from './clearing-cpu.mjs';
@@ -104,7 +104,28 @@ export async function mount({ eggs, seed, choose, failed, cpu, ready }) {
     soil.wrapS = soil.wrapT = T.RepeatWrapping;
     soil.anisotropy = 4;
     world = buildWorld(eggs, seed, { soil, understory, eggs: shells }, cpu);
-    let camera;
+    let camera, overview, current, flight;
+    const backdrop = $('nest-backdrop');
+    function reframe(snap = false) {
+      if (!camera) return;
+      const shell = world.shells.find(mesh => mesh.userData.egg.id === focus);
+      const to = eggFrame(overview, shell, window.matchMedia('(max-width: 890px)').matches);
+      flight = { from: current, to, start: performance.now(), snap: snap || !current };
+    }
+    function moveCamera(now) {
+      const { from, to, start, snap } = flight;
+      const t = snap || motion.matches || cpu ? 1 : clamp((now - start) / 650, 0, 1);
+      const eased = t * t * (3 - 2 * t);
+      const mix = key => t === 1 ? to[key] : T.MathUtils.lerp(from[key], to[key], eased);
+      current = { zoom: mix('zoom'), x: mix('x'), y: mix('y') };
+      const { zoom, x, y } = current;
+      frameCamera(camera, overview.projectionMatrix, current);
+      backdrop.style.transform = 'translate('+ x*100 +'%,'+ y*100 +'%) scale('+zoom+')';
+      // Keep the ground's feathered edge registered to the enlarged treeline.
+      canvas.style.setProperty('--blend-top', (y * 100 + zoom * 34 * skyHeight / stage.clientHeight)+'%');
+      canvas.style.setProperty('--blend-end', (y * 100 + zoom * 40 * skyHeight / stage.clientHeight)+'%');
+      if (t === 1) flight = null;
+    }
     const softwareDraw = cpu ? software(world.scene, canvas) : null;
     const motes = cpu ? null : particles(world.scene);
     const light = cpu ? null : morning(world);
@@ -132,6 +153,7 @@ export async function mount({ eggs, seed, choose, failed, cpu, ready }) {
       }
       try {
         const time = animate ? now * 0.001 : 0;
+        if (flight) moveCamera(now);
         weather(time, skyWidth, skyHeight);
         if (cpu) {
           if (dirty) softwareDraw(camera);
@@ -166,6 +188,8 @@ export async function mount({ eggs, seed, choose, failed, cpu, ready }) {
       skyWidth = w;
       const frame = cameraFor(world, width / height);
       camera = frame.camera;
+      overview = camera.clone();
+      reframe(true);
       skyHeight = h * frame.skyRatio;
       stage.style.setProperty('--sky-ratio', frame.skyRatio);
       sky.width = width;
@@ -239,7 +263,7 @@ export async function mount({ eggs, seed, choose, failed, cpu, ready }) {
     on(canvas, 'keydown', (e) => {
       if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) return;
       e.preventDefault();
-      $(e.key === 'Home' ? 'nest-home' : e.key === 'ArrowRight' ? 'nest-next' : 'nest-prev').click();
+      $(e.key === 'Home' ? 'close-bid' : e.key === 'ArrowRight' ? 'nest-next' : 'nest-prev').click();
       canvas.focus({ preventScroll: true });
     });
     on(motion, 'change', () => {
@@ -261,7 +285,9 @@ export async function mount({ eggs, seed, choose, failed, cpu, ready }) {
         choices = new Set(ids);
         if (camera) highlight(world, camera, id, choices);
         if (id !== focus || reset) tip.hidden = true;
+        const changed = id !== focus;
         focus = id;
+        if (changed) reframe();
         dirty = true;
         wake();
       },

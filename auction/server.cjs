@@ -852,7 +852,7 @@ function createServer(options = {}) {
         room = new Room({ ...options, guided, signed:body.signed, format:body.format, bots: guided || body.bots !== false, ...(guided && { draw }) });
         action = 'join';
       }
-      if (!room) return send(404, { error: 'This local auction has expired. Start a new auction.' });
+      if (!room) return send(404, { code: 'SEASON_UNAVAILABLE', error: 'This season is no longer available.' });
       if (room.guided && !creating && !room.players.has(user) && !room.results)
         throw new Invalid('This guided season is private. Start your own guided demo.');
       if (domain) {
