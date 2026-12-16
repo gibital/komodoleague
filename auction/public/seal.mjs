@@ -1,4 +1,26 @@
 export const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+// Integer tenths of SOL. Only the bidder's own locally opened receipts inform shortcuts.
+export function bidPresets({format, guided, mine}, previous, limit, read) {
+  if (limit <= previous) return [];
+  let amounts;
+  if (previous) {
+    // Round each raise up to the next valid tick. Omit unaffordable totals below.
+    amounts = [25, 50, 100].map(percent => previous + Math.ceil(previous * percent / 100));
+  } else {
+    let highest = 0;
+    for (const bid of mine) {
+      const ticks = read(bid)?.ticks;
+      if (Number.isSafeInteger(ticks)) highest = Math.max(highest, ticks);
+    }
+    if (highest) {
+      const base = Math.min(highest, limit);
+      amounts = [Math.floor(base / 4), Math.floor(base / 2), base];
+    } else {
+      amounts = format ? [10, 20, 30] : guided ? [10, 100, 500] : [10, 50, 100];
+    }
+  }
+  return [...new Set(amounts)].filter(ticks => ticks > previous && ticks <= limit);
+}
 export function parseTicks(value, limit) {
   const match = /^(0|[1-9][0-9]{0,8})(?:[.,]([0-9]))?$/.exec(value.trim());
   if (!match) return null;

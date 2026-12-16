@@ -680,12 +680,6 @@ input {
   color: var(--muted);
   font-size: 0.9rem;
 }
-.referral {
-  margin-top: 18px;
-  padding: 16px 18px 8px;
-  border: 1px solid var(--rule);
-  border-radius: 14px;
-}
 .referral input {
   font-size: 0.9rem;
   text-align: left;
@@ -1176,26 +1170,37 @@ button.competitor:hover {
   line-height: 1;
 }
 #close-bid:hover { background: var(--lime); }
-#bid-panel .copy { padding: 16px 20px 20px; font-size: .9rem; }
-#egg-story { margin: 0 0 12px; line-height: 1.45; }
-#bid-panel .row { padding: 7px 0; gap: 4px 12px; flex-wrap: wrap; }
-#bid-details > .row { color: var(--muted); font-size: .84rem; border-top: 1px solid var(--rule); }
-#bid-details > .row strong { color: var(--pine); }
-#bid-success { padding: 10px 12px; background: #dbefb8; border-radius: 8px; font-weight: 650; }
-.sealed-amounts { margin: 8px 0; }
-.sealed-amounts .row:last-child { color: #246140; border-bottom: 0; }
-#bid { margin-top: 14px; }
-#bid label { font-weight: 625; }
-#bid .field { gap: 8px; margin-bottom: 8px; }
-#bid .field:focus-within { box-shadow: 0 0 0 2px var(--pine); }
-#bid .field strong { font-size: .85rem; }
-#bid #estimate { margin: 0; font-size: .84rem; }
-#bid #estimate .row { padding: 4px 0; border: 0; }
-#bid #estimate .row:nth-child(3) { border-top: 1px solid var(--rule); margin: 4px 0; padding-top: 8px; font-weight: 650; }
-#bid .bid-note { text-align: center; margin: 9px 0 0; font-size: .78rem; }
-#bid-panel .referral { padding: 12px 14px 4px; }
-#bid-panel .referral p { font-size: .82rem; }
-#edit-bid { display: block; margin: 6px auto 0; }
+.bid-currency {
+  position: absolute; top: 18px; left: 18px; border: 1px solid #ffffff42;
+  background: #10241ad9; padding: 5px 11px; border-radius: 24px;
+  font-size: .72rem; font-weight: 560;
+}
+#bid-panel .copy { padding: 22px; font-size: .93rem; }
+#bid-panel .row { padding: 6px 0; gap: 4px 12px; flex-wrap: wrap; border: none; }
+#bid-panel h3 { margin: 0 0 9px; font: 600 34px/1.05 var(--serif); outline: none; }
+#bid-panel p { font-size: .84rem; line-height: 1.45; margin: 8px 0 0; }
+#bid-panel .submit { min-height: 52px; margin-top: 17px; color: #efffdb; font-size: 1rem; }
+#bid-panel .bid-back { width: 100%; margin-top: 4px; border-radius: 22px; }
+#bid-panel .bid-back:hover, #bid-panel summary:hover { text-decoration: underline; text-underline-offset: 4px; }
+#bid-panel details { margin: 10px 0 -6px; font-size: .85rem; color: var(--muted); }
+#bid-panel summary { padding: 11px 0; text-align: center; min-height: 44px; }
+#bid-panel details[open] { margin-bottom: 4px; }
+#bid-panel details p { margin-top: 0; margin-bottom: 8px; }
+#boost-details .row:last-child { color: #246140; }
+.bid-label, .bid-total { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.bid-label label, .bid-total { font-weight: 630; }
+.bid-label span { font-size: .815rem; color: var(--muted); }
+#bid .field { gap: 8px; margin: 12px 0 0; padding: 10px 16px; border: 1px solid #afbdad; border-radius: 13px; }
+#bid .field:focus-within { box-shadow: 0 0 0 2px #35624b; }
+#bid .field input { outline: none; text-align: left; font-size: 2.25rem; line-height: 1.25; font-weight: 570; letter-spacing: -.025em; }
+.bid-presets { display: flex; gap: 8px; margin-top: 14px; }
+.bid-presets button { flex: 1; border-radius: 11px; border: 1px solid var(--rule); font-weight: 600; font-size: .88rem; }
+.bid-presets button:hover { background: #eaf3da; }
+.bid-presets button[aria-pressed=true] { background: #e5f5c8; border-color: #85a760; }
+#warning { margin: 10px 0 0; font-size: .85rem; }
+.bid-total { margin-top: 19px; padding-top: 15px; border-top: 1px solid var(--rule); font-size: 1rem; }
+#bid-review .bid-total { margin: 10px 0 3px; }
+#bid-panel #bid-review p { margin-top: 12px; font-size: .88rem; }
 @media (max-width: 1040px) {
   .selecting .lot .name { font-size: 2rem; }
 }
@@ -1208,6 +1213,4 @@ button.competitor:hover {
 }
 @media (max-width: 415px) {
   #bid-panel .copy { padding: 14px; }
-  #bid .field button { width: 40px; }
-  #bid .field { gap: 5px; }
 }

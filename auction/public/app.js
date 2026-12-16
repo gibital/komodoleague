@@ -6,7 +6,7 @@ import { renderVote } from './referendum.mjs';
 import { walletPicker, providerFor } from './wallet-picker.mjs';
 import { watchProviders } from './wallet.mjs';
 import { profiles } from './egg-profiles.mjs';
-import { parseTicks, seal } from './seal.mjs';
+import { bidPresets, parseTicks, seal } from './seal.mjs';
 const $ = (id) => document.getElementById(id);
 const modal = $('modal');
 const sol = (n) =>
@@ -73,10 +73,6 @@ function accept(data) {
   if (state && (changed || signedOut || state.room !== data.room || state.owner !== data.owner)) {
     bidDrafts.clear();
     closeBidPanel();
-  }
-  if (state && state.latest !== data.latest && $('seal') && modal.open) {
-    modal.close();
-    $('panel').replaceChildren();
   }
   if (changed || signedOut || state?.room !== data.room) {
     picker.close();
@@ -299,13 +295,13 @@ function renderPool() {
 }
 function inviteLink(bid, egg) {
   if (!bid?.invite || state.guided) return;
-  const box = document.createElement('div');
+  const box = document.createElement('details');
   box.className = 'referral';
-  const title = document.createElement('strong');
-  title.textContent = 'Boost your bid on ' + egg.name;
+  const title = document.createElement('summary');
+  title.textContent = 'Share referral link';
   const desc = document.createElement('p');
   desc.textContent =
-    'Get 0.025 SOL on this egg for every bid or raise from a new player who joins through your link. If you lose, the boosts go to the prize pool.';
+    'Each bid or raise by a new player who joins through your link adds 0.025 SOL to your bid on ' + egg.name + '. If you lose, the boosts go to the prize pool.';
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'inline';
@@ -1365,12 +1361,11 @@ function syncBidPanel() {
   const bid = state.mine.find(b => b.id === selectedEgg);
   const key = JSON.stringify([selectedEgg, state.latest, state.linked, state.identity, state.xHandle, bid?.digest]);
   if (key !== panelRevision) {
-    const [gender, story] = profiles[egg.name];
+    const [gender] = profiles[egg.name];
     $('auction-layout').classList.add('selecting');
     $('bid-egg').src = egg.image;
     $('bid-lot').textContent = lot(egg.id) + ' · ' + gender;
     $('bid-title').textContent = egg.name;
-    $('egg-story').textContent = story;
     bidPanel.hidden = false;
     panelRevision = key;
     renderBidForm(egg, bid);
@@ -1378,12 +1373,13 @@ function syncBidPanel() {
   // A referral can arrive while the player is typing. Never reset the input.
   if ($('bid-boost')) {
     const bonus = bid.credits / 4;
+    $('boost-details').hidden = !bonus;
     $('bid-boost').textContent = '+' + sol(bonus);
     $('bid-effective').textContent = sol(read(bid).ticks + bonus);
   }
 }
 
-function renderBidForm(egg, bid) {
+function renderBidForm(egg, bid, raising = false) {
   const id = egg.id;
   const host = $('bid-details');
   const old = read(bid);
@@ -1401,105 +1397,137 @@ function renderBidForm(egg, bid) {
   const previous = old?.ticks ?? 0;
   const limit = wallet.free - fee + previous;
   const min = previous + 1;
-  const sealed = bid && lastSeal === bid.digest;
-  host.innerHTML =
-    (sealed ? '<div id="bid-success" role="status" tabindex="-1">Bid sealed · ' + sol(previous) + ' on ' + egg.name + '</div>' : '') +
-    (old ? '<div class="sealed-amounts">' +
-      row('Your sealed maximum', sol(previous)) +
-      (bid.credits != null ? row('Referral boosts', '<span id="bid-boost"></span>') +
-        row('Effective bid', '<span id="bid-effective"></span>') : '') + '</div>' : '') +
-    row('Available to bid and pay fees', sol(wallet.free)) +
-    (limit < min ? '<p>Insufficient balance for another submission.</p>' :
-      '<form id="bid"><label for="amount">' + (old ? 'New maximum bid' : 'Your maximum bid') + '</label>' +
-      '<div class="field"><button type="button" id="less" aria-label="Decrease by 0.1 SOL">−</button>' +
-      '<input id="amount" inputmode="decimal" autocomplete="off" required aria-describedby="warning">' +
-      '<strong>SOL</strong><button type="button" id="more" aria-label="Increase by 0.1 SOL">+</button></div>' +
-      '<div id="warning" role="alert"></div><div id="estimate"></div>' +
-      '<button class="submit" id="review-bid">Review ' + (old ? 'raise' : 'bid') + '</button>' +
-      (state.format ? '<p class="bid-note">Local rehearsal. 1 simulated SOL represents 0.01 test SOL. Fewer than three winning wallets cancels the auction with a full refund.</p>' : '') +
-      '<p class="bid-note">Simulated SOL · ' + (fee ? 'The 0.1 SOL fee applies even if you lose.' : 'Losing bids are refunded.') +
-      '</p></form>');
-  if (state.guided && sealed) {
-    const close=document.createElement('button');
-    close.textContent='Close bidding and see results';
-    close.className='submit';
-    close.onclick=()=>$('advance').click();
-    $('bid-success').after(close);
-    $('bid-success').scrollIntoView({block:'center'});
-  }
-  inviteLink(bid, egg);
-  if (sealed && state.mine.length === 1) {
-    const invite = document.createElement('div');
-    invite.id = 'invite';
-    host.append(invite);
-    renderX(invite);
-  }
-  if (sealed) {
+  function focusStep(element) {
     bidPanel.scrollTop = 0;
-    $('bid-success').focus({ preventScroll: true });
-    $('bid-success').scrollIntoView({ block: 'nearest' });
+    element.focus({preventScroll:true});
+    element.scrollIntoView({block:'nearest'});
   }
-  if (limit < min) return;
+  if (old && !raising) {
+    host.innerHTML =
+      '<h3 id="bid-success" tabindex="-1" role="status">Bid sealed</h3>' +
+      row('Your maximum', sol(previous)) +
+      (bid.credits != null ? '<div id="boost-details" hidden>' +
+        row('Referral boosts', '<span id="bid-boost"></span>') +
+        row('Effective bid', '<span id="bid-effective"></span>') + '</div>' : '') +
+      (state.guided ? '<button class="submit" id="finish-bidding">Close bidding and see results</button>' : '') +
+      (limit >= min ? '<button id="raise-bid" class="' + (state.guided ? 'bid-back' : 'submit') + '">Raise bid</button>' :
+        '<p>Insufficient balance for another submission.</p>');
+    if ($('finish-bidding')) $('finish-bidding').onclick = () => $('advance').click();
+    if ($('raise-bid')) $('raise-bid').onclick = () => {
+      renderBidForm(egg,bid,true);
+      focusStep($('amount'));
+    };
+    inviteLink(bid,egg);
+    if (state.xEnabled && !state.guided && state.mine.length === 1 && !state.xHandle) {
+      const invite = document.createElement('div');
+      invite.id = 'invite';
+      host.append(invite);
+      renderX(invite);
+    }
+    if (lastSeal === bid.digest) focusStep($('bid-success'));
+    return;
+  }
+  if (limit < min) {
+    host.innerHTML = '<p>Insufficient balance for another submission.</p>';
+    return;
+  }
+  const presets = bidPresets(state, previous, limit, read);
+  const formatAmount = ticks => (ticks/10).toFixed(1);
+  const feeNote = fee ? 'Includes a ' + sol(fee) + ' fee, even if you lose.' : 'Losing bids are refunded.';
+  host.innerHTML =
+    '<form id="bid" novalidate>' +
+    '<div class="bid-label"><label for="amount">' + (old ? 'New maximum bid' : 'Your maximum bid') + '</label>' +
+    '<span>' + sol(wallet.free) + ' available</span></div>' +
+    '<div class="field"><input id="amount" inputmode="decimal" autocomplete="off" required aria-describedby="bid-hint warning"><strong>SOL</strong></div>' +
+    '<p id="bid-hint">' + (old ? 'Sealed at ' + sol(previous) + ' · ' : '') + 'Minimum ' + sol(min) + ' · 0.1 SOL steps</p>' +
+    (presets.length ? '<div class="bid-presets" role="group" aria-label="Set maximum bid">' +
+      presets.map(t => '<button type="button" data-ticks="' + t + '">' + (t/10) + ' SOL</button>').join('') + '</div>' : '') +
+    '<div id="warning" role="alert"></div>' +
+    '<div class="bid-total" aria-live="polite">Total due now<strong id="bid-total"></strong></div>' +
+    '<p>' + feeNote + '</p>' +
+    '<button class="submit" id="review-bid">Review ' + (old ? 'raise' : 'bid') + ' &nbsp;→</button>' +
+    (old ? '<button type="button" class="bid-back" id="cancel-raise">Keep current bid</button>' : '') +
+    '<details><summary>How much will I have to trade?</summary>' +
+    '<p>If you win, the seat costs 0.1 SOL above the runner-up’s bid, or 0.1 SOL if you bid alone. The price is capped so you keep at least 1 SOL to trade, or your whole bid if it’s smaller.</p>' +
+    '<p id="trade-min"></p></details></form>';
+  if (old) $('cancel-raise').onclick = () => {
+    bidDrafts.delete(id);
+    panelRevision = undefined;
+    syncBidPanel();
+    focusStep($('raise-bid'));
+  };
   const field = $('amount');
-  field.value = bidDrafts.get(id) ?? (state.guided && !old && limit>=500 ? '50.0' : (min / 10).toFixed(1));
+  field.value = bidDrafts.get(id) ?? formatAmount(state.guided && !state.mine.length && limit>=500 ? 500 : min);
+  field.onfocus = () => field.select();
+  const buttons = host.querySelectorAll('[data-ticks]');
   function validate() {
     const ticks = parseTicks(field.value, limit);
     const ok = ticks !== null && ticks >= min;
     $('review-bid').disabled = !ok;
     field.setAttribute('aria-invalid', String(!ok));
-    $('less').disabled = ok && ticks === min;
-    $('more').disabled = ok && ticks === limit;
-    $('warning').textContent = ok ? '' : 'Use 0.1 SOL steps from ' + sol(min) + ' to ' + sol(limit) + '.';
-    $('estimate').innerHTML = ok
-      ? row(old ? 'Additional escrow' : 'To escrow', sol(ticks - previous)) +
-        (fee ? row('Submission fee', sol(fee)) + row('Total due now', sol(ticks - previous + fee)) : '') +
-        (state.format ? row('Test balance used', (ticks-previous+fee)/1000 + ' test SOL') : '') +
-        row('Minimum to trade if you win', sol(Math.min(ticks, 10))) +
-        row('Seat fee cap before boosts', sol(Math.max(0, ticks - 10)))
-      : '';
+    for (const button of buttons) button.setAttribute('aria-pressed',String(ticks === Number(button.dataset.ticks)));
+    $('warning').textContent = ok || !field.value ? '' : 'Use 0.1 SOL steps from ' + sol(min) + ' to ' + sol(limit) + '.';
+    $('bid-total').textContent = ok ? sol(ticks - previous + fee) : '—';
+    $('trade-min').textContent = ok ? 'With this bid, you keep at least ' + sol(Math.min(ticks,10)) + ' to trade if you win.' : '';
     return ok ? ticks : null;
   }
   field.oninput = () => {
     bidDrafts.set(id, field.value);
     validate();
   };
-  for (const [key, step] of [['less', -1], ['more', 1]]) {
-    $(key).onclick = () => {
-      const next = (parseTicks(field.value, limit) ?? min) + step;
-      field.value = (Math.min(limit, Math.max(min, next)) / 10).toFixed(1);
-      field.oninput();
-    };
-  }
+  for (const button of buttons) button.onclick = () => {
+    field.value = formatAmount(Number(button.dataset.ticks));
+    field.oninput();
+  };
   $('bid').onsubmit = event => {
     event.preventDefault();
     const ticks = validate();
     if (ticks === null || busy) return;
     const due = ticks - previous + fee;
-    display('Seal ' + (old ? 'raise' : 'bid') + ' for ' + egg.name + '?',
-      row(lot(id) + ' · Maximum bid', sol(ticks)) +
+    const form = $('bid');
+    form.hidden = true;
+    const review = document.createElement('div');
+    review.id = 'bid-review';
+    review.innerHTML =
+      '<h3 tabindex="-1">Review your ' + (old ? 'raise' : 'bid') + '</h3>' +
+      row(old ? 'New maximum' : 'Maximum bid', sol(ticks)) +
       (old ? row('Additional escrow', sol(ticks - previous)) : '') +
       (fee ? row('Submission fee', sol(fee)) : '') +
-      row('Total due now', sol(due)) +
+      '<div class="bid-total">Total due now<strong>' + sol(due) + '</strong></div>' +
       (state.format ? row('Test balance used', due / 1000 + ' test SOL') : '') +
       row('Remaining balance', sol(wallet.free - due)) +
-      '<p>Your maximum stays locked until settlement. You can raise it but cannot lower or withdraw it.' +
-      (fee ? ' You pay the fee even if you lose.' : '') + '</p>' +
-      '<p>' + (state.identity ? 'Wallet ' + short(state.identity.address) : 'Practice wallet in this browser') +
-      ' · Simulated SOL. Winning wallets and starting balances become public after settlement.</p>' +
-      '<button class="submit" id="seal">Seal ' + sol(ticks) + ' bid</button>' +
-      '<button class="inline" id="edit-bid">Edit amount</button>');
-    $('edit-bid').onclick = () => { modal.close(); field.focus(); };
-    $('seal').onclick = () => run(async () => {
-      const button = $('seal');
-      button.disabled = true;
-      $('edit-bid').disabled = true;
+      '<p>Your bid stays locked until settlement. You can raise it' + (fee ? ' for another ' + sol(fee) : '') + ', but you can’t lower or withdraw it.</p>' +
+      '<p>If you lose, your bid is returned' + (fee ? ' and the fee is kept' : '') + '.</p>' +
+      (state.format ? '<p>Fewer than three winning wallets cancels the auction and refunds all bids and fees.</p>' : '') +
+      '<p>' + (state.identity ? 'Wallet ' + short(state.identity.address) : 'Practice wallet') +
+      ' · Winning addresses and starting balances are public.</p>' +
+      '<button type="button" class="submit" id="seal">' +
+      (state.signed ? 'Continue to wallet' : 'Seal ' + sol(ticks) + ' bid') + '</button>' +
+      '<button type="button" class="bid-back" id="edit-bid">Edit amount</button>';
+    host.append(review);
+    focusStep(review.querySelector('h3'));
+    const edit = $('edit-bid'), button = $('seal');
+    edit.onclick = () => {
+      review.remove();
+      form.hidden = false;
+      focusStep(field);
+    };
+    button.onclick = () => run(async () => {
+      const original = button.textContent;
+      const view = state;
+      button.disabled = edit.disabled = true;
       button.textContent = 'Sealing…';
-      const proof = await seal(state, id, ticks, read);
-      remember(proof.record);
-      accept(await ownerRequest('bid',proof.request,sol(ticks)));
-      bidDrafts.delete(id);
-      lastSeal = proof.record.digest;
-      modal.close();
+      try {
+        const proof = await seal(view, id, ticks, read);
+        if (!button.isConnected) return;
+        remember(proof.record);
+        accept(await ownerRequest('bid',proof.request,sol(ticks)));
+        bidDrafts.delete(id);
+        lastSeal = proof.record.digest;
+      } finally {
+        button.disabled = edit.disabled = false;
+        button.textContent = original;
+      }
     });
   };
   validate();

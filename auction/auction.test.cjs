@@ -5,7 +5,35 @@ const { join } = require('node:path');
 const catalog = require('./review/catalog.js');
 const { Pool, TICK } = require('./chain.cjs');
 const { createServer, Room } = require('./server.cjs');
-const { parseTicks, seal } = require('./public/seal.mjs');
+const { bidPresets, parseTicks, seal } = require('./public/seal.mjs');
+
+test('first bid shortcuts use format defaults until this bidder has a readable receipt', () => {
+  for (const format of ['sprint','beta']) {
+    assert.deepEqual(bidPresets({format,mine:[]},0,44),[10,20,30]);
+  }
+  assert.deepEqual(bidPresets({mine:[]},0,24999),[10,50,100]);
+  assert.deepEqual(bidPresets({guided:true,mine:[]},0,24999),[10,100,500]);
+  assert.deepEqual(bidPresets({guided:true,mine:[{}]},0,499,()=>null),[10,100]);
+});
+
+test('new eggs use the highest personal bid in the season, ignoring boosts and missing receipts', () => {
+  const mine = [{digest:'a'}, {digest:'b',credits:200}, {digest:'missing'}];
+  const read = ({digest}) => ({a:{ticks:20}, b:{ticks:10}})[digest];
+  assert.deepEqual(bidPresets({mine},0,30,read),[5,10,20]);
+  assert.deepEqual(bidPresets({mine},0,12,read),[3,6,12]);
+  assert.deepEqual(bidPresets({mine},0,1,read),[1]);
+  assert.deepEqual(bidPresets({mine:[]},0,30,read),[10]);
+});
+
+test('raises add 25%, 50% or 100%, rounding up and omitting duplicates and unaffordable bids', () => {
+  assert.deepEqual(bidPresets({},20,40),[25,30,40]);
+  assert.deepEqual(bidPresets({},30,43),[38]);
+  assert.deepEqual(bidPresets({},30,32),[]);
+  assert.deepEqual(bidPresets({},30,30),[]);
+  assert.deepEqual(bidPresets({},1,40),[2]);
+  assert.deepEqual(bidPresets({},7,40),[9,11,14]);
+  assert.deepEqual(bidPresets({},500,24998),[625,750,1000]);
+});
 
 test('both production names serve the demo and enforce their own HTTPS origin', async (t) => {
   const railway = 'komodo-league-production.up.railway.app';
