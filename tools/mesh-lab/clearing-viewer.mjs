@@ -26,7 +26,7 @@ function particles(scene) {
   return motes;
 }
 
-export async function mount({ eggs, seed, choose, failed, cpu }) {
+export async function mount({ eggs, seed, choose, failed, cpu, ready }) {
   const canvas = $('nest-canvas'),
     stage = $('nest-stage'),
     sky = $('nest-sky');
@@ -145,6 +145,7 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
           motes.position.x = Math.cos(time * 0.5) * 0.48;
           renderer.render(world.scene, camera);
         }
+        if (!previous) ready?.();
         previous = now;
         dirty = false;
         if (animate) wake();

@@ -43,6 +43,48 @@ body {
   --gutter: clamp(16px, 4vw, 80px);
   --content-width: calc(100% - 2 * var(--gutter));
 }
+:root:has(#launch:not(.leaving)),
+body:has(#launch:not(.leaving)) {
+  background: var(--pine);
+  color-scheme: dark;
+}
+#launch {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  color: var(--paper);
+  background: radial-gradient(ellipse at center, #204431, var(--pine) 65%);
+  font: 600 clamp(32px, 5vw, 52px)/1.1 var(--serif);
+  letter-spacing: -.03em;
+  transition: opacity .32s ease;
+}
+#launch img {
+  object-fit: contain;
+}
+#launch::after {
+  content: '';
+  margin-top: 6px;
+  width: 76px;
+  height: 2px;
+  background: var(--lime);
+  animation: launch-breathe 1.4s ease-in-out infinite alternate;
+}
+@keyframes launch-breathe {
+  from { transform: scaleX(.4); opacity: .4; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+#launch.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #launch { transition: none; }
+  #launch::after { animation: none; }
+}
 .wrap {
   width: var(--content-width);
   margin: auto;

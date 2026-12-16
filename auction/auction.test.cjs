@@ -73,7 +73,9 @@ test('both production names serve the demo and enforce their own HTTPS origin', 
         path: origin ? '/create' : '/', method: origin ? 'POST' : 'GET',
         headers: { host, ...(origin && { origin, 'content-type': 'application/json' }) },
       }, res => {
-        res.resume();
+        res.setEncoding('utf8');
+        res.body = '';
+        res.on('data', chunk => { res.body += chunk; });
         res.on('end', () => resolve(res));
       });
       req.on('error', reject);
@@ -82,10 +84,12 @@ test('both production names serve the demo and enforce their own HTTPS origin', 
   }
   for (const host of [custom, railway]) {
     const page = await visit(host);
-    assert.equal(page.statusCode, 302);
-    assert.equal(page.headers.location, '/demo');
+    assert.equal(page.statusCode, 200);
+    assert.equal(page.headers.location, undefined);
+    assert.match(page.body, /id="launch"/);
     const session = await visit(host, 'https://' + host);
     assert.equal(session.statusCode, 200);
+    assert.equal(JSON.parse(session.body).guided, true);
     assert.match(session.headers['set-cookie'][0], /; Secure/);
   }
   assert.equal((await visit(custom + '.example.org')).statusCode, 400);

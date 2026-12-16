@@ -76,7 +76,7 @@ export function morning(world) {
   }
   for (const mesh of world.scene.children) {
     if (!mesh.isMesh) continue;
-    const plant = mesh === world.foliage || mesh === world.leaves;
+    const plant = !!mesh.geometry.attributes.flex;
     if (plant) {
       mesh.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
       mesh.customDepthMaterial.onBeforeCompile = shaderFor(true, true);

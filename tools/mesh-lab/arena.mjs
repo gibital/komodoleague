@@ -2,7 +2,7 @@ import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../../mobile/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { growthAt, maxPercent } from './review-growth.mjs';
 import { software } from './clearing-cpu.mjs';
-import { atmosphere } from './clearing-sky.mjs';
+import { riverCamera } from './river-camera.mjs';
 import { riverWalks, riverbank, frameBank } from './riverbank.mjs';
 import { ceremonyLights, embers, gildScales, podiumLayout } from './podium.mjs';
 
@@ -45,7 +45,7 @@ export function animal(mesh, id) {
   let last, growth;
   // A trading mark can change the skin and the gait. Between marks only
   // interpolate the two adjacent poses, even while the animal is turning.
-  return (progress, time, slot) => {
+  function prepare(progress, slot) {
     const changed = last !== progress;
     if (changed) {
       growth = growthAt(progress);
@@ -60,7 +60,14 @@ export function animal(mesh, id) {
       for (let i = 0; i < cycle.length; i++) {
         cycle[i] = (stride[i + offset] * (1 - f) + stride[i + offset + cycle.length] * f) / 400;
       }
+      slot.fit?.(growth.scale, shape, idle, cycle);
+      last = progress;
+      normalsDirty = true;
     }
+  }
+  let normalsDirty = true;
+  function pose(progress, time, slot) {
+    prepare(progress, slot);
     const { scale, pullback } = growth;
     const path = slot.size ? null : slot.pose(scale);
     const gait = stride && path ? path.walking : 0;
@@ -78,7 +85,7 @@ export function animal(mesh, id) {
       for (let i = 0; i < posCount; i++) pos.array[i] = shape[i] + breath * idle[i];
     }
     pos.needsUpdate = true;
-    if (changed) {
+    if (normalsDirty) {
       g.computeVertexNormals();
       const normal = g.attributes.normal;
       for (let i = 0; i < pos.count; i++) {
@@ -86,7 +93,7 @@ export function animal(mesh, id) {
         color.setXYZ(i, k * 1.1, k, k * 0.91);
       }
       color.needsUpdate = true;
-      last = progress;
+      normalsDirty = false;
     }
     if (path) {
       mesh.position.set(path.x, path.y, path.z);
@@ -98,7 +105,9 @@ export function animal(mesh, id) {
     mesh.scale.setScalar(size);
     mesh.position.copy(slot.origin);
     mesh.rotation.y = slot.yaw;
-  };
+  }
+  pose.prepare = prepare;
+  return pose;
 }
 
 export function mountArena(host, room, entries, inspect, podium = false) {
@@ -106,9 +115,9 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   const canvas = stage.querySelector('canvas');
   const status = host.querySelector('[role=status]');
   const sky = host.querySelector('.arena-sky');
-  const weather = podium ? embers(sky) : atmosphere(sky);
+  const weather = podium ? embers(sky) : null;
   const scene = new T.Scene(),
-    camera = podium ? new T.OrthographicCamera() : new T.PerspectiveCamera(30, 1, 0.1, 180);
+    camera = podium ? new T.OrthographicCamera() : new T.PerspectiveCamera(30, 1, 0.1, 260);
   const loader = new GLTFLoader();
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const cards = host.querySelector('.arena-targets');
@@ -148,19 +157,22 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     ? [entries[1], entries[0], entries[2]]
     : entries.map((row) => ({ ...row })).sort((a, b) => a.id - b.id);
   const herd = podium ? null : riverWalks(items.length, room);
-  let animateBank, selected, focus;
+  let animateBank, selected, focus, navigation;
   const zoom = host.querySelector('.arena-zoom');
   const labels = host.querySelector('.arena-labels');
   if (!podium) {
     mode.textContent = engine ? 'Riverbend · ' + items.length + ' competing' : 'WebGL unavailable · CPU 3D';
-    zoom.textContent = 'Zoom in';
     labels.setAttribute('aria-pressed', 'false');
     cards.classList.remove('named');
-    zoom.onclick = () => {
-      focus = focus == null ? selected : null;
-      zoom.textContent = focus == null ? 'Zoom in' : 'Overview';
-      resize();
-    };
+    navigation = riverCamera(stage, host.querySelector('.valley-controls'), zoom, abort.signal, (follow) => {
+      const next = follow ? selected : null;
+      if (focus !== next) {
+        focus = next;
+        resize();
+      }
+      dirty = true;
+      wake();
+    });
     labels.onclick = () => {
       labels.setAttribute('aria-pressed', String(cards.classList.toggle('named')));
       dirty = true;
@@ -183,9 +195,11 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     button.setAttribute('aria-label', name);
     button.dataset.id = id;
     button.onpointerenter = (e) => {
-      if (e.pointerType === 'mouse' && focus == null) inspect(id);
+      if (e.pointerType === 'mouse' && focus == null && !navigation?.busy) inspect(id);
     };
-    button.onfocus = () => inspect(id);
+    button.onfocus = () => {
+      if (!navigation?.busy) inspect(id);
+    };
     button.onclick = () => {
       if (focus != null && focus !== id) {
         focus = id;
@@ -209,7 +223,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     const placed = [];
     const named = cards.classList.contains('named');
     cards.classList.toggle('zoomed', !!target);
-    frameBank(camera, w / h, target);
+    frameBank(camera, w / h, target, navigation.view);
 
     // Place the selected plaque first. Estimate the compact name bounds so
     // moving 30 labels never requires a per-frame DOM measurement.
@@ -224,7 +238,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       const x = ((point.x + 1) * w) / 2,
         y = ((1 - point.y) * h) / 2;
       const length = (scale * 1.9 * h * camera.projectionMatrix.elements[5]) / (2 * distance);
-      const hidden = target != null && (x < 0 || x > w || y < 0 || y > h || Math.abs(point.z) > 1);
+      const hidden = x < 0 || x > w || y < 0 || y > h || Math.abs(point.z) > 1;
       if (button.hidden !== hidden) button.hidden = hidden;
       if (hidden) continue;
       if (named || i === chosen) {
@@ -264,15 +278,18 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     if (disposed || !visible || document.hidden || !layout) return;
     if (!dirty && now - previous < (engine && !podium ? 32 : 65)) return wake();
     const time = motion.matches ? 0 : now / 1000;
-    if (dirty || now - lastWeather >= 65) {
+    if (weather && (dirty || now - lastWeather >= 65)) {
       weather(time, host.clientWidth, host.clientHeight);
       lastWeather = now;
     }
     if (render && (dirty || engine)) {
-      if (herd && engine && !motion.matches) herd.advance(Math.min(0.1, (now - previous) / 1000));
+      if (herd) {
+        for (const [i, pose] of animals.entries()) pose.prepare(items[i].growth, layout[i]);
+        herd.advance(engine && !motion.matches ? Math.min(0.1, (now - previous) / 1000) : 0);
+      }
       const paths = animals.map((pose, i) => pose(items[i].growth, engine ? time : 0, layout[i]));
       if (!podium) project(paths);
-      animateBank?.(camera, paths, time, focus != null);
+      animateBank?.(camera, paths, time, !navigation?.view.overview);
       if (engine && !podium && (dirty || now - lastShadow >= 96)) {
         engine.shadowMap.needsUpdate = true;
         lastShadow = now;
@@ -296,8 +313,10 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       canvas.width = Math.round(w * ratio);
       canvas.height = Math.round(h * ratio);
     }
-    sky.width = Math.round(host.clientWidth * ratio);
-    sky.height = Math.round(host.clientHeight * (podium ? 1 : 0.4) * ratio);
+    if (sky) {
+      sky.width = Math.round(host.clientWidth * ratio);
+      sky.height = Math.round(host.clientHeight * ratio);
+    }
     if (podium) {
       layout = podiumLayout(camera, w, h);
       for (const [i, slot] of layout.entries()) {
@@ -375,20 +394,32 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   }
   async function landscape() {
     if (podium) return;
-    const get = async (name) => {
-      const texture = await new T.TextureLoader().loadAsync('/clearing/' + name + '.webp');
-      if (disposed || abort.signal.aborted) {
-        texture.dispose();
-        throw Error('Loading interrupted');
-      }
-      texture.colorSpace = T.SRGBColorSpace;
-      textures.add(texture);
-      return texture;
-    };
-    const [soil, understory] = await Promise.all([get('soil'), get('understory')]);
-    soil.wrapS = soil.wrapT = T.RepeatWrapping;
-    soil.anisotropy = 4;
-    animateBank = riverbank(scene, herd, { soil, understory }, !engine);
+    const maps = {};
+    const sources = [
+      'clearing/soil',
+      'clearing/understory',
+      'forest/bark',
+      'forest/moss',
+      'forest/litter',
+      'coast/seaside_rock',
+    ];
+    if (engine) sources.push('forest/litter-normal', 'coast/seaside_rock-normal');
+    await Promise.all(
+      sources.map(async (path) => {
+        const name = path.split('/')[1];
+        const texture = await new T.TextureLoader().loadAsync('/' + path + '.webp');
+        if (disposed || abort.signal.aborted) {
+          texture.dispose();
+          throw Error('Loading interrupted');
+        }
+        if (!name.endsWith('-normal')) texture.colorSpace = T.SRGBColorSpace;
+        texture.wrapS = texture.wrapT = T.RepeatWrapping;
+        texture.anisotropy = 4;
+        textures.add(texture);
+        maps[name] = texture;
+      }),
+    );
+    animateBank = riverbank(scene, herd, maps, !engine);
   }
   Promise.all([landscape(), ...Array.from({ length: 4 }, worker)])
     .then(() => {
@@ -454,7 +485,8 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       }
       engine?.dispose();
       cards.replaceChildren();
-      sky.width = canvas.width = 0;
+      if (sky) sky.width = 0;
+      canvas.width = 0;
     },
   };
 }

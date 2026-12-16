@@ -502,11 +502,11 @@ export function rootForest(maps, software = false, site = {}, track = forest) {
   mist.frustumCulled = false;
   scene.add(mist);
 
-  function clear(position, aim, scale) {
+  function clear(position, aim, scale, wide) {
     const ray = position.clone().sub(aim);
     const length = ray.length();
     // Widen the lens on narrow displays before the camera reaches a trunk.
-    const limit = 3.04;
+    const limit = 3.04 + 2.25 * wide;
     const d = Math.min(length, limit);
     camera.fov = T.MathUtils.radToDeg(2 * Math.atan((Math.tan((31 * PI) / 360) * length) / d));
     position.copy(aim).addScaledVector(ray, d / length);

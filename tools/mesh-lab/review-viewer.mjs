@@ -326,7 +326,7 @@ export function mount(panel, live) {
   };
   find('.rig-reset').onclick = () => { Object.assign(state,view); request(); };
   for (const button of panel.querySelectorAll('[data-zoom]')) button.onclick = () => {
-    state.zoom = T.MathUtils.clamp(state.zoom*Number(button.dataset.zoom),.75,3);
+    state.zoom = T.MathUtils.clamp(state.zoom*Number(button.dataset.zoom),habitat ? .25 : .75,3);
     request();
   };
   let previousX, previousY;

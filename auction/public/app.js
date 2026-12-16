@@ -147,6 +147,7 @@ function start(room, bots = true, authResult, ref) {
   return run(async () => {
     const data = await request(room ? 'join' : 'create', { room, bots, ref, format:room ? undefined : params.get('format') ?? undefined,
       signed: !room && params.get('wallet') === 'sign' ? true : undefined, guided: location.pathname === '/demo' });
+    if (!room && data.guided) clearing = true;
     accept(data);
     if (data.guided && data.canPractice && !data.identity) accept(await request('practice'));
     filter = false;
@@ -665,7 +666,7 @@ function showModel(entry, vault) {
     };
     host.hidden = false;
     host.replaceChildren(panel);
-    import('/models/league.mjs?habitat=6&room=' + state.room).then(({ mount }) => {
+    import('/models/league.mjs?habitat=9&room=' + state.room).then(({ mount }) => {
       if (selected === target) model = mount(panel, target);
     }).catch(() => {
       panel.querySelector('.rig-status').textContent = '3D viewer unavailable. Reload to retry.';
@@ -717,7 +718,7 @@ function watchLeague(enabled) {
     host.querySelector('[role=status]').textContent='Preparing the clearing…';
     const canvas=host.querySelector('.arena-field canvas');
     canvas.replaceWith(canvas.cloneNode(false));
-    import('/models/league.mjs?habitat=6&room='+state.room).then(({mountArena})=>{
+    import('/models/league.mjs?habitat=9&room='+state.room).then(({mountArena})=>{
       if(arenaRoom!==session)return;
       const entries=state.league.board.map(row=>({...row,name:state.eggs[row.id].name}));
       arena=mountArena(host,state.room,entries,inspect);
@@ -1735,6 +1736,15 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });
 const params = new URLSearchParams(location.search);
+const launch = $('launch');
+// If a request stalls, expose the normal clearing controls and recovery UI.
+const launchTimeout = setTimeout(finishLaunch, 12000);
+function finishLaunch() {
+  if (!launch || launch.classList.contains('leaving')) return;
+  clearTimeout(launchTimeout);
+  launch.classList.add('leaving');
+  setTimeout(() => launch.remove(), 350);
+}
 let clearing = ['/demo','/clearing'].includes(location.pathname);
 let nest, loadVersion=0;
 const catalogueParent = $('catalogue').parentNode;
@@ -1760,6 +1770,7 @@ async function openScene(cpu=false) {
   $('nest-status').textContent='Preparing the clearing…';
   function failed(reason) {
     if(version!==loadVersion)return;
+    finishLaunch();
     $('nest-message').hidden=$('nest-recovery').hidden=false;
     $('nest-cpu').hidden=cpu;
     $('nest-status').textContent=reason;
@@ -1769,7 +1780,8 @@ async function openScene(cpu=false) {
   try {
     const {mount}=await import('./build/clearing.mjs');
     if(version!==loadVersion)return;
-    const view=await mount({eggs:state.eggs,seed:state.room,choose:selectEgg,failed,cpu});
+    const view=await mount({eggs:state.eggs,seed:state.room,choose:selectEgg,failed,cpu,
+      ready:()=>{ if(version===loadVersion) finishLaunch(); }});
     if(version!==loadVersion)return view.dispose();
     nest=view;
     $('catalogue').classList.remove('nest-unavailable');
@@ -1836,4 +1848,7 @@ $('change-view').onclick=$('nest-flat').onclick=()=>{
 
 // A fresh page gives each auction its own URL and leaves the previous room
 // in browser history. Background refreshes cannot swallow the navigation.
-start(params.get('season') ?? params.get('room'), params.get('players') !== 'only', params.get('x'), params.get('ref'));
+start(params.get('season') ?? params.get('room'), params.get('players') !== 'only', params.get('x'), params.get('ref'))
+  .finally(() => {
+    if ($('clearing').hidden || !$('error').hidden) finishLaunch();
+  });

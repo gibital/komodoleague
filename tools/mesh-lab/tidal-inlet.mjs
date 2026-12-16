@@ -327,10 +327,10 @@ export function tidalInlet(maps, software = false, site = {}, track = inlet) {
     sunAxis,
     bed,
     dome,
-    clear(position, aim) {
+    clear(position, aim, scale, wide) {
       const ray = position.clone().sub(aim),
         length = ray.length();
-      const d = Math.min(length, 6.4);
+      const d = Math.min(length, 6.4 + 2.7 * wide);
       camera.fov = T.MathUtils.radToDeg(2 * Math.atan((Math.tan((31 * PI) / 360) * length) / d));
       position.copy(aim).addScaledVector(ray, d / length);
       position.y = Math.max(position.y, 0.13);

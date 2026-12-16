@@ -745,10 +745,6 @@ function createServer(options = {}) {
       const origin = (domain ? 'https://' : 'http://') + host;
       const session = req.headers.cookie?.match(/(?:^|; )kl=([a-f0-9]{32})(?:;|$)/)?.[1];
       if (req.method === 'GET') {
-        if (domain && req.url === '/') {
-          res.writeHead(302, {Location:'/demo'});
-          return res.end();
-        }
         if (req.url.startsWith(callback + '?')) {
           const target = await x.finish(new URL(req.url, origin).searchParams, session, origin, rooms);
           if (!target)

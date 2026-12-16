@@ -59,8 +59,11 @@ export function follow({ camera, sun, dome, sunAxis, bed, clear }, f, percent, h
   // Move the target and camera together so the snout stays framed mid-zoom.
   const focus = T.MathUtils.clamp((1 - 1 / zoom) / (1 - 1 / 3), 0, 1);
   aim.lerp(head, focus * 0.93);
+  // Rise over the verge on wide shots. Keep the original tracking angle
+  // for portraits and when the player is already looking down.
+  const wide = 1 - T.MathUtils.smoothstep(zoom, 0.25, 0.75);
   const yaw = view.yaw - f.angle,
-    pitch = view.pitch;
+    pitch = T.MathUtils.lerp(view.pitch, Math.max(view.pitch, 0.34), wide);
   const d = T.MathUtils.lerp(
     (Math.max(2.68, 4.72 / aspect) * (0.74 * scale + 0.26 * pullback)) / Math.min(zoom, 1),
     Math.max(0.91, 1.47 / aspect) * scale,
@@ -72,7 +75,9 @@ export function follow({ camera, sun, dome, sunAxis, bed, clear }, f, percent, h
     .multiplyScalar(d)
     .add(aim);
   camera.position.y = Math.max(camera.position.y, bed(camera.position.x, camera.position.z) + 0.12);
-  clear(camera.position, aim, scale);
+  clear(camera.position, aim, scale, wide);
+  // On a narrow screen widening the lens indefinitely stretches the edges.
+  camera.fov = Math.min(camera.fov, 79);
   camera.lookAt(aim);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();

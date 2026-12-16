@@ -66,7 +66,7 @@ export function awards(state, retry) {
   const stage=root.querySelector('.ceremony');
   const status=stage.querySelector('[role=status]');
   status.textContent='Calling the champions…';
-  import('/models/league.mjs?habitat=6&room='+room).then(({mountArena})=>{
+  import('/models/league.mjs?habitat=9&room='+room).then(({mountArena})=>{
     if (!stage.isConnected) return;
     scene=mountArena(stage,room,podium,(id,open)=>{
       if (!open) return;

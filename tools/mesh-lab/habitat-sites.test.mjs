@@ -29,6 +29,17 @@ test('each habitat uses a published rig and the walking route follows the render
       world.update(pose, age, head, view, age ? 1.9 : 0.65);
       const ndc = head.project(world.camera);
       assert.ok(Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1, name + ' snout outside frame');
+      // Wider framing must reveal more of each habitat even where the
+      // camera hits a terrain constraint and switches to a wider lens.
+      const framing = () =>
+        world.camera.position.distanceTo(new T.Vector3(pose.x, pose.y + 0.277 * scale, pose.z)) *
+        Math.tan((world.camera.fov * Math.PI) / 360);
+      const near = framing();
+      world.update(pose, age, head, { ...view, zoom: 0.25 }, age ? 1.9 : 0.65);
+      assert.ok(framing() > near * 1.6, name + ' wide shot too tight');
+      assert.ok(world.camera.fov <= 79 && world.camera.fov > 0, name + ' lens out of range');
+      const center = new T.Vector3(pose.x, pose.y + 0.277 * scale, pose.z).project(world.camera);
+      assert.ok(Math.hypot(center.x, center.y) < 0.001, name + ' lost the subject');
       for (const m of world.scene.children) {
         if (!m.isMesh || !m.visible) continue;
         for (const attr of ['position', 'color']) {

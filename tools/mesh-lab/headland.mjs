@@ -269,6 +269,11 @@ export function headland(maps, software = false, site = {}, track = coast) {
   mist.frustumCulled = false;
   scene.add(mist);
   function clear(position, aim) {
+    const length = position.distanceTo(aim);
+    const limit = 15;
+    const distance = Math.min(length, limit);
+    camera.fov = T.MathUtils.radToDeg(2 * Math.atan((Math.tan((31 * PI) / 360) * length) / distance));
+    position.lerp(aim, 1 - distance / length);
     // Avoid travelling through the small rock outcrop inside the circuit.
     const ray = position.clone().sub(aim);
     const u = T.MathUtils.clamp(

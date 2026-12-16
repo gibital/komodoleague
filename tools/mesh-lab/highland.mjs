@@ -219,12 +219,12 @@ export function highland(maps, software, site, track) {
     sunAxis,
     bed,
     dome,
-    clear(position, aim, scale) {
+    clear(position, aim, scale, wide) {
       const ray = position.clone().sub(aim),
         length = ray.length();
       // Young animals need a higher sight line over the fixed verge.
       const young = 1 - smooth(0.21, 0.93, scale);
-      const d = Math.min(length * (1 - 0.24 * young), 4.45);
+      const d = Math.min(length * (1 - 0.24 * young), 4.45 + 4.6 * wide);
       camera.fov = T.MathUtils.radToDeg(
         2 * Math.atan((Math.tan((31 * PI) / 360) * length * (1 - 0.24 * young)) / d),
       );

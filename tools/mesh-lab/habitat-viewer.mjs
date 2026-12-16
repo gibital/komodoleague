@@ -155,6 +155,9 @@ export function habitatEngine(canvas, software, location, habitat) {
       );
       if (disposed || !current()) return;
       const skin = pixels(rigs.shared.mesh.material.map.image, 2048, 2048);
+      // The two-sided skin moves between shadow updates. Cast from the far
+      // side so the previous pose's sunlit surface can't shade the next one.
+      rigs.shared.mesh.material.shadowSide = T.BackSide;
       actor = performer(rigs, rigs.shared, skin, habitat.track);
       world = habitat.build(maps, software);
       world.scene.add(rigs.shared.scene);

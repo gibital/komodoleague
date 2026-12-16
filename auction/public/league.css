@@ -388,16 +388,7 @@ select option {
   border-radius: 20px 20px 0 0;
   height: clamp(640px, 72vw, 900px);
   color: var(--paper);
-  background:
-    radial-gradient(ellipse at 48% 51%, #b8884510 20%, #101d11a6 96%),
-    url('/clearing/soil.webp') center / 540px;
-}
-#arena::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 29%;
-  background: url('/clearing/horizon.webp') 62% 15% / cover no-repeat;
-  mask-image: linear-gradient(#000 55%, transparent 96%);
+  background: #243a2c;
 }
 .arena-sky {
   position: absolute;
@@ -594,7 +585,7 @@ select option {
 #desk #contract { margin: 6px 0 14px; }
 #perp-offer { margin-top: 12px; background: var(--pine); color: var(--lime); padding: 14px; border-radius: 12px; line-height: 1.6; }
 
-#arena .arena-field { inset: 0; }
+#arena .arena-field { inset: 0; cursor:grab; user-select:none; }
 #arena .arena-field canvas { filter:none; z-index:0; }
 #arena .arena-mode { z-index: 1; pointer-events:none; }
 #arena .arena-targets button {
@@ -692,4 +683,46 @@ select option {
   #arena .arena-mode { top:12px; left:8px; font-size:11px; padding:8px; max-width:43%; }
   #arena .arena-controls { right:8px; top:8px; }
   #arena .arena-controls button { font-size:12px; padding:10px; }
+}
+
+#arena .valley-controls span {
+  padding:0 12px;
+  border-inline:1px solid #ffeacd38;
+  font-size:.75rem;
+  color:#d9e4d1;
+  white-space:nowrap;
+}
+#arena .touch-hint { display:none; }
+@media (pointer:coarse) {
+  #arena .flight-hint { display:none; }
+  #arena .touch-hint { display:block; }
+}
+#arena .arena-field:active { cursor:grabbing; }
+#arena .arena-field:focus-visible { outline:2px solid var(--lime); outline-offset:-3px; }
+#arena .valley-controls {
+  position:absolute;
+  bottom:14px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  background:#10241aeb;
+  border:1px solid #ffeacd38;
+  border-radius:32px;
+  padding:3px;
+  box-shadow:0 4px 16px #10160d40;
+  z-index:3;
+}
+#arena .valley-controls button {
+  min-width:42px;
+  min-height:42px;
+  padding:0 13px;
+  font:550 .82rem Archivo,sans-serif;
+  border-radius:24px;
+  white-space:nowrap;
+}
+#arena .valley-controls :is([data-camera="in"],[data-camera="out"]) { font-size:21px; padding:0; }
+#arena .valley-controls button:is([aria-pressed=true],:hover,:focus-visible) {
+  color:var(--pine);
+  background:var(--lime);
 }

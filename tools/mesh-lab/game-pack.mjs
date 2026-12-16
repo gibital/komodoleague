@@ -79,7 +79,7 @@ for (const name of surfaceRigs) {
   const [source,surface] = readFileSync('auction/review/build/'+name+'.js','utf8').split(';');
   const rigs=JSON.parse(source.slice(source.indexOf('=')+1));
   for (const i of [0,1]) rigs[i]=await motion(rigs[i]);
-  // Basalt's narrow eyelids need the original face sampling density.
-  const fitted = name==='basalt' ? surface : await pack(rigs,surface);
+  // Preserve face sampling density where simplification loses a pupil.
+  const fitted = ['basalt','onyx'].includes(name) ? surface : await pack(rigs,surface);
   writeFileSync(process.argv[2]+'/'+name+'.js','document.currentScript.rigs='+JSON.stringify(rigs)+';\n'+fitted+';\n');
 }
