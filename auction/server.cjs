@@ -586,9 +586,12 @@ const types = {
   '.woff2': 'font/woff2',
   '.txt': 'text/plain',
 };
+// Railway can present either name for this deployment. Keep other deployments isolated.
+const leagueHosts = new Set(['komodoleague.com', 'komodo-league-production.up.railway.app']);
 function createServer(options = {}) {
   const clock = options.clock ?? now;
   const domain = options.domain;
+  const allowedHosts = leagueHosts.has(domain) ? leagueHosts : new Set([domain]);
   const artCache = new Map();
   let renderQueue = Promise.resolve();
   function portrait(row) {
@@ -633,10 +636,10 @@ function createServer(options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     try {
       if (req.method === 'GET' && req.url === '/health') return send(200, { ready });
-      const host = req.headers.host;
+      const host = req.headers.host?.toLowerCase();
       check(
-        domain ? host === domain : host === '127.0.0.1:' + req.socket.localPort || host === 'localhost:' + req.socket.localPort,
-        'Use the local address.',
+        domain ? allowedHosts.has(host) : host === '127.0.0.1:' + req.socket.localPort || host === 'localhost:' + req.socket.localPort,
+        domain ? 'Unrecognized demo host.' : 'Use the local address.',
       );
       const origin = (domain ? 'https://' : 'http://') + host;
       const session = req.headers.cookie?.match(/(?:^|; )kl=([a-f0-9]{32})(?:;|$)/)?.[1];

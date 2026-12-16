@@ -7,6 +7,39 @@ const { Pool, TICK } = require('./chain.cjs');
 const { createServer, Room } = require('./server.cjs');
 const { parseTicks, seal } = require('./public/seal.mjs');
 
+test('both production names serve the demo and enforce their own HTTPS origin', async (t) => {
+  const railway = 'komodo-league-production.up.railway.app';
+  const custom = 'komodoleague.com';
+  const server = createServer({ domain: railway, x: {} });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  function visit(host, origin) {
+    return new Promise((resolve, reject) => {
+      const req = require('node:http').request({
+        hostname: '127.0.0.1', port: server.address().port,
+        path: origin ? '/create' : '/', method: origin ? 'POST' : 'GET',
+        headers: { host, ...(origin && { origin, 'content-type': 'application/json' }) },
+      }, res => {
+        res.resume();
+        res.on('end', () => resolve(res));
+      });
+      req.on('error', reject);
+      req.end(origin ? '{}' : undefined);
+    });
+  }
+  for (const host of [custom, railway]) {
+    const page = await visit(host);
+    assert.equal(page.statusCode, 302);
+    assert.equal(page.headers.location, '/demo');
+    const session = await visit(host, 'https://' + host);
+    assert.equal(session.statusCode, 200);
+    assert.match(session.headers['set-cookie'][0], /; Secure/);
+  }
+  assert.equal((await visit(custom + '.example.org')).statusCode, 400);
+  assert.equal((await visit(custom, 'https://' + railway)).statusCode, 400);
+  assert.equal((await visit(custom, 'http://' + custom)).statusCode, 400);
+});
+
 test('decimal inputs use exact ticks', () => {
   for (const [input, n] of [
     ['0.1', 1],
