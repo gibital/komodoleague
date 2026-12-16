@@ -29,6 +29,10 @@ Open [the auction](http://127.0.0.1:4207). The site uses disposable players in L
 3. Select **Close bidding now** in solo mode or wait 15 minutes in a shared room. The first request after closing settles the room, even if a bidder has left. Closing early is disabled once a second profile joins. Bookmark the room URL to resume after restarting the server. Keep browser storage to make further bids. Sign in again and request a fresh quote after a restart.
 4. Check the winner's receipt for the runner-up price. Equal bids favor the earliest to reach the final boosted amount. In SOL the seat fee is `min(runner_up + 0.1, max(0, winner - 1))` using both effective bids. A solo winner uses zero for the runner-up. Winning 3.5 versus 1.0 leaves 2.4 SOL to trade. Winning 1.1 versus 1.0 leaves 1.0 SOL. Losing bidders recover their own maximum. Submission fees remain charged.
 
+## Deploy the guided demo
+
+After the local build and game asset generation, run `npm --prefix auction run package:demo`. Inspect the generated directory and upload **only that directory** using `railway up <package-directory> --path-as-root --no-gitignore --project <project-id> --environment production --service komodo-league`. The package contains required models, WebAssembly and simulation programs under Git-ignored build directories. Never run this command on the repository root. Verify that `/health` returns `{"ready":true}` and that `/build/clearing.mjs` and `/prover.wasm` load after deployment.
+
 ## Concurrent seasons
 
 Start a [one-hour sprint](http://127.0.0.1:4207/?format=sprint), seal a bid, then choose **My seasons → Beta rehearsal**. Use **My seasons** again to return to your sprint. The list is private to your local browser session. Each start link creates a new season. Bookmark the resulting `?season=` URL to return to that specific competition. The hosted guided demo stays separate.

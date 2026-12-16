@@ -17,6 +17,11 @@ RUN npm ci --prefix auction --ignore-scripts --no-audit --no-fund && \
     npm install --prefix mobile --no-save --ignore-scripts --no-audit --no-fund three@0.166.1
 COPY --from=prover /proof/target/release/komodo-proof ./auction/prover/target/release/komodo-proof
 COPY . .
+RUN test -s auction/public/build/clearing.mjs && test -s auction/review/build/league.mjs && \
+    test -s auction/prover/target/wasm32-wasip1/release/komodo-proof.wasm && \
+    test -s programs/komodo-auction/target/deploy/komodo_auction.so && \
+    test -s programs/komodo-vault/target/deploy/komodo_vault.so && \
+    node -e "for (const {name} of require('./auction/review/catalog.js')) for (const ext of ['glb','js']) if (!require('node:fs').statSync('auction/review/build/'+name.toLowerCase()+'.'+ext).size) throw Error(name)"
 RUN mkdir -p artifacts/auction-rooms && chown node:node artifacts/auction-rooms
 USER node
 EXPOSE 8080
