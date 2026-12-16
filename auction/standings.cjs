@@ -1,15 +1,15 @@
 const trading = require('./trading.cjs');
 const { vault } = require('./portfolio.cjs');
 const referendum = require('./referendum.cjs');
-const { mark, scale } = require('./prices.cjs');
+const { mark, scale, raw, precision } = require('./prices.cjs');
 const { stageProgress } = require('../mobile/src/stageProgress.ts');
-const { opening, unit: UNIT } = require('./public/weights.mjs');
+const { unit: UNIT } = require('./public/weights.mjs');
 const LIMIT = 720;
 
-function valueAt(bid, state, hour) {
+function valueAt(bid, state, hour, replay) {
   const symbols = bid.symbols ?? ['SOL', 'USDC'];
   return state.positions.reduce((sum, p, i) =>
-    sum + p.units * mark(hour, symbols[i]) * (UNIT / scale(symbols[i])), trading.adjustment(bid, hour) * UNIT);
+    sum + p.units * raw(hour, symbols[i], replay) * (UNIT / scale(symbols[i])), trading.adjustment(bid, hour, replay) * UNIT * precision) / precision;
 }
 function seasonHour(room, time) {
   return room.podium
@@ -22,9 +22,9 @@ function seasonHour(room, time) {
 function observe(room, id, hour, state) {
   if (!room.observations.has(id)) room.observations.set(id, [0]);
   const path = room.observations.get(id);
-  const initial = state.initial * opening;
+  const initial = state.initial * mark(0, 'SOL', room.pool.replay);
   while (path.length <= hour) {
-    const value = valueAt(room.winners.get(id), state, path.length);
+    const value = valueAt(room.winners.get(id), state, path.length, room.pool.replay);
     path.push(Number(((value - initial) * 10000n) / initial));
   }
   return path;
@@ -44,7 +44,8 @@ function advanceTrades(room, time) {
   for (let h = room.tradeHour + 1; h <= hour; h++) {
     room.pool.time(room.chainTime(room.tradingStart + h * room.daySeconds / 24));
     for (const bid of active) {
-      if (!bid.position && !bid.rules?.length) continue;
+      if (!bid.position && !bid.rules?.some(rule => rule.next <= h)) continue;
+      observe(room, bid.id, h - 1, vault(room, bid));
       trading.settleHour(room, bid, h);
       const state = vault(room, bid);
       observe(room, bid.id, h, state);
@@ -56,24 +57,24 @@ function advanceTrades(room, time) {
 function standings(room, time) {
   if (room.finalLeague) return room.finalLeague;
   const hour = seasonHour(room, time);
-  const rate = mark(hour);
+  const rate = mark(hour, 'SOL', room.pool.replay);
   const rows = [];
   const vaults = {};
   for (const [id, bid] of room.winners) {
     const state = vault(room, bid);
-    const initial = state.initial * opening;
-    const current = valueAt(bid, state, hour);
+    const initial = state.initial * mark(0, 'SOL', room.pool.replay);
+    const current = valueAt(bid, state, hour, room.pool.replay);
     const path = observe(room, id, hour, state);
     if (room.started) {
       const symbols = bid.symbols ?? ['SOL', 'USDC'];
       const coins = state.positions.map(({units}, i) => {
         const symbol = symbols[i];
-        return { symbol, units: String(units), value: String(units * mark(hour, symbol) / scale(symbol)) };
+        return { symbol, units: String(units), value: String(units * raw(hour, symbol, room.pool.replay) / scale(symbol) / precision) };
       });
       vaults[id] = {
         coins,
         trades: (bid.fills ?? []).slice(),
-        perpAdjustment: String(trading.adjustment(bid, hour)),
+        perpAdjustment: String(trading.adjustment(bid, hour, room.pool.replay)),
       };
     }
     rows.push({
@@ -95,7 +96,7 @@ function standings(room, time) {
     if (!prior || prior.current * initial !== prior.initial * current) rank = i + 1;
     return { id, value, returnPpm, rank, growth };
   });
-  return { hour, rate: String(rate), board, vaults, tradingStart: room.tradingStart, vote: referendum.view(room),
+  return { hour, historyStart: room.pool.replay?.start, rate: String(rate), board, vaults, tradingStart: room.tradingStart, vote: referendum.view(room),
     preparing: time < room.tradingStart && !room.podium, daySeconds: room.daySeconds };
 }
 

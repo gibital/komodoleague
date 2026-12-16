@@ -11,7 +11,7 @@
 }
 .in-clearing .heading {
   margin: 0 auto 12px;
-  width: min(94%,1560px);
+  width: var(--content-width);
   --ink: var(--lime);
   --muted: #d6e3d2;
 }
@@ -272,7 +272,7 @@
   }
 }
 
-.in-clearing #ledger { width: 94%; margin-inline: auto; }
+.in-clearing #ledger { width: var(--content-width); margin-inline: auto; }
 .in-clearing #bid-panel {
   top: 0;
   border-radius: 0;

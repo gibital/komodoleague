@@ -7,6 +7,7 @@
     "mpc:arcis": "cargo test --locked --manifest-path mpc/encrypted-ixs/Cargo.toml -- --include-ignored",
     "build": "cd ../programs/komodo-auction && NO_DNA=1 cargo build-sbf && cd ../komodo-vault && NO_DNA=1 cargo build-sbf && cd ../../auction && npm run prover",
     "jupiter:check": "node jupiter-preflight.mjs",
+    "history": "node --env-file-if-exists=../.env history.cjs",
     "coins": "node --env-file-if-exists=../.env coins.cjs && npm run routes",
     "routes": "node --env-file-if-exists=../.env check-coins.cjs",
     "fixtures": "node jupiter-fixtures.cjs && node trophies.cjs",

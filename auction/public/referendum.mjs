@@ -9,8 +9,8 @@ export function renderVote(state, seat, submit) {
   const poll = state.league.vote;
   const host = $('referendum');
   const voting = !!poll?.key;
-  $('reveal').hidden = !voting || !state.solo;
-  $('hatch').hidden = voting || !state.league.preparing || !state.solo || !state.league.board.length;
+  $('reveal').hidden = state.guided || !voting || !state.solo;
+  $('hatch').hidden = state.guided || voting || !state.league.preparing || !state.solo || !state.league.board.length;
   host.hidden = !poll;
   if (!poll) { last = null; return; }
   const key = JSON.stringify([state.room, seat?.id, seat?.vote, poll.cap, state.league.preparing]);

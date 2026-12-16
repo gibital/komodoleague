@@ -2,7 +2,16 @@
 const { createHash } = require('node:crypto');
 const { opening } = require('./public/weights.mjs');
 const seeds = new Map();
-function mark(hour, symbol = 'SOL') {
+// Accounting uses micro-USDC. Retain another six decimals internally so
+// low-priced coins have the same returns in swaps, rules and standings.
+const precision = 1000000n;
+function raw(hour, symbol, replay) {
+  return replay ? replay.prices[symbol][hour] : synthetic(hour, symbol) * precision;
+}
+function mark(hour, symbol = 'SOL', replay) {
+  return raw(hour, symbol, replay) / precision;
+}
+function synthetic(hour, symbol) {
   if (symbol === 'SOL')
     return opening + BigInt(Math.round(10500000 * Math.sin(hour / 31) +
       3400000 * Math.sin(hour / 7) + hour * 11000));
@@ -16,4 +25,4 @@ function mark(hour, symbol = 'SOL') {
 function scale(symbol) {
   return symbol === 'SOL' ? 1000000000n : symbol === 'USDC' ? 1000000n : 10000000n;
 }
-module.exports = { mark, scale };
+module.exports = { mark, scale, raw, precision };

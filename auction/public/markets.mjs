@@ -59,7 +59,7 @@ export function dataCredit() {
   link.rel = 'noopener noreferrer';
   return link;
 }
-function research(c, asOf) {
+function research(c, asOf, historical) {
   const panel = $('research');
   const head = item('div', '', 'flex');
   const close = item('button','Close ×','inline');
@@ -115,8 +115,9 @@ function research(c, asOf) {
   }
   panel.append(item('p', c.route ?
     'Jupiter · Buy and sell builds against ' + c.route.base + ' passed the vault decoder on ' +
-      new Date(c.route.checkedAt).toLocaleString() + '. The practice vault uses simulated prices. Live execution is unverified.' :
+      new Date(c.route.checkedAt).toLocaleString() + '. Live execution is unverified.' :
     'Discovery data only. Trading uses simulated prices. No live route has been verified.'));
+  if (historical) panel.append(item('p','Historical USD prices and global volume at the start of this replay. Swaps use the hourly USDC exchange rate.'));
   panel.showModal();
 }
 
@@ -173,10 +174,11 @@ export function markets(catalog, draft, toggle, blocked, colors) {
   if (asOf) {
     const credit = item('span','');
     info.append(credit);
-    credit.append(dataCredit(), ' · ' + new Date(asOf).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'}));
+    credit.append(dataCredit(), catalog.historical ? ' · Replay from ' + asOf.slice(0,10) + ' UTC' :
+      ' · ' + new Date(asOf).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'}));
     const more = item('details','');
     more.append(item('summary','Market criteria'));
-    more.append(item('p','Snapshot ' + new Date(asOf).toLocaleString() + ' · Trading prices are simulated.'));
+    more.append(item('p',catalog.historical ? '30-day replay from ' + asOf.slice(0,10) + ' UTC · Global volume · Eligibility screened ' + catalog.screenedAt.slice(0,10) : 'Snapshot ' + new Date(asOf).toLocaleString() + ' · Trading prices are simulated.'));
     more.append(item('p',screening ?
       'From ' + catalog.scanned + ' Solana mints, we require at least ' + compact.format(screening.reserve) +
       ' in token-side reserves across Solana pools, ' + compact.format(screening.volume) +
@@ -277,7 +279,7 @@ export function markets(catalog, draft, toggle, blocked, colors) {
       name.title = 'Inspect ' + c.name;
       if (c.token2022) name.insertBefore(item('span','Token-2022','stable-tag'),name.firstElementChild);
       if (isStable(c)) name.insertBefore(item('span','Stable','stable-tag'),name.firstElementChild);
-      name.onclick = () => research(c, asOf);
+      name.onclick = () => research(c, asOf, catalog.historical);
       cell(name);
       for (const f of fields.slice(1)) {
         const value = c[f];

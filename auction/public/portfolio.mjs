@@ -82,7 +82,7 @@ function createHalo(draft, capacity, colors, choose) {
   };
 }
 
-export function showPortfolio(state, seat, save) {
+export function showPortfolio(state, seat, save, refreshGuide) {
   const host = $('trade-body');
   if (!state.catalog) {
     host.replaceChildren(item('p', 'Selection unavailable. The rehearsal market is missing. Your seat stays in SOL.'));
@@ -90,12 +90,12 @@ export function showPortfolio(state, seat, save) {
   }
   const { coins, asOf } = state.catalog;
   const bySymbol = new Map(coins.map(c => [c.symbol,c]));
-  const { minimum, maximum } = limits(seat.initial, state.catalog.limit);
+  const { minimum, maximum } = limits(seat.initial, state.catalog.limit, state.catalog.openingRate);
   const capacity = Math.min(maximum, coins.length);
   const symbols = [...bySymbol.keys()];
   const colors = new Map(coins.map(({symbol}, i) =>
     [symbol, Object.hasOwn(palette, symbol) ? palette[symbol] : 'hsl(' + (i * 137 % 360) + ' 76% 76%)']));
-  const budget = Number(BigInt(seat.initial) * opening / unit) / 1e6;
+  const budget = Number(BigInt(seat.initial) * BigInt(state.catalog.openingRate ?? opening) / unit) / 1e6;
   const saved = seat.allocations;
   const savedMarkets = seat.perpMarkets ?? ['SOL'];
   const prior = drafts.get(seat.vault);
@@ -255,7 +255,7 @@ export function showPortfolio(state, seat, save) {
   $('undo').onclick = () => restore(draft.undo,draft.redo);
   $('redo').onclick = () => restore(draft.redo,draft.undo);
   $('currency').onclick = () => { draft.dollars = !draft.dollars; rows(); };
-  const marketsAvailable = state.guided ? ['SOL'] : ['SOL','BTC','ETH'];
+  const marketsAvailable = state.guided || state.catalog.historical ? ['SOL'] : ['SOL','BTC','ETH'];
   for (const symbol of marketsAvailable) {
     const button=item('button',symbol);
     button.onclick=()=>{
@@ -320,7 +320,7 @@ export function showPortfolio(state, seat, save) {
   function update() {
     const targets = entries();
     const total = targets.reduce((n,[,w]) => n + w,0);
-    $('perp-summary').textContent = (state.guided ? 'Simulated perpetual' : 'Jupiter Perps') + ' · ' + (draft.perpMarkets.join(', ') || 'Off');
+    $('perp-summary').textContent = (state.guided || state.catalog.historical ? 'Simulated perpetual' : 'Jupiter Perps') + ' · ' + (draft.perpMarkets.join(', ') || 'Off');
     for (const button of $('perp-markets').children)button.setAttribute('aria-pressed',String(draft.perpMarkets.includes(button.textContent)));
     const dirty = JSON.stringify(targets) !== JSON.stringify(saved) || draft.perpMarkets.join()!==savedMarkets.join();
     const invalid = targets.some(([,w]) => !Number.isInteger(w) || w < minimum);
@@ -375,11 +375,12 @@ export function showPortfolio(state, seat, save) {
     $('plan-status').textContent = invalid || total !== 10000 ? 'Check allocations.' :
       dirty ? 'Unsaved changes. Save before hatching.' :
       seat.revision ? 'Saved. You can edit until hatching.' : 'Default split. Edit to customize this egg.';
-    $('builder').dataset.dirty=String(dirty);
-    $('builder').dataset.custom = String(dirty || draft.locks.size > 0);
-    if (state.guided && !seat.revision && state.league.vote?.key) {
-      $('guide-action').textContent = dirty || draft.locks.size ? 'Review allocation' : 'Save starter mix';
-    }
+    const builder = $('builder');
+    const custom = dirty || draft.locks.size > 0;
+    const changed = builder.dataset.dirty !== String(dirty) || builder.dataset.custom !== String(custom);
+    builder.dataset.dirty = String(dirty);
+    builder.dataset.custom = String(custom);
+    if (state.guided && changed) refreshGuide();
     $('save-plan').disabled = !dirty || invalid || total !== 10000;
     $('revert').hidden = !dirty && !draft.locks.size;
     $('undo').disabled = !draft.undo.length;

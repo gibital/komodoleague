@@ -119,8 +119,8 @@ async function preview({ market, side, collateral, leverage }, transport = fetch
 }
 // Freeze the quote, then follow the tournament's deterministic hourly return
 // path. The demo can advance 720 hours in one click without future prices.
-function price(position, hour) {
-  if (!position.jupiter) return mark(hour);
+function price(position, hour, replay) {
+  if (!position.jupiter) return mark(hour, 'SOL', replay);
   const market = position.jupiter.market;
   return (position.entry * mark(hour, market)) / mark(position.hour, market);
 }

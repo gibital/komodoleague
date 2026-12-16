@@ -27,7 +27,8 @@ const eggs = order.map((num, id) => {
 const { Identity, Invalid, check } = require('./identity.cjs');
 const trading = require('./trading.cjs');
 const perps = require('./perps.cjs');
-const { advanceTrades, standings, beforeSwap, seasonHour, mark } = require('./standings.cjs');
+const { advanceTrades, standings, beforeSwap, seasonHour } = require('./standings.cjs');
+const { pickHistory } = require('./history.cjs');
 const { catalog: coinCatalog } = require('./coins.cjs');
 const portfolio = require('./portfolio.cjs');
 const referendum = require('./referendum.cjs');
@@ -81,6 +82,13 @@ class Room {
     if (!plan && this.market) market.installMarket(this.pool.vm, marketDir);
     if (!plan && this.market && !this.pool.vm.getAccount(String(seats.WHIRLPOOL)).executable)
       this.catalog.coins = this.catalog.coins.filter(coin => !coin.token2022);
+    if ((guided || bots) && this.market && !plan) {
+      const season = pickHistory(this.catalog);
+      if (season) {
+        this.catalog = season.catalog;
+        this.pool.replay = season.replay;
+      }
+    }
     this.identity = new Identity();
     this.winners = new Map();
     this.observations = new Map();
@@ -113,6 +121,7 @@ class Room {
       this.pool.time(this.chainTime(this.tradingStart));
       portfolio.openPositions(this);
       this.started = true;
+      this.tradeHour = 0;
     }
     if (this.started) advanceTrades(this, time);
     this.pool.time(this.chainTime(time));
@@ -426,6 +435,7 @@ class Room {
         check(!this.started && time < this.tradingStart, 'Coin selection has closed.');
         check(body.revision === (bid.revision ?? 0), 'Portfolio changed. Refresh before saving.');
         const markets=perps.validateMarkets(body.perpMarkets ?? perps.allowed(bid));
+        check(!this.pool.replay || markets.every(s => s === 'SOL'), 'Only SOL perpetuals are available during replay.');
         if (approval) {
           bid.paper = this.pool.atomic(()=>{
             submit();
@@ -438,6 +448,7 @@ class Room {
       } else if (action === 'trade' || action === 'perp-quote') {
         check(this.started && this.catalog && time >= this.tradingStart, 'Trading starts after coin selection.');
         if (action === 'perp-quote') {
+          check(!this.pool.replay, 'Live quotes are unavailable during historical replay.');
           return trading.quotePerp(this, bid, body, connected.nonce, quoteTransport).then(result => {
             check(auth.current(session, this.clock())?.nonce === connected.nonce, 'Reconnect your wallet.');
             return result;
@@ -604,10 +615,9 @@ class Room {
           }
           receipt.canTrade = this.market && this.started && !this.podium && time >= this.tradingStart && time < this.end;
           if (this.started && this.market && this.catalog) {
-            receipt.desk = trading.view(bid,seasonHour(this,time),vault.positions[1].units);
+            receipt.desk = trading.view(bid,seasonHour(this,time),vault.positions[1].units,this.pool.replay);
           }
           if (this.started) receipt.pairs = portfolio.pairs(this, symbols);
-          if (this.started) receipt.prices = Object.fromEntries(symbols.map(s => [s, String(mark(seasonHour(this, time), s))]));
         }
       }
       mine.push(receipt);

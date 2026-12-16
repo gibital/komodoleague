@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const percent = n => (n>0?'+':'')+(n/10000).toFixed(2)+'%';
+export const percent = n => Math.abs(n) < 50 ? '0.00%' : (n>0?'+':'')+(n/10000).toFixed(2)+'%';
 let current, scene;
 export function awards(state, retry) {
   const root = $('podium'), {podium,awardNotice,room} = state;

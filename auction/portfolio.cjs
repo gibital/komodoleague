@@ -5,7 +5,8 @@ const market = require('./market.cjs');
 const { metadataOnly } = require('./token-policy.cjs');
 const { core } = require('./coins.cjs');
 const { check } = require('./identity.cjs');
-const { split, limits } = require('./public/weights.mjs');
+const { randomInt } = require('node:crypto');
+const { split, limits, distribute } = require('./public/weights.mjs');
 
 function vault(room, bid) {
   if (bid.paper) return bid.paper;
@@ -13,7 +14,7 @@ function vault(room, bid) {
 }
 
 function validate(catalog, initial, entries) {
-  const { minimum, maximum } = limits(initial, catalog.limit);
+  const { minimum, maximum } = limits(initial, catalog.limit, catalog.openingRate);
   const available = new Set(catalog.coins.filter(c => !catalog.routes ||
     (['SOL','USDC'].includes(c.route?.base) && c.symbol !== c.route.base)).map(c => c.symbol));
   check(Array.isArray(entries) && entries.length >= 2 && entries.length <= maximum,
@@ -101,19 +102,41 @@ function configure(room, bid, entries) {
   return symbols;
 }
 
+// Choose once, before any price movement. Orders go through the same
+// screened pairs, position limits, fills and fee model as player orders.
+function rivalPlan(catalog, initial, draw = randomInt) {
+  const { minimum, maximum } = limits(initial, catalog.limit, catalog.openingRate);
+  const symbols = core.slice(0, maximum);
+  const options = catalog.coins.slice(core.length);
+  const count = Math.min(maximum - symbols.length, options.length, 1 + draw(3));
+  for (let i = 0; i < count; i++) symbols.push(options.splice(draw(options.length), 1)[0].symbol);
+  const entries = distribute(symbols.map(s => [s, 1 + draw(100)]), minimum);
+  const trigger = ['hold', 'schedule', 'rise', 'fall', 'above'][draw(5)];
+  if (trigger === 'hold') return { entries, rules: [] };
+  // Buy triggers monitor the token being accumulated (the trading desk
+  // monitors the source for sells and the destination for USDC buys).
+  const candidates = symbols.filter(s => s !== 'USDC' && (trigger === 'schedule' ||
+    trigger === 'above' || catalog.coins.find(c => c.symbol === s).route?.base === 'USDC'));
+  const asset = candidates[draw(candidates.length)];
+  const base = catalog.coins.find(c => c.symbol === asset).route?.base ?? 'USDC';
+  const [side, to] = trigger === 'above' ? [asset, base] : [base, asset];
+  const interval = [24, 48, 72][draw(3)];
+  return { entries, rules: [{ id:1, side, to, percent:5 + draw(21), trigger,
+    interval, runs:4 + draw(9), lookback:24, threshold:150 + draw(451), next:interval }] };
+}
+
 // Configure immediately on settlement. Missed deadlines retain these targets.
 function prepare(room) {
   if (!room.market) return;
-  const optional = room.catalog.coins.slice(core.length);
-  for (const [id, bid] of room.winners) {
-    const symbols = [...core];
-    if (bid.rival && optional.length)
-      symbols.push(optional[(id * 17) % optional.length].symbol);
-    const entries = split(symbols);
-    if (bid.rival && symbols.length === 4) {
-      const tilt = (id * 173) % 1400;
-      entries[0][1] -= tilt;
-      entries[3][1] += tilt;
+  for (const bid of room.winners.values()) {
+    let entries = split(core);
+    if (bid.rival) {
+      const initial = room.pool.catalogHash
+        ? BigInt(room.pool.result(bid).trading * 4) * TICK / 4n
+        : vault(room, bid).initial;
+      const plan = rivalPlan(room.catalog, initial);
+      entries = plan.entries;
+      bid.rules = plan.rules;
     }
     if (room.pool.catalogHash) {
       bid.paper = paperBook(room,bid,bid.rival ? entries : null);
@@ -233,4 +256,4 @@ function openPositions(room) {
   // Publish only after the entire opening batch has committed.
   for (const [bid, trades] of opened) for (const trade of trades) fill(bid, trade);
 }
-module.exports = { paperAllocation, paperBook, vault, quote, execute, fill, validate, configure, prepare, openPositions, pairs, save };
+module.exports = { rivalPlan, paperAllocation, paperBook, vault, quote, execute, fill, validate, configure, prepare, openPositions, pairs, save };

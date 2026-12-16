@@ -168,7 +168,7 @@ export function desk(seat, league, send, getQuote, guided = false) {
     if ($('exit-perp')) $('exit-perp').onclick = () => submit({ command: 'close' });
     const method = (offline) => {
       $('perp-method').textContent = offline
-        ? 'Offline simulation · 0.06% per side plus 0.01% of size hourly. Liquidation at a 90% loss.'
+        ? (league.historyStart ? 'Historical SOL replay' : 'Offline simulation') + ' · 0.06% per side plus 0.01% of size hourly. Liquidation at a 90% loss.'
         : 'Jupiter supplies the opening quote, liquidation reference and borrowing rate. After entry, simulated hourly returns move the price. The closing fee is estimated at the opening rate. No transaction is signed.';
     };
     if (p) method(!p.jupiter);
@@ -182,7 +182,7 @@ export function desk(seat, league, send, getQuote, guided = false) {
         detail = $('perp-offer'),
         refresh = $('requote');
       if (!guided) for (const market of contracts) contract.add(new Option(market + ' / USDC · Jupiter', market));
-      if (contracts.includes('SOL')) contract.add(new Option('SOL / USDC · Offline practice', 'offline'));
+      if (contracts.includes('SOL')) contract.add(new Option(league.historyStart ? 'SOL / USDC · Historical replay' : 'SOL / USDC · Offline practice', 'offline'));
       const local = () => contract.value === 'offline';
       const preview = () => {
         const size = value('margin') * value('leverage');

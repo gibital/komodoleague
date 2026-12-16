@@ -1,7 +1,7 @@
 // The coordinator simulates derivatives. Spot orders use the paper ledger
 // or the practice Jupiter adapter. Cash, fees and prices are micro-USDC.
 const { check } = require('./identity.cjs');
-const { mark } = require('./prices.cjs');
+const { mark, raw } = require('./prices.cjs');
 const { pairs, execute, fill, vault, quote: spotQuote } = require('./portfolio.cjs');
 
 const perps = require('./perps.cjs');
@@ -18,15 +18,15 @@ function available(bid, balance) {
   const free = balance + cash(bid) - margin(bid);
   return free < balance ? free : balance;
 }
-function pnl(p, hour) {
+function pnl(p, hour, replay) {
   if (!p) return 0n;
   const direction = p.side === 'long' ? 1n : -1n;
-  const gross = (direction * p.size * (perps.price(p, hour) - p.entry)) / p.entry;
+  const gross = (direction * p.size * (perps.price(p, hour, replay) - p.entry)) / p.entry;
   const fees = perps.fees(p, hour);
   return gross - fees < -p.margin ? -p.margin : gross - fees;
 }
-function adjustment(bid, hour) {
-  return cash(bid) + pnl(bid.position, hour);
+function adjustment(bid, hour, replay) {
+  return cash(bid) + pnl(bid.position, hour, replay);
 }
 function record(bid, hour, text) {
   bid.history ??= [];
@@ -34,8 +34,8 @@ function record(bid, hour, text) {
   bid.history.length = Math.min(bid.history.length, 20);
   bid.tradeRevision = (bid.tradeRevision ?? 0) + 1;
 }
-function close(bid, hour, reason) {
-  const net = pnl(bid.position, hour);
+function close(bid, hour, reason, replay) {
+  const net = pnl(bid.position, hour, replay);
   fill(bid, { hour, action: 'Closed', market: bid.position.jupiter?.market ?? 'SOL',
     side: bid.position.side, net: String(net) });
   bid.cash = cash(bid) + net;
@@ -122,7 +122,7 @@ function control(room, bid, hour, body, session) {
         leverage,
         margin: amount,
         size: quote ? BigInt(quote.size) : amount * BigInt(leverage),
-        entry: quote ? BigInt(quote.entry) : mark(hour),
+        entry: quote ? BigInt(quote.entry) : mark(hour, 'SOL', room.pool.replay),
         ...(quote ? { jupiter: quote } : {}),
         hour,
         stop,
@@ -138,7 +138,7 @@ function control(room, bid, hour, body, session) {
     }
     case 'close':
       check(bid.position, 'No open position.');
-      close(bid, hour, 'Closed ' + (bid.position.jupiter?.market ?? 'SOL') + ' ' + bid.position.side);
+      close(bid, hour, 'Closed ' + (bid.position.jupiter?.market ?? 'SOL') + ' ' + bid.position.side, room.pool.replay);
       break;
     case 'remove':
       check(
@@ -195,27 +195,28 @@ function control(room, bid, hour, body, session) {
   delete bid.player.order;
 }
 
-function test(rule, hour) {
+function test(rule, hour, replay) {
   if (rule.trigger === 'schedule') return true;
   if (hour < rule.lookback) return false;
   const symbol = rule.side === 'USDC' ? rule.to : rule.side;
-  const current = mark(hour, symbol);
+  const current = raw(hour, symbol, replay);
   if (rule.trigger === 'above' || rule.trigger === 'below') {
     let sum = 0n;
-    for (let i = 1; i <= rule.lookback; i++) sum += mark(hour - i, symbol);
+    for (let i = 1; i <= rule.lookback; i++) sum += raw(hour - i, symbol, replay);
     const delta = current * BigInt(rule.lookback) - sum;
     return (rule.trigger === 'above' ? delta : -delta) * 10000n >= BigInt(rule.threshold) * sum;
   }
-  const past = mark(hour - rule.lookback, symbol);
+  const past = raw(hour - rule.lookback, symbol, replay);
   return (
     (rule.trigger === 'rise' ? current - past : past - current) * 10000n >= BigInt(rule.threshold) * past
   );
 }
 
 function settleHour(room, bid, hour) {
+  const { replay } = room.pool;
   const p = bid.position;
   if (p) {
-    const net = pnl(p, hour);
+    const net = pnl(p, hour, replay);
     const reason = (p.jupiter ? perps.liquidated(p, hour) || net <= -p.margin : net * 100n <= -90n * p.margin)
       ? 'Liquidated'
       : p.stop && net * 100n <= -BigInt(p.stop) * p.margin
@@ -225,12 +226,12 @@ function settleHour(room, bid, hour) {
           : hour === 720
             ? 'Season close'
             : null;
-    if (reason) close(bid, hour, reason);
+    if (reason) close(bid, hour, reason, replay);
   }
   for (const rule of bid.rules ?? []) {
     if (hour === 720 || rule.next > hour) continue;
     rule.next = hour + rule.interval;
-    if (!test(rule, hour)) continue;
+    if (!test(rule, hour, replay)) continue;
     const units = vault(room, bid).positions[bid.symbols.indexOf(rule.side)].units;
     const free = rule.side === 'USDC' ? available(bid, units) : units;
     const amount = (free * BigInt(rule.percent)) / 100n;
@@ -246,7 +247,7 @@ function settleHour(room, bid, hour) {
   if (bid.rules?.length) bid.rules = bid.rules.filter((r) => r.runs && r.next < 720);
 }
 
-function view(bid, hour, units) {
+function view(bid, hour, units, replay) {
   const p = bid.position;
   return {
     revision: bid.tradeRevision ?? 0,
@@ -261,8 +262,8 @@ function view(bid, hour, units) {
           margin: String(p.margin),
           size: String(p.size),
           entry: String(p.entry),
-          net: String(pnl(p, hour)),
-          mark: String(perps.price(p, hour)),
+          net: String(pnl(p, hour, replay)),
+          mark: String(perps.price(p, hour, replay)),
           fees: String(perps.fees(p, hour)),
         }
       : null,

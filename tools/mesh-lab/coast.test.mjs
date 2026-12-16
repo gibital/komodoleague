@@ -26,6 +26,16 @@ function advance(controller, age, count, dt = 1 / 60) {
   return state;
 }
 
+test('settling into idle stops ground travel as the walk fades', () => {
+  const brain = behaviour(coast);
+  brain.choose('Walk');
+  advance(brain, 100, 120);
+  brain.choose('Roam');
+  const stopped = advance(brain, 100, 24);
+  assert.ok(stopped.move < 0.08);
+  assert.equal(advance(brain, 100, 120).angle, stopped.angle);
+});
+
 test('walking and running traverse one continuous shelf and pause holds the entire pose', () => {
   const brain = behaviour(coast);
   const loop = route(2 * Math.PI * radius);

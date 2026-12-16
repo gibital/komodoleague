@@ -49,7 +49,8 @@ export function guide(state, pick, jump) {
   const choosing = !league && !mine.length;
   next.querySelector('svg').toggleAttribute('hidden', !choosing);
   const won=mine.find(r=>r.outcome==='won');
-  const seat=mine.find(r=>r.vault && r.holdings);
+  const seats = mine.filter(r=>r.vault && r.holdings);
+  const seat = seats.find(r => location.hash === '#vault-' + r.id || location.hash === '#habitat-' + r.id) ?? seats[0];
   if (!league) {
     if (!mine.length) return stage(1,'Blind auction','Choose any egg or let us pick one. The suggested 50 SOL wins a seat in this demo. No wallet needed.','Surprise me',pick);
     return stage(1,'Bid sealed','Your bid is locked. Settle all 30 auctions to see who won.','Close bidding',click('advance'));
@@ -62,6 +63,8 @@ export function guide(state, pick, jump) {
   const name=state.eggs[seat.id].name;
   if (league.preparing) {
     if (!$('builder')) return stage(2,'Portfolio','Choose the coins you can trade this season.','Choose coins',()=>location.hash='vault-'+seat.id);
+    if ($('builder').dataset.dirty === 'true') return stage(2,'Portfolio','Review your changes and save them before continuing.',
+      'Review changes', click('review-allocation'));
     if (!seat.revision && league.vote?.key) {
       const custom = () => $('builder').dataset.custom === 'true';
       return stage(2, 'Portfolio', 'Choose a mix or build your own. Save it before hatching.',
@@ -84,6 +87,6 @@ export function guide(state, pick, jump) {
       });
     });
   }
-  if (league.hour<336) return stage(5,'Evolution','Watch '+name+' grow in My habitat. Each week runs 168 hours of simulated prices and trades.','Advance 7 days',()=>jump(168));
+  if (league.hour<336) return stage(5,'Evolution','Watch '+name+' grow in My habitat. Each week advances 168 hours of prices and trades.','Advance 7 days',()=>jump(168));
   return stage(5,'League race','Compare returns in the 3D clearing or finish the season to settle the prizes.','Finish season',()=>document.querySelector('[data-hours="720"]').click());
 }

@@ -22,6 +22,11 @@ test('riverbank paths stay dry and face along the walk from hatch to maximum gro
         if (origins.has(w.from) && origins.get(w.from) !== w) inherited = true;
         assert.ok(p.y > 0 && Math.abs(ground(p.x, p.z) - p.y) < 0.04);
         const distance = Math.hypot(q.x - p.x, q.z - p.z);
+        if (p.walking < 1 || q.walking < 1) {
+          assert.equal(distance, 0);
+          assert.equal(p.yaw, q.yaw);
+          assert.equal(p.step, q.step);
+        }
         if (distance > 0) {
           assert.ok((q.x - p.x) * Math.cos(p.yaw) - (q.z - p.z) * Math.sin(p.yaw) > 0);
           assert.ok(q.step > p.step);

@@ -13,7 +13,6 @@ body:has(#league.preparing:not([hidden]) #halo-board)::before {
   background: linear-gradient(180deg,#061911c9,transparent 42%,#06150ff5),
     linear-gradient(100deg,#091e16a6,#0b1e16ae 60%,#061710ed), center / cover url('/awards/caldera.webp');
 }
-.preparing:has(#halo-board) > .wrap { width: min(1360px,94%); }
 .preparing:has(#halo-board) .league-head, .preparing:has(#halo-board) #market-line { display: none; }
 .preparing:has(#halo-board) #preparation {
   margin: 0; padding: 6px 0; gap: 6px 18px; background: none; border-radius: 0;
@@ -107,7 +106,7 @@ body:has(#guide:not([hidden])) #preparation:has(#league-nav) > :is(div,p) { disp
 #source { font-size: .75rem; line-height: 1.5; color: var(--muted); margin-top: 10px; }
 #market-filters details { margin: 0; font-size: .8rem; }
 #market-filters summary { cursor: pointer; color: var(--lime); }
-#source .data-credit, #profile .data-credit { color: var(--lime); }
+#benchmark .data-credit, #source .data-credit, #profile .data-credit { color: var(--lime); }
 .data-credit { color: var(--pine); font: 600 14px/1.5 sans-serif; text-decoration: underline; text-underline-offset: 3px; }
 .picker-tools { display: flex; gap: 8px; margin: 14px 0 4px; }
 #trade-body select { font: inherit; color: var(--ink); border-radius: 8px; padding: 8px; background: white; border: 1px solid var(--rule); }
@@ -262,8 +261,7 @@ body:has(#guide:not([hidden])) #preparation:has(#league-nav) > :is(div,p) { disp
 
 
 @media (max-width: 1020px) {
-  .preparing:has(#vault:not([hidden])) > .wrap { width: 96%; }
-  .preparing #trade-body { gap: 8px; padding: 12px; }
+  .preparing #trade-body { gap: 8px; padding: 12px 0; }
   #builder { --gutter: 14px; }
   #candidates td, #candidates th { padding-inline: 5px; }
   .market-name small { max-width: 84px; }
@@ -274,7 +272,7 @@ body:has(#guide:not([hidden])) #preparation:has(#league-nav) > :is(div,p) { disp
   .halo-slot { font-size: 4.5cqw; }
 }
 @media (max-width: 760px) {
-  .preparing #trade-body { grid-template-columns: minmax(0,1fr); padding: 10px 6px; }
+  .preparing #trade-body { grid-template-columns: minmax(0,1fr); padding: 10px 0; }
   #halo-board { max-width: 480px; }
   #preparation { padding: 16px; gap: 10px; }
   #trade-body select, .picker-tools input { font-size: 1rem; }

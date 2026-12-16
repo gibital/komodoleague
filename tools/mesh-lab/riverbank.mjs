@@ -148,18 +148,23 @@ export function riverWalks(count, seed) {
         w.walking = Math.max(0, w.walking - dt * 3);
         continue;
       }
+      // Blend at rest. Scaling both stride amplitude and phase speed during
+      // starts and stops makes planted feet slide across the ground.
+      if (w.walking < 1) {
+        w.walking = Math.min(1, w.walking + dt * 5);
+        continue;
+      }
       const to = w.to;
       const remaining = hypot(to.x - w.x, to.z - w.z);
       const angle = turn(heading(w, to) - w.yaw);
       const pivot = T.MathUtils.clamp(angle, -1.32 * dt, 1.32 * dt);
       w.yaw += pivot;
-      const speed = 0.45 * w.speed * Math.pow(w.scale, 0.55);
+      const speed = 0.29 * w.speed * Math.pow(w.scale, 0.55);
       const pace = (0.2 + 0.8 * smooth(w.distance, 0, 0.42)) * (0.2 + 0.8 * smooth(remaining, 0, 0.44));
       const step = Math.min(remaining, speed * dt * pace * (1 - smooth(abs(angle), 0.04, 0.45)));
       w.distance += step;
-      w.step += step / (0.38 * w.scale) + abs(pivot) * 0.6;
-      w.walking +=
-        (Math.min(1, (abs(pivot) * 0.52) / dt + step / (dt * speed)) - w.walking) * Math.min(1, dt * 8);
+      // One cycle of the fitted walk covers about 0.19 model units.
+      w.step += Math.hypot(step / (0.19 * w.scale), pivot * 1.15);
       w.x += cos(w.yaw) * step;
       w.z -= sin(w.yaw) * step;
       if (remaining - step < 0.001) {

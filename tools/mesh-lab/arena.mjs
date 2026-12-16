@@ -415,6 +415,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
         if (item.growth !== row.growth) dirty = true;
         item.growth = row.growth;
         const button = buttons[i];
+        const ppm = Math.abs(row.returnPpm) < 50 ? 0 : row.returnPpm;
         if (!podium) button.setAttribute('aria-pressed', String(chosen === item.id));
         button.setAttribute(
           'aria-label',
@@ -422,7 +423,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
             ' · rank ' +
             row.rank +
             ' · ' +
-            (row.returnPpm / 10000).toFixed(2) +
+            (ppm / 10000).toFixed(2) +
             '%' +
             (podium ? ' · Open award receipt' : ''),
         );
@@ -433,8 +434,8 @@ export function mountArena(host, room, entries, inspect, podium = false) {
         button.dataset.rank = row.rank;
         button.querySelector('.place').textContent = row.rank;
         const rate = button.querySelector('.yield');
-        rate.dataset.sign = Math.sign(row.returnPpm);
-        rate.textContent = (row.returnPpm > 0 ? '+' : '') + (row.returnPpm / 10000).toFixed(2) + '%';
+        rate.dataset.sign = Math.sign(ppm);
+        rate.textContent = (ppm > 0 ? '+' : '') + (ppm / 10000).toFixed(2) + '%';
       }
       if (dirty) wake();
     },

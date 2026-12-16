@@ -29,8 +29,8 @@ export function preset(count, eligible, { minimum, maximum }, inputs, locks) {
   const weights = chosen.map((s, i) => [s, locks.has(s) ? inputs.get(s) : mixes[count]?.[i] ?? 1]);
   return distribute(weights, minimum, locks);
 }
-export function limits(initial, limit = seatLimit) {
-  const nominal = BigInt(initial) * opening;
+export function limits(initial, limit = seatLimit, rate = opening) {
+  const nominal = BigInt(initial) * BigInt(rate);
   const minimum = Math.max(100, Number((10000n * unit * 1000000n + nominal - 1n) / nominal));
   return { minimum, maximum: Math.min(limit, Math.floor(10000 / minimum)) };
 }

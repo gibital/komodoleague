@@ -8,7 +8,7 @@ const { PublicKey } = local('@solana/web3.js');
 const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, AccountLayout, MintLayout, getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } = local('@solana/spl-token');
 const seats = require('./seats.cjs');
 const { JUPITER, ORCA, USDC, NATIVE_MINT } = seats;
-const { mark, scale } = require('./prices.cjs');
+const { raw, scale, precision } = require('./prices.cjs');
 const mintFor = (symbol) => symbol === 'SOL' ? NATIVE_MINT : symbol === 'USDC' ? USDC :
   new PublicKey(createHash('sha256').update('Komodo practice mint ' + symbol).digest());
 function tokenProgram(vm,mint) {
@@ -141,9 +141,15 @@ function practiceRoute(pool, side, to, hour, opening) {
   const route = makePool((opening ? 'Opening ' : 'League ') + left + '/' + right, 0n, 0n, opening ? 0n : 20n);
   route.input = mintFor(left);
   route.output = mintFor(right);
-  const liquidity = 500000000n * 1000000n;
-  route.inUnits = liquidity * scale(left) / mark(hour, left);
-  route.outUnits = liquidity * scale(right) / mark(hour, right);
+  // Match both reserves by value while leaving headroom in u64 token accounts.
+  const maxReserve = 1n << 63n;
+  let liquidity = 500000000n * 1000000n * precision;
+  for (const symbol of [left, right]) {
+    const cap = maxReserve * raw(hour, symbol, pool.replay) / scale(symbol);
+    if (cap < liquidity) liquidity = cap;
+  }
+  route.inUnits = liquidity * scale(left) / raw(hour, left, pool.replay);
+  route.outUnits = liquidity * scale(right) / raw(hour, right, pool.replay);
   pool.priceHours ??= new Map();
   route.token2022 = [route.input,route.output].some(m=>tokenProgram(pool.vm,m).equals(TOKEN_2022_PROGRAM_ID));
   if (opening || pool.priceHours.get(route.label) !== hour) {
@@ -153,6 +159,24 @@ function practiceRoute(pool, side, to, hour, opening) {
   }else if(route.token2022) return require('./whirlpool.cjs').whirlpool(route,side===left);
   return route;
 }
+// SPL Token Swap rounds down the debit if a fraction of the requested
+// input cannot buy another output atom. Quote that executable amount so
+// even very different token denominations satisfy the vault's dust check.
+function executableInput(request, x, y, fee) {
+  const product = x * y;
+  const ceil = (n, d) => (n + d - 1n) / d;
+  let amount = request;
+  for (let i = 0; i < 4; i++) {
+    const charge = fee ? amount * fee / 10000n || 1n : 0n;
+    if (charge >= amount) return 0n;
+    const after = ceil(product, x + amount - charge);
+    const spent = ceil(product, after) - x + charge;
+    if (amount === spent) return amount;
+    amount = spent;
+  }
+  return 0n;
+}
+
 function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', hour, opening = false) {
   const seat = seats.inspect(pool, pool.address(bid.player, bid.id));
   const input = mintFor(side), output = mintFor(to);
@@ -167,7 +191,13 @@ function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', ho
     const [auth, sol, usd, lp, fees] = route.extra;
     const path = route.input.equals(input) ? route :
       route.token2022 ? {...route,input,output} : { ...route, input, output, extra: [auth, usd, sol, lp, fees] };
-    const instruction = (minimum) => seats.swap(bid.player.publicKey, seat.seat, path, amount, minimum);
+    const reserveIn = pool.data(path.extra[path.token2022 ? (path.aToB?0:1) : 1]).readBigUInt64LE(64);
+    const reserveOut = pool.data(path.extra[path.token2022 ? (path.aToB?1:0) : 2]).readBigUInt64LE(64);
+    if (!reserveIn || !reserveOut) continue;
+    const inputAmount = pool.replay && !path.token2022
+      ? executableInput(amount, reserveIn, reserveOut, route.fee) : amount;
+    if (!inputAmount) continue; // Impact below is checked against the full request.
+    const instruction = (minimum) => seats.swap(bid.player.publicKey, seat.seat, path, inputAmount, minimum);
     let post;
     try {
       post = pool.simulate(bid.player, [instruction(1n)]).find((a) => a.address === dest.toString());
@@ -178,9 +208,7 @@ function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', ho
     const received = Buffer.from(post.data).readBigUInt64LE(64) - before;
     // Price impact (including fees) is measured against this pool's pre-swap
     // reserve ratio, independently of slippage after preview.
-    const reserveIn = pool.data(path.extra[path.token2022 ? (path.aToB?0:1) : 1]).readBigUInt64LE(64);
-    const reserveOut = pool.data(path.extra[path.token2022 ? (path.aToB?1:0) : 2]).readBigUInt64LE(64);
-    if (!reserveIn || !reserveOut || received * reserveIn * 100n < amount * reserveOut * 98n) continue;
+    if (received * reserveIn * 100n < amount * reserveOut * 98n) continue;
     const minimum = received - received / 100n;
     if (received > 0n && (!best || received > best.received))
       best = { instruction: instruction(minimum), received, minimum, label: route.label };

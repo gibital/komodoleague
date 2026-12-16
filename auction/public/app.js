@@ -1,4 +1,5 @@
-import { awards, trace } from './awards.mjs';
+import { awards, trace, percent as returnLabel } from './awards.mjs';
+import { dataCredit } from './markets.mjs';
 import { guide, surpriseEgg } from './guide.mjs';
 import { desk } from './desk.mjs';
 import { showPortfolio, clearDrafts } from './portfolio.mjs';
@@ -169,8 +170,10 @@ function start(room, bots = true, authResult, ref) {
 const refresh = () => state && !picker.open() && run(async () => accept(await request('state')));
 function tick() {
   if (!state) return;
+  $('vote-prefix').hidden = !!state.guided;
   if (state.guided) {
-    for(const id of ['timer','nest-clock','hatch-clock','vote-clock'])$(id).textContent='Paused';
+    for(const id of ['timer','nest-clock','hatch-clock'])$(id).textContent='Paused';
+    $('vote-clock').textContent='Open until reveal';
     return;
   }
   if (state.phase === 'closed') {
@@ -559,8 +562,8 @@ function portrait(card, entry, receipt) {
   card.querySelector('b').textContent = state.league.preparing ? lot(id) : '#' + rank;
   card.querySelector('.creature').textContent = egg.name;
   const performance = card.querySelector('strong');
-  performance.className = returnPpm < 0 ? 'negative' : returnPpm > 0 ? 'positive' : '';
-  performance.textContent = state.league.preparing ? 'Unhatched' : (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
+  performance.className = returnPpm <= -50 ? 'negative' : returnPpm >= 50 ? 'positive' : '';
+  performance.textContent = state.league.preparing ? 'Unhatched' : returnLabel(returnPpm);
   card.querySelector('.amounts span').textContent = 'Start · ' + sol(result.trading);
   card.querySelector('.amounts span:last-child').textContent = usdc(value);
   const owner = card.querySelector('.owner span');
@@ -665,8 +668,8 @@ function showReturn(place, rate, rank, ppm) {
   place.textContent = rank;
   place.setAttribute('aria-label', 'Rank ' + rank);
   place.parentElement.dataset.rank = rank;
-  rate.dataset.sign = Math.sign(ppm);
-  rate.textContent = (ppm > 0 ? '+' : '') + (ppm / 10000).toFixed(2) + '%';
+  rate.dataset.sign = Math.abs(ppm) < 50 ? 0 : Math.sign(ppm);
+  rate.textContent = returnLabel(ppm);
 }
 
 let arena, arenaRoom, watched, pinned;
@@ -744,6 +747,9 @@ function renderLeague() {
   $('league-tools').hidden=preparing||!board.length;
   $('watch').hidden=!canView;
   $('forward').hidden=!state.canForward;
+  // Keep a single finish control once the guide offers settlement.
+  $('forward').querySelector('[data-hours="720"]').hidden =
+    !!state.guided && state.solo && owned.length > 0 && hour >= 336;
   $('habitat-link').hidden=!target||!canView;
   $('vault-link').hidden=!target;
   if(target){
@@ -768,7 +774,7 @@ function renderLeague() {
     if (personal) $('creature').after($('performance'));
     else $('league-tools').after($('performance'));
   }
-  $('vote-link').hidden = !preparing || !seat || !state.league.vote;
+  $('vote-link').hidden = !preparing || !seat || !state.league.vote?.key;
   $('vote-link').onclick = () => $('referendum').scrollIntoView({ block: 'center' });
   if (state.league.vote?.cap && $('confirm-reveal') && modal.open) modal.close();
   renderVote(state, seat, (seal, status) => run(async () => {
@@ -852,8 +858,14 @@ function renderLeague() {
     : board.length
       ? preparing ? board.length + ' seats awarded' : board.length + (board.length === 1 ? ' Komodo' : ' Komodos') + ' · Ranked by return'
       : state.canceled ? 'Season canceled · Deposits refunded' : 'No eggs received bids. Select New auction to try again.';
-  $('benchmark').textContent = '1 SOL = ' + usdc(rate) + ' · Simulated';
-  const focus = seat?.id ?? (selected?.vault || changedView ? undefined : selected?.id);
+  const { historyStart } = state.league;
+  $('benchmark').textContent = '1 SOL = ' + usdc(rate);
+  if (historyStart) {
+    const date = new Date(historyStart + hour * 3600000).toISOString().slice(0, 10);
+    $('benchmark').append(' · Replay ' + date + ' · ', dataCredit());
+  } else $('benchmark').append(' · Simulated');
+  // The trading desk already has a seat card, balances and a habitat tab.
+  const focus = personal?.id ?? (seat || selected?.vault || changedView ? undefined : selected?.id);
   trace(seat, state.league);
   showModel(preparing ? null : board.find((row) => row.id === focus), !!seat);
   desk(preparing || personal ? null : seat,state.league,body=>run(async()=>{
@@ -865,7 +877,7 @@ function renderLeague() {
     }catch(error){
       if($('desk-status'))$('desk-status').textContent=error.message;
     }
-  }), body=>request('perp-quote',body), state.guided);
+  }), body=>request('perp-quote',body), state.guided || !!historyStart);
   if (seat && !personal) {
     if (!preparing) portrait(
       $('seat-card'),
@@ -883,7 +895,7 @@ function renderLeague() {
           $('save-plan').disabled = false;
           $('plan-status').textContent = error.message;
         }
-      }));
+      }), () => guide(state, pickSurprise, fastForward));
       else {
         tradePanel(state.eggs[seat.id]);
         $('spot-ticket').hidden=!!seat.desk && !$('desk').querySelector('[data-tab="spot"][aria-pressed="true"]');
@@ -893,8 +905,8 @@ function renderLeague() {
       if ($('live-net')) $('live-net').textContent = usdc(seat.desk.position.net);
       for (const el of $('trade-body').querySelectorAll('[data-position]')) {
         const symbol = el.dataset.position;
-        const scale = symbol === 'SOL' ? 1000000000n : symbol === 'USDC' ? 1000000n : 10000000n;
-        el.textContent = usdc(BigInt(seat.holdings[symbol]) * BigInt(seat.prices[symbol]) / scale);
+        const holding = state.league.vaults[seat.id].coins.find(c => c.symbol === symbol);
+        el.textContent = usdc(holding.value);
       }
     }
   } else {
@@ -962,6 +974,7 @@ function render() {
     if (!below && league.previousElementSibling !== $('sandbox')) league.before($('sandbox'));
   }
   for (const node of document.querySelectorAll('.season-id')) node.textContent = 'Season ' + state.room.slice(0,6).toUpperCase();
+  $('speed').textContent = state.guided ? 'Time advances when you choose.' : 'One minute represents a day.';
   $('mode').textContent = state.guided ? 'Guided demo · Simulated SOL · Time paused between moves' :
     'Simulated SOL · ' +
     (state.bots ? 'Includes simulated rivals' : 'Players only') +
@@ -985,7 +998,7 @@ function render() {
     closed: 'Auction closed',
   }[phase];
   $('next-day').hidden = !state.canSkipDay;
-  $('advance').hidden = !solo || !!results || (state.guided && !mine.length);
+  $('advance').hidden = !solo || !!results || state.guided;
   $('rivals').hidden = !state.rivalStats;
   if (state.rivalStats) {
     const { wallets, referred, positions, raises } = state.rivalStats;
@@ -1152,7 +1165,7 @@ function tradePanel(egg) {
   button.onclick = () =>
     run(async () => {
       const digits = side.value === 'SOL' ? 9 : side.value === 'USDC' ? 6 : 7;
-      const match = /^(\d{1,10})(?:[.,](\d+))?$/.exec(input.value.trim());
+      const match = /^(\d{1,12})(?:[.,](\d+))?$/.exec(input.value.trim());
       const amount =
         match && (match[2] || '').length <= digits
           ? BigInt(match[1] + (match[2] || '').padEnd(digits, '0'))
@@ -1251,7 +1264,8 @@ function showLot(id) {
     view.textContent = 'View ' + egg.name + ' in 3D';
     view.onclick = () => {
       modal.close();
-      showModel(state.league.board.find((row) => row.id === id), visibleSeat !== undefined);
+      if (visibleSeat === id) { location.hash = 'habitat-' + id; return; }
+      showModel(state.league.board.find((row) => row.id === id), false);
       $('creature').scrollIntoView({ block: 'start' });
       $('creature').querySelector('canvas')?.focus({ preventScroll: true });
     };
@@ -1588,8 +1602,8 @@ $('hatch').onclick = () => {
   $('confirm-hatch').onclick = () => run(async () => {
     $('confirm-hatch').disabled = true;
     accept(await request('hatch'));
-    if(state.guided && seats().length) {
-      history.replaceState(null,'','#habitat-'+seats()[0].id);
+    if (state.guided && seats().length) {
+      history.replaceState(null,'','#habitat-'+(seats().find(s => location.hash === '#vault-' + s.id) ?? seats()[0]).id);
       $('creature').classList.add('hatching');
       setTimeout(()=>$('creature').classList.remove('hatching'),2000);
     }

@@ -30,7 +30,7 @@ Follow the guide at the top of the page. The clock pauses between moves.
 
 [![The 3D clearing showing all 30 competitors and the selected Komodo’s rank, return and growth](docs/gameplay/clearing.jpg)](docs/gameplay/clearing.jpg)
 
-**Try a second run.** Select **Play again**, keep the same egg and starting mix, and try **Buy a dip** instead of daily purchases. The guided season repeats the same rival field and price path, so you can compare strategies.
+**Try a second run.** Select **Play again** to face fresh rival portfolios and strategies. The guided auction keeps the suggested 50 SOL bid reliable. Each season independently draws a 30-day market window when the history archive is available. Dates and winners can repeat.
 
 > **Save your portraits.** Practice seasons expire after two hours and can disappear on a server restart.
 
@@ -68,7 +68,7 @@ The prize pool receives 0.05 SOL per submission, half of each seat fee and any r
 
 The [market screener](auction/coins.cjs) matches Solana mint addresses from `/coins/list` with prices, market caps and seven-day price histories from `/coins/markets`. It checks token reserves and 24-hour volume through `/onchain/networks/solana/tokens/multi/{addresses}`. Tokens must also pass [two-way Jupiter route checks](auction/check-coins.cjs).
 
-After you win an egg, open **Explore markets** and select a coin to inspect its chart. Filter by volatility or exclude stablecoins before locking your portfolio. This research uses a dated snapshot. The 720-hour competition uses [simulated prices](auction/prices.cjs) so you can replay the same season.
+Open **Markets** and select a coin to inspect its chart. The [historical replay](auction/history.cjs) draws a common 720-hour period from CoinGecko’s [historical chart endpoint](https://docs.coingecko.com/reference/coins-id-market-chart-range). Research shows the week leading up to the opening. Eligible coins come from the current route screen. All players get the same hourly prices in USDC. Fills, fees, liquidity and perpetuals are simulated. The replay date appears alongside the SOL rate. Offline seasons without history use labeled simulated prices.
 
 Market research powered by [CoinGecko API](https://www.coingecko.com/en/api/).
 
@@ -104,6 +104,6 @@ npm --prefix auction start
 
 Open [the local guided season](http://127.0.0.1:4207/demo) once the server starts. The first launch builds the 3D models from the included rigs. Run `npm --prefix auction test` to check the auction and season logic.
 
-**Optional market refresh.** The local game starts with a practice list if no snapshot exists. To populate the market charts, set `COINGECKO_API_KEY` and `COINGECKO_API_TIER` (`demo` or `pro`) in the ignored root `.env` using [the example](.env.example). Run `npm --prefix auction run coins` from the repository root, then start a new season. This uses API credits and checks Jupiter routes. Keep credentials on the server.
+**Optional market refresh.** The local game starts with a practice list if no snapshot exists. To populate the market charts, set `COINGECKO_API_KEY` and `COINGECKO_API_TIER` (`demo` or `pro`) in the ignored root `.env` using [the example](.env.example). From the repository root run `npm --prefix auction run coins`, then `npm --prefix auction run history`. To include an earlier 89 days, also run `npm --prefix auction run history -- --extend`. Restart the server and start a new season. This uses API credits and checks Jupiter routes. Keep credentials on the server.
 
 [Detailed setup and tests](auction/README.md) · [Earlier Expo prototype notes](https://github.com/gibital/komodoleague/blob/3d54eb0382c6292b47c8a37e17d7ed6f5bf1e534/README.md#earlier-mobile-prototype)

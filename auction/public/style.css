@@ -39,8 +39,12 @@ body {
     system-ui,
     sans-serif;
 }
+:root {
+  --gutter: clamp(16px, 4vw, 80px);
+  --content-width: calc(100% - 2 * var(--gutter));
+}
 .wrap {
-  width: min(1200px, 90%);
+  width: var(--content-width);
   margin: auto;
 }
 header,
@@ -465,9 +469,6 @@ input {
   }
 }
 @media (max-width: 660px) {
-  .wrap {
-    width: 91%;
-  }
   .bar {
     min-height: 66px;
   }

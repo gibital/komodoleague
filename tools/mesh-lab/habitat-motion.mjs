@@ -140,7 +140,10 @@ export function behaviour({ route }) {
         T.MathUtils.clamp(previousJump - takeoff, 0, duration)
       : 0;
     cycles += step + (duration ? inAir * (0.25 / duration - pace) * fast : 0);
-    travel += scale * step * stride + (duration ? displacement(jump) - displacement(previousJump) : 0);
+    // The feet blend toward the planted targets by "move". Match ground
+    // travel to that reach and end the exponential coast at rest.
+    const contact = move < 0.08 ? 0 : move;
+    travel += scale * step * stride * contact + (duration ? displacement(jump) - displacement(previousJump) : 0);
     const jumpHeight = 4 * flight * (1 - flight) * apex;
     const blinkTime = time % 8.27;
     const blink = Math.max(
