@@ -744,6 +744,14 @@ function createServer(options = {}) {
       );
       const origin = (domain ? 'https://' : 'http://') + host;
       const session = req.headers.cookie?.match(/(?:^|; )kl=([a-f0-9]{32})(?:;|$)/)?.[1];
+      const pathname = req.url.split('?', 1)[0];
+      const file = ['/', '/demo', '/clearing'].includes(pathname) ? '/index.html' : pathname;
+      // Crawlers can probe public pages and images without invoking a session or OAuth callback.
+      if ((req.method === 'GET' || req.method === 'HEAD') && files.has(file)) {
+        const data = readFileSync(join(dir, file));
+        res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': data.length });
+        return res.end(req.method === 'HEAD' ? undefined : data);
+      }
       if (req.method === 'GET') {
         if (req.url.startsWith(callback + '?')) {
           const target = await x.finish(new URL(req.url, origin).searchParams, session, origin, rooms);
@@ -756,7 +764,6 @@ function createServer(options = {}) {
           res.writeHead(303, { Location: target });
           return res.end();
         }
-        const pathname = req.url.split('?', 1)[0];
         const trophy = /^\/awards\/([a-f0-9]{32})\/([123])\.(json|png)$/.exec(pathname);
         if (trophy) {
           const row = rooms.get(trophy[1])?.podium?.[Number(trophy[2])-1];
@@ -766,7 +773,6 @@ function createServer(options = {}) {
           res.writeHead(200, {'Content-Type':'image/png','Cache-Control':'private, max-age=3600'});
           return res.end(png);
         }
-        const file = ['/', '/demo', '/clearing'].includes(pathname) ? '/index.html' : pathname;
         if (models.has(file) || file === '/models/league.mjs') {
           const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
           const path = join(builds, file.slice('/models/'.length));
@@ -798,10 +804,7 @@ function createServer(options = {}) {
           res.writeHead(200, { 'Content-Type': 'application/wasm' });
           return res.end(data);
         }
-        if (!files.has(file)) return send(404, { error: 'Missing file' });
-        const data = readFileSync(join(dir, file));
-        res.writeHead(200, { 'Content-Type': types[extname(file)] });
-        return res.end(data);
+        return send(404, { error: 'Missing file' });
       }
       check(
         req.method === 'POST' &&

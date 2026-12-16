@@ -97,6 +97,38 @@ test('both production names serve the demo and enforce their own HTTPS origin', 
   assert.equal((await visit(custom, 'http://' + custom)).statusCode, 400);
 });
 
+test('link previews work without JavaScript, cookies or a season', async t => {
+  const server = createServer({ x: {} });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port;
+  for (const path of ['/', '/demo', '/clearing?season=private-season&ref=private-ref']) {
+    const page = await fetch(base + path);
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.has('set-cookie'), false);
+    const head = (await page.text()).split('</head>')[0];
+    const tags = Object.fromEntries([...head.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]+)"/g)]
+      .map(([, key, value]) => [key, value]));
+    assert.equal(tags['og:url'], 'https://komodoleague.com/');
+    assert.doesNotMatch(head, /private-season|private-ref/);
+    assert.equal(tags['twitter:card'], 'summary_large_image');
+    for (const key of ['title', 'description', 'image', 'image:alt']) {
+      assert.ok(tags['og:' + key]);
+      assert.equal(tags['twitter:' + key], tags['og:' + key]);
+    }
+    const image = new URL(tags['og:image']);
+    assert.equal(image.origin, 'https://komodoleague.com');
+    const probe = await fetch(base + image.pathname, { method: 'HEAD' });
+    assert.equal(probe.status, 200);
+    assert.equal(probe.headers.get('content-type'), 'image/jpeg');
+    const response = await fetch(base + image.pathname);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(bytes.readUInt16BE(0), 0xffd8);
+    assert.equal(Number(probe.headers.get('content-length')), bytes.length);
+    assert.ok(bytes.length < 600000);
+  }
+});
+
 test('decimal inputs use exact ticks', () => {
   for (const [input, n] of [
     ['0.1', 1],
