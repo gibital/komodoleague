@@ -1,6 +1,6 @@
 # Komodo League
 
-**[Play a guided season](https://komodoleague.com/demo)** · [How to play](#your-first-season) · [Challenge rules](#challenge-rules) · [Setup](#local-setup)
+**[Play a guided season](https://komodoleague.com/demo)** · **[Watch the demo on YouTube](https://www.youtube.com/watch?v=aHQxVxbM1OQ)** · [How to play](#your-first-season) · [Challenge rules](#challenge-rules) · [Setup](#local-setup)
 
 Win one of 30 eggs at a blind auction. Choose a portfolio, hatch your Komodo and compete for the highest **percentage return over 30 trading days**. Your Komodo grows every hour, and your portfolio’s performance changes how fast it matures.
 
