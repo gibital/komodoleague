@@ -320,7 +320,14 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   if ((await a('state')).models) {
     const herd = await fetch(origin + '/models/pumice.glb?room=' + A.room);
     assert.equal(herd.headers.get('content-type'), 'model/gltf-binary');
-    assert.equal(Buffer.from(await herd.arrayBuffer()).subarray(0,4).toString(), 'glTF');
+    assert.equal(herd.headers.get('vary'), 'Accept-Encoding');
+    const bytes = Buffer.from(await herd.arrayBuffer());
+    assert.equal(bytes.subarray(0,4).toString(), 'glTF');
+    const plain = await fetch(origin + '/models/pumice.glb?room=' + A.room, {
+      headers: { 'Accept-Encoding': 'gzip;q=0, identity' },
+    });
+    assert.equal(plain.headers.get('content-encoding'), null);
+    assert.deepEqual(Buffer.from(await plain.arrayBuffer()), bytes);
     assert.equal((await fetch(origin + '/models/mosaic.glb?room=' + A.room)).status, 404);
     for (const file of ['league.mjs', 'pumice.js']) {
       const response = await fetch(origin + '/models/' + file + '?room=' + A.room);

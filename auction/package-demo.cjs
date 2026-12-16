@@ -1,5 +1,6 @@
 // Stage only runtime inputs. No repository metadata, operator settings, saved rooms or signers.
 const { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, lstatSync, renameSync, mkdtempSync } = require('node:fs');
+const { gzipSync } = require('node:zlib');
 const { resolve, join, dirname } = require('node:path');
 const { execFileSync } = require('node:child_process');
 process.chdir(resolve(__dirname, '..'));
@@ -29,6 +30,14 @@ for(const folder of ['auction/public','auction/review/stages']) for(const filena
 for (const {name} of require('./review/catalog.js')) copy('auction/review/build/'+name.toLowerCase()+'.glb');
 execFileSync(process.execPath,['tools/mesh-lab/game-thumbnails.mjs',out]);
 execFileSync(process.execPath,['tools/mesh-lab/game-pack.mjs',join(out,'auction/review/build')]);
+// Compress the shared habitat once, off the request path. Keep the original
+// alongside it for clients that do not advertise gzip support.
+const builds = join(out, 'auction/review/build');
+for (const file of readdirSync(builds)) {
+  if (!file.endsWith('.glb') && file !== 'league.mjs') continue;
+  const path = join(builds, file);
+  writeFileSync(path + '.gz', gzipSync(readFileSync(path), { level: 9 }));
+}
 copy('auction/Dockerfile.demo','Dockerfile');
 writeFileSync(join(out,'railway.json'),JSON.stringify({
   build:{builder:'DOCKERFILE',dockerfilePath:'Dockerfile'},

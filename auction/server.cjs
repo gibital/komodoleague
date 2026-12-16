@@ -675,8 +675,16 @@ function createServer(options = {}) {
           const path = join(builds, file.slice('/models/'.length));
           if (!room?.started || !room.results || (models.has(file) && !room.winners.has(models.get(file))) ||
               !existsSync(path)) return send(404, { error: 'Unavailable' });
-          res.writeHead(200, { 'Cache-Control':'private, max-age=3600', 'Content-Type': file.endsWith('.glb') ? 'model/gltf-binary' : 'text/javascript' });
-          const stream = createReadStream(path);
+          const gzip = (req.headers['accept-encoding'] || '').split(',').some(
+            encoding => /^gzip(?:\s*;\s*q=(?:1(?:\.0*)?|0?\.\d*[1-9]\d*))?$/i.test(encoding.trim())
+          ) && existsSync(path + '.gz');
+          res.writeHead(200, {
+            'Cache-Control':'private, max-age=3600',
+            'Content-Type': file.endsWith('.glb') ? 'model/gltf-binary' : 'text/javascript',
+            'Vary': 'Accept-Encoding',
+            ...(gzip && { 'Content-Encoding': 'gzip' }),
+          });
+          const stream = createReadStream(gzip ? path + '.gz' : path);
           res.on('close', () => stream.destroy());
           return stream.on('error', () => res.destroy()).pipe(res);
         }

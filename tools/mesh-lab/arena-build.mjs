@@ -32,7 +32,7 @@ export async function herdPack(input, output) {
     const mesh = scene.getObjectByProperty('isSkinnedMesh', true);
     const mixer = new AnimationMixer(scene);
     mixer.clipAction(animations.find((a) => a.name === 'Idle')).play();
-    rigs.push({ mesh, scene, mixer });
+    rigs.push({ mesh, scene, mixer, walk: animations.find((a) => a.name === 'Walk') });
   }
   const shared = sharedSurface(rigs, new Float32Array(skin.buffer, skin.byteOffset, skin.length / 4));
   const { mesh } = shared;
@@ -114,6 +114,32 @@ export async function herdPack(input, output) {
       doc.createPrimitiveTarget(name).setAttribute('POSITION', compact(frame.map((v, i) => v - adult[i]))),
     );
   const model = doc.createMesh().addPrimitive(prim).setWeights([0, 0, 0, 0]);
+  // Cache a cycle of the fitted walk on the simplified vertices only. Signed
+  // offsets are relative to each age's own idle pose, in 2.5 mm rig units.
+  const frames = 8;
+  const stride = new Int8Array(frames * count * 3 * 3);
+  const kept = new Uint32Array(count);
+  for (let i = 0; i < remap.length; i++) if (remap[i] < count) kept[remap[i]] = i;
+  for (const rig of rigs) {
+    rig.mixer.stopAllAction();
+    rig.mixer.clipAction(rig.walk).play();
+  }
+  let offset = 0;
+  for (const [age, base] of [targets.hatch, targets.juvenile, adult].entries()) {
+    for (let frame = 0; frame < frames; frame++) {
+      shared.pose(age * 50, 'Walk', frame * rigs[age].walk.duration / frames);
+      for (const i of kept) {
+        mesh.getVertexPosition(i, point);
+        point.z -= shared.alignment.center;
+        for (let axis = 0; axis < 3; axis++) {
+          const delta = point.getComponent(axis) - base[i * 3 + axis];
+          if (!Number.isFinite(delta)) throw Error('Invalid walk ' + input);
+          stride[offset++] = Math.max(-127, Math.min(127, Math.round(delta * 400)));
+        }
+      }
+    }
+  }
+  model.setExtras({ stride: Buffer.from(stride.buffer).toString('base64') });
   doc.createScene().addChild(doc.createNode().setMesh(model));
   const result = await io.writeBinary(doc);
   writeFileSync(output + '.tmp', result);

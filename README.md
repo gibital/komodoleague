@@ -22,7 +22,7 @@ Follow the guide at the top of the page. The clock pauses between moves.
 
 4. **Set a strategy.** Select **Choose strategy** → **Build SOL daily** → **Activate rule**. This buys SOL with 10% of your available USDC once a day for up to seven purchases. You can also trade manually under **Trade** → **Spot**.
 
-5. **Watch the race.** Select **Advance 7 days**. Check **Trade** → **Activity** for purchases and **My habitat** for growth. Advance another week, then open **3D clearing** and tap a Komodo to compare its rank and return with yours.
+5. **Watch the race.** Select **Advance 7 days**. Check **Trade** → **Activity** for purchases and **My habitat** for growth. Advance another week, then open **3D clearing** to see all the competitors at Riverbend. Tap a Komodo to pin its rank, return and growth. Select **Zoom in** to follow it along the bank or **Names** to find another competitor.
 
 6. **Settle the competition.** Select **Finish season** → **Finish simulation**. This runs every remaining hour, closes open perpetual positions and ends trading. On the podium, open **Inspect NFT & receipt** for each winner. Choose **Save portrait** to download the artwork.
 

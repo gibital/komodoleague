@@ -3,7 +3,7 @@
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 const { PI, cos, sin, hypot, exp } = Math;
 const clamp = (x, min = 0, max = 1) => Math.max(min, Math.min(max, x));
-function random(seed) {
+export function random(seed) {
   let n = 2166136261;
   for (const c of seed) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
   return () => {
@@ -13,7 +13,7 @@ function random(seed) {
     return (n >>> 0) / 4294967296;
   };
 }
-function noise(x, z) {
+export function noise(x, z) {
   const hash = (a, b) => {
     const v = sin(127.1 * a + 311.7 * b) * 43758.5453;
     return v - Math.floor(v);
@@ -271,7 +271,8 @@ function batch(scene, map, name, flexible = false) {
   }
   return { quad, finish, point, face: (a, b, c) => indices.push(a, b, c) };
 }
-function dress(scene, slots, maps, rand, floor, plants) {
+export function dress(scene, slots, maps, rand, floor, plants, habitat) {
+  const ground = habitat?.ground ?? slope;
   const litter = batch(scene, maps.soil, 'Leaf litter');
   const stone = batch(scene, maps.soil, 'Volcanic rock');
   const fronds = batch(scene, null, 'Sword ferns and ginger flowers', true);
@@ -313,7 +314,7 @@ function dress(scene, slots, maps, rand, floor, plants) {
   }
   function rock(x, z, size, kind) {
     size = clearance(x, z, size, true);
-    const y = slope(x, z) - Math.min(0.035, size * 0.15);
+    const y = ground(x, z) - Math.min(0.035, size * 0.15);
     const flat = kind === 1,
       moss = kind === 2;
     const h = size * (flat ? 0.36 : 0.49 + rand() * 0.43);
@@ -363,7 +364,7 @@ function dress(scene, slots, maps, rand, floor, plants) {
   // Each rachis curves out from the root. Leaflets fan out in pairs and
   // fold over their midribs, leaving gaps that remain visible from overhead.
   function fern(x, z, size) {
-    const y = slope(x, z) - 0.03;
+    const y = ground(x, z) - 0.03;
     const phase = rand() * 2 * PI,
       lime = rand();
     const count = size > 1.25 ? 9 : 5,
@@ -428,7 +429,7 @@ function dress(scene, slots, maps, rand, floor, plants) {
     const phase = rand() * 2 * PI,
       broad = kind === 1,
       ginger = kind === 3;
-    const y = slope(x, z) - 0.04;
+    const y = ground(x, z) - 0.04;
     const count = broad ? 6 : 9;
     for (let j = 0; j < count; j++) {
       const a = phase + j * 2.4 + rand() * 0.36,
@@ -510,6 +511,11 @@ function dress(scene, slots, maps, rand, floor, plants) {
     if (kind === 0) fern(x, z, size);
     else rosette(x, z, size, kind);
     shade(x, z, size * 0.91, 0.75);
+  }
+
+  if (habitat) {
+    habitat.decorate({ plant, rock });
+    return finish();
   }
 
   // Patchy undergrowth runs through the nest. Give neighboring shells
@@ -658,7 +664,7 @@ function dress(scene, slots, maps, rand, floor, plants) {
         0.055 + rand() * 0.16,
         0.027 + rand() ** 3 * 0.17,
         0.19 + rand() * 0.32,
-        slope(x, z) + 0.022 + 0.013 * rand(),
+        ground(x, z) + 0.022 + 0.013 * rand(),
       );
     }
   for (let i = 0; i < 1100; i++) {
@@ -671,7 +677,7 @@ function dress(scene, slots, maps, rand, floor, plants) {
       0.03 + rand() * 0.11,
       0.1 + rand() * 0.29,
       0.13 + rand() * 0.47,
-      slope(x, z) + 0.027,
+      ground(x, z) + 0.027,
     );
   }
   // Folded fallen leaves pick up the amber and rust tones of the shells.
@@ -689,7 +695,7 @@ function dress(scene, slots, maps, rand, floor, plants) {
       const v = z + len * sin(a) * t + width * cos(a) * side;
       return litter.point(
         u,
-        slope(u, v) + up,
+        ground(u, v) + up,
         v,
         k * tone * 2.25,
         k * tone * (0.92 + amber * 0.94),
@@ -707,20 +713,18 @@ function dress(scene, slots, maps, rand, floor, plants) {
       litter.face(mid, tip, edge);
     }
   }
-  litter.finish();
-  stone.finish().castShadow = true;
-  const foliage = fronds.finish(),
-    leaves = blades.finish();
-  foliage.castShadow = leaves.castShadow = true;
-  return { foliage, leaves };
+  return finish();
+
+  function finish() {
+    if (!habitat) litter.finish();
+    stone.finish().castShadow = true;
+    const foliage = fronds.finish(),
+      leaves = blades.finish();
+    foliage.castShadow = leaves.castShadow = true;
+    return { foliage, leaves };
+  }
 }
-export function buildWorld(eggs, seed, maps, cpu = false) {
-  const scene = new T.Scene();
-  const plants = groves(seed);
-  const slots = layout(eggs, seed, plants);
-  const shells = slots.map((p) => shell(p, maps.eggs[p.id], cpu));
-  const floor = terrain(slots, maps.soil, cpu);
-  const { foliage, leaves } = dress(scene, slots, maps, random(seed + 'plants'), floor, plants);
+export function sunrise(scene) {
   const sun = new T.DirectionalLight(0xffdfa7, 3.8);
   sun.position.set(-12, 9, -7);
   sun.castShadow = true;
@@ -733,6 +737,17 @@ export function buildWorld(eggs, seed, maps, cpu = false) {
   const front = new T.DirectionalLight(0xfff1df, 0.38);
   front.position.set(3, 4, 6);
   scene.add(sun, fill, front);
+  return sun;
+}
+
+export function buildWorld(eggs, seed, maps, cpu = false) {
+  const scene = new T.Scene();
+  const plants = groves(seed);
+  const slots = layout(eggs, seed, plants);
+  const shells = slots.map((p) => shell(p, maps.eggs[p.id], cpu));
+  const floor = terrain(slots, maps.soil, cpu);
+  const { foliage, leaves } = dress(scene, slots, maps, random(seed + 'plants'), floor, plants);
+  const sun = sunrise(scene);
   scene.add(floor, ...shells);
   scene.updateMatrixWorld(true);
   return { scene, slots, shells, foliage, leaves, floor, sun };

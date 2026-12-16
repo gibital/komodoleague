@@ -483,7 +483,6 @@ let arena, arenaRoom, watched, pinned;
 function watchLeague(enabled) {
   $('spectators').hidden = !enabled;
   if (!enabled) {
-    $('arena').onpointerleave = null;
     $('inspect').onclick = null;
     arena?.dispose();
     arena = arenaRoom = watched = pinned = undefined;
@@ -491,6 +490,7 @@ function watchLeague(enabled) {
   }
   function inspect(id, pin=false) {
     if (pin) pinned = pinned === id ? undefined : id;
+    if (!pin && pinned != null && id !== pinned) return;
     watched = id;
     const row = state.league.board.find(b => b.id === watched);
     if (!row) return;
@@ -507,10 +507,9 @@ function watchLeague(enabled) {
     const session = arenaRoom = { room:state.room };
     const host=$('arena');
     host.querySelector('[role=status]').textContent='Preparing the clearing…';
-    host.onpointerleave = () => { if (pinned != null) inspect(pinned); };
     const canvas=host.querySelector('.arena-field canvas');
     canvas.replaceWith(canvas.cloneNode(false));
-    import('/models/league.mjs?room='+state.room).then(({mountArena})=>{
+    import('/models/league.mjs?habitat=1&room='+state.room).then(({mountArena})=>{
       if(arenaRoom!==session)return;
       const entries=state.league.board.map(row=>({...row,name:state.eggs[row.id].name}));
       arena=mountArena(host,state.room,entries,inspect);
