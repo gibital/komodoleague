@@ -120,7 +120,7 @@ function research(c, asOf) {
   panel.showModal();
 }
 
-export function markets(catalog, draft, toggle, blocked) {
+export function markets(catalog, draft, toggle, blocked, colors) {
   const { coins, asOf, screening } = catalog;
   const watchKey = 'komodo:watchlist';
   const watch = new Set();
@@ -171,9 +171,12 @@ export function markets(catalog, draft, toggle, blocked) {
   $('coin-search').oninput = e => { draft.search = e.target.value; browse(true); };
   const info = $('source');
   if (asOf) {
-    info.append(dataCredit(), ' · Snapshot ' + new Date(asOf).toLocaleString() + ' · Trading prices are simulated.');
+    const credit = item('span','');
+    info.append(credit);
+    credit.append(dataCredit(), ' · ' + new Date(asOf).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'}));
     const more = item('details','');
-    more.append(item('summary','How coins qualify'));
+    more.append(item('summary','Market criteria'));
+    more.append(item('p','Snapshot ' + new Date(asOf).toLocaleString() + ' · Trading prices are simulated.'));
     more.append(item('p',screening ?
       'From ' + catalog.scanned + ' Solana mints, we require at least ' + compact.format(screening.reserve) +
       ' in token-side reserves across Solana pools, ' + compact.format(screening.volume) +
@@ -183,7 +186,7 @@ export function markets(catalog, draft, toggle, blocked) {
     if (catalog.routes) more.append(item('p', catalog.liquid + ' passed the liquidity and history checks. ' +
       coins.length + ' also passed the vault’s token and two-way Jupiter route checks through SOL or USDC at about $1,000. ' +
       'We require at most 1% impact each way and at most 2% round-trip loss. Saved portfolios are tested in a local vault. Live execution is unverified.'));
-    info.append(more);
+    $('market-filters').append(more);
   } else info.textContent = 'Offline practice list · Simulated trading prices.';
   for (const name of Object.keys(filters)) {
     const button = item('button', name);
@@ -197,6 +200,9 @@ export function markets(catalog, draft, toggle, blocked) {
   }
   const header = $('headings');
   const fields = Object.keys(columns).filter(k => k === 'name' || coins.some(c => Number.isFinite(c[k])));
+  const matchesLabel = item('span', '');
+  matchesLabel.id = 'matches';
+  matchesLabel.setAttribute('aria-live', 'polite');
   header.append(item('th','★'));
   for (const field of fields) {
     const th = item('th','');
@@ -207,10 +213,12 @@ export function markets(catalog, draft, toggle, blocked) {
       draft.sort = field;
       browse(true);
     };
+    if (field === 'name') th.append(matchesLabel);
     th.append(b);
     header.append(th);
   }
   const trend = coins.some(c=>c.trend?.length);
+  $('more-columns').hidden = !trend && fields.every(f => ['name', 'day'].includes(f));
   if (trend) header.append(item('th','7d trend'));
   header.append(item('th','Pick'));
   function browse(reset = false) {
@@ -224,7 +232,7 @@ export function markets(catalog, draft, toggle, blocked) {
     const range = bounds(draft.low,draft.high);
     const valid = range && !$('vol-min').validity.badInput && !$('vol-max').validity.badInput;
     for (const b of type.children) b.setAttribute('aria-pressed', String(b.textContent === draft.stable));
-    const count = Number(draft.stable !== 'Any') + Number(draft.low !== '' || draft.high !== '');
+    const count = Number(draft.filter !== 'All') + Number(draft.stable !== 'Any') + Number(draft.low !== '' || draft.high !== '');
     $('filter-count').textContent = count ? String(count) : '';
     $('filter-help').textContent = !valid ? 'Use positive values or zero. The maximum must be at least the minimum.' :
       (risks.length ? 'Hourly volatility over seven days, in percent. Leave either end blank for no limit. ' : '') +
@@ -234,17 +242,23 @@ export function markets(catalog, draft, toggle, blocked) {
     const matches = coins.filter(c => valid && filters[draft.filter](c) && accepts(c,draft.stable,range)
       && [c.name,c.symbol,c.mint].some(v=>v?.toLowerCase().includes(query))).sort((a,b) => {
         const field = draft.sort;
+        if (field === 'featured') return 0;
         if (field === 'name') return draft.direction * a.symbol.localeCompare(b.symbol);
         if (a[field] == null || b[field] == null) return Number(a[field] == null) - Number(b[field] == null);
         return draft.direction * (a[field] - b[field]);
       });
-    $('matches').textContent = matches.length + ' of ' + coins.length + ' coins';
+    matchesLabel.textContent = matches.length + (matches.length === 1 ? ' market' : ' markets');
     const table = $('candidates');
     const scroll = reset ? 0 : table.scrollTop;
     const rows = document.createDocumentFragment();
     for (const c of matches) {
       const tr = item('tr','');
-      const cell = child => { const td = item('td',''); td.append(child); tr.append(td); };
+      const cell = (child, field) => {
+        const td = item('td','');
+        if (field) td.dataset.field = field;
+        td.append(child);
+        tr.append(td);
+      };
       const selected = draft.inputs.has(c.symbol);
       tr.classList.toggle('picked',selected);
       const star = item('button',watch.has(key(c)) ? '★' : '☆','star');
@@ -257,6 +271,8 @@ export function markets(catalog, draft, toggle, blocked) {
       };
       cell(star);
       const name = item('button',c.symbol,'market-name');
+      name.style.setProperty('--c', colors.get(c.symbol));
+      name.dataset.badge = c.symbol.slice(0, 2);
       name.append(item('small',c.name));
       name.title = 'Inspect ' + c.name;
       if (c.token2022) name.insertBefore(item('span','Token-2022','stable-tag'),name.firstElementChild);
@@ -265,7 +281,7 @@ export function markets(catalog, draft, toggle, blocked) {
       cell(name);
       for (const f of fields.slice(1)) {
         const value = c[f];
-        cell(item('span', format(f,value), ['day','week'].includes(f) && value ? (value > 0 ? 'positive' : 'negative') : ''));
+        cell(item('span', format(f,value), ['day','week'].includes(f) && value ? (value > 0 ? 'positive' : 'negative') : ''), f);
       }
       if (trend) cell(chart(c.trend));
       const add = item('button', '', 'candidate');
@@ -273,6 +289,9 @@ export function markets(catalog, draft, toggle, blocked) {
       add.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
         (selected ? 'M4 10.5 8 14.5 16 5.5' : 'M4 10H16 M10 4V16') + '"/></svg>';
       const reason = blocked(c.symbol);
+      if (selected && reason) {
+        add.querySelector('path').setAttribute('d', 'M5 9h10v8H5z M7 9V6a3 3 0 0 1 6 0v3 M10 12v2');
+      }
       add.disabled = Boolean(reason);
       add.title = reason || (selected ? 'Remove ' : 'Add ') + c.symbol;
       add.setAttribute('aria-label',reason ? c.symbol + ' · ' + reason : add.title);

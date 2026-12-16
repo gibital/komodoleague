@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { screen, core } = require('./coins.cjs');
-const { limits, split, distribute, rebalance } = require('./public/weights.mjs');
+const { limits, split, distribute, rebalance, preset } = require('./public/weights.mjs');
 
 test('screen on Solana token reserves, daily Solana volume and a 30d comparison, fail closed on missing defaults', () => {
   const coins = [...core,'LOW','QUIET','NEW','MISSING','OK'].map(symbol =>
@@ -22,7 +22,52 @@ test('season limits include required coins and small seats still respect the dol
   assert.equal(limits(1000000000n,100).maximum,100);
 });
 
-test('edits, presets and list changes preserve pinned coins, floors and exactly 10,000 basis points', () => {
+test('Halo mixes follow season eligibility, minimums, locked weights and the seat cap', () => {
+  const symbols = [...core,'JUP','BONK','PYTH','RAY','JITOSOL','RENDER',
+    ...Array.from({length:25}, (_,i) => 'TOKEN'+i)];
+  const inputs = new Map([['SOL',2300],['USDC',6600],['TOKEN24',1100]]);
+  const mix = (count, locks = [], seat = limits(1000000000n), eligible = symbols) =>
+    preset(count, eligible, seat, inputs, new Set(locks));
+  assert.deepEqual(mix(3), [['SOL',5000],['USDC',3000],['SKR',2000]]);
+  assert.deepEqual(mix(9).map(([,w])=>w), [2700,1800,1300,1100,900,800,600,500,300]);
+  assert.deepEqual(mix(30), split(symbols.slice(0,30)));
+  const small = limits(100000000n);
+  assert.equal(mix(30, [], small), null);
+  assert.equal(mix(30, [], undefined, symbols.slice(0,29)), null);
+  assert.equal(mix(30, ['USDC','SOL']), null);
+  const eligible = symbols.filter(s=>s!=='BONK');
+  for (const count of [9,30]) {
+    const seat = count===9 ? small : limits(1000000000n);
+    const weights = new Map(mix(count, ['SOL','TOKEN24'], seat, eligible));
+    assert.equal(weights.size, count);
+    assert.equal(weights.get('SOL'), 2300);
+    assert.equal(weights.get('TOKEN24'), 1100);
+    assert.equal(weights.has('BONK'), false);
+    assert([...weights.values()].every(w=>w>=seat.minimum));
+    assert.equal([...weights.values()].reduce((a,b)=>a+b),10000);
+  }
+});
+
+test('slider edits redistribute only the unlocked balance, even after repeated changes', () => {
+  const locked = new Set(['SOL', 'JUP']);
+  let mix = [['SOL', 2500], ['JUP', 2500], ['USDC', 2000], ['SKR', 2000], ['RAY', 1000]];
+  assert.equal(distribute(mix, 100, locked, ['SOL', 3100]), null);
+  mix = distribute(mix, 100, locked, ['USDC', 3500]);
+  assert.deepEqual(mix, [['SOL', 2500], ['JUP', 2500], ['USDC', 3500], ['SKR', 1000], ['RAY', 500]]);
+  for (const value of [101, 3099, 4800, 1379, 100]) {
+    mix = distribute(mix, 100, locked, ['SKR', value]);
+    assert.deepEqual(mix.slice(0, 2), [['SOL', 2500], ['JUP', 2500]]);
+    assert.equal(mix[3][1], value);
+    assert.equal(mix.reduce((sum, [,w]) => sum + w, 0), 10000);
+    assert.ok(mix.every(([,w]) => w >= 100));
+  }
+  assert.equal(distribute(mix, 100, locked, ['SKR', 4801]), null);
+  locked.add('USDC');
+  locked.add('RAY');
+  assert.equal(distribute(mix, 100, locked, ['SKR', 101]), null);
+});
+
+test('edits, presets and list changes preserve locked coins, floors and exactly 10,000 basis points', () => {
   const locked = new Set(['SOL']);
   const coins = [['SOL',3500],['USDC',3500],['SKR',3000]];
   const next = rebalance(coins,100,'JUP',locked);

@@ -2,6 +2,33 @@
 export const opening = 150000000n;
 export const unit = 1000000000n;
 export const seatLimit = 30;
+const preferred = ['SOL','USDC','SKR','JUP','BONK','PYTH','RAY','JITOSOL','RENDER','ORCA','PENGU','USDT'];
+const mixes = {
+  3: [50,30,20],
+  9: [27,18,13,11,9,8,6,5,3],
+};
+
+export function marketOrder(eligible) {
+  const available = new Set(eligible);
+  return [...new Set([...preferred, ...eligible])].filter(s => available.has(s));
+}
+
+// Use the season's eligible markets, independent of search, filters and sort.
+// A locked holding takes priority over the last optional picks in a mix.
+export function preset(count, eligible, { minimum, maximum }, inputs, locks) {
+  if (![3, 9, seatLimit].includes(count) || count > maximum) return null;
+  const order = marketOrder(eligible);
+  const keep = new Set(['SOL', 'USDC', ...locks]);
+  if (keep.size > count || [...keep].some(s => !order.includes(s))) return null;
+  if (order.length < count) return null;
+  for (const s of order) {
+    if (keep.size === count) break;
+    keep.add(s);
+  }
+  const chosen = order.filter(s => keep.has(s));
+  const weights = chosen.map((s, i) => [s, locks.has(s) ? inputs.get(s) : mixes[count]?.[i] ?? 1]);
+  return distribute(weights, minimum, locks);
+}
 export function limits(initial, limit = seatLimit) {
   const nominal = BigInt(initial) * opening;
   const minimum = Math.max(100, Number((10000n * unit * 1000000n + nominal - 1n) / nominal));
@@ -19,6 +46,7 @@ export function basisPoints(value) {
 // Preserve locked positions. Reserve the floor for small positions before
 // distributing leftover basis points by largest remainder. Never round past 100%.
 export function distribute(entries, minimum, locks = new Set(), fixed = null) {
+  if (fixed && locks.has(fixed[0])) return null;
   const result = new Map();
   let budget = 10000;
   let rest = [];

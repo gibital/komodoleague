@@ -13,15 +13,24 @@
   border-radius: 12px;
   min-height: 44px;
   background:
-    linear-gradient(45deg, transparent 50%, #476949 50%) right 19px center / 6px 6px no-repeat,
-    linear-gradient(135deg, #476949 50%, transparent 50%) right 13px center / 6px 6px no-repeat,
-    linear-gradient(#fffef8, var(--paper));
+    linear-gradient(45deg, transparent 50%, var(--arrow, #476949) 50%) right 19px center / 6px 6px no-repeat,
+    linear-gradient(135deg, var(--arrow, #476949) 50%, transparent 50%) right 13px center / 6px 6px no-repeat,
+    var(--picker-surface, linear-gradient(#fffef8, var(--paper)));
   cursor: pointer;
   text-overflow: ellipsis;
   transition:
     box-shadow 0.2s,
     border-color 0.2s;
 }
+#nest-list {
+  --picker-surface: #1b362b;
+  --arrow: #c8dbb9;
+  color: #f2f1e6;
+  border-color: #94bfa44f;
+}
+#nest-list option { color: #f2f1e6; background: #1b362b; }
+#nest-list option:is(:focus, :hover) { background: #304f31; }
+#nest-list option:checked { color: var(--lime); }
 :is(#desk, #trade-body, .live-info) select:is(:hover, :focus-visible),
 #nest-list:is(:hover, :focus-visible),
 #desk input:focus-visible {
@@ -54,6 +63,7 @@ select option {
     margin-block: 5px;
     max-height: min(45dvh, 22rem);
   }
+  #nest-list::picker(select) { background: #1b362b; border-color: #94bfa44f; }
   select option {
     border-radius: 10px;
     padding: 11px 14px;
@@ -610,18 +620,6 @@ select option {
   left:calc(50% + var(--label-offset, 0px));
   pointer-events:none;
   box-shadow:0 2px 9px #08140966;
-}
-#arena .hatchlings:not(.named) button:not([aria-pressed=true])::after {
-  content:'';
-  position:absolute;
-  top:87%;
-  left:calc(50% - 3px);
-  width:5px;
-  height:5px;
-  border-radius:50%;
-  border:1px solid #211703;
-  background:#e9ffc5;
-  box-shadow:0 0 6px #0a180c;
 }
 #arena .arena-targets button:focus-visible { outline:2px solid var(--lime); }
 #arena .arena-targets [aria-pressed=true] { z-index:2; }

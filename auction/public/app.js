@@ -1,5 +1,5 @@
 import { awards, trace } from './awards.mjs';
-import { guide } from './guide.mjs';
+import { guide, surpriseEgg } from './guide.mjs';
 import { desk } from './desk.mjs';
 import { showPortfolio, clearDrafts } from './portfolio.mjs';
 import { renderVote } from './referendum.mjs';
@@ -528,7 +528,7 @@ function navigate(id, replace = false) {
   history[replace ? 'replaceState' : 'pushState'](null, '', hash);
   render();
   window.scrollTo(0, 0);
-  $('league-title').focus({ preventScroll: true });
+  ($('portfolio-title') ?? $('league-title')).focus({ preventScroll: true });
 }
 window.addEventListener('hashchange', () => {
   if (state?.league) {
@@ -751,6 +751,16 @@ function renderLeague() {
     $('preparation').hidden === preparing;
   $('preparation').hidden = !preparing;
   $('league').classList.toggle('preparing', preparing);
+  if (changed) {
+    // Keep the primary scene and navigation together. The vote is still open during preparation.
+    (viewing || seat ? $('vault') : $('seats')).after($('referendum'));
+    if (preparing && seat) $('preparation').prepend($('league-nav'));
+    else $('league-title').after($('league-nav'));
+    if (personal) $('creature').after($('performance'));
+    else $('league-tools').after($('performance'));
+  }
+  $('vote-link').hidden = !preparing || !seat || !state.league.vote;
+  $('vote-link').onclick = () => $('referendum').scrollIntoView({ block: 'center' });
   if (state.league.vote?.cap && $('confirm-reveal') && modal.open) modal.close();
   renderVote(state, seat, (seal, status) => run(async () => {
     try {
@@ -848,7 +858,7 @@ function renderLeague() {
     }
   }), body=>request('perp-quote',body), state.guided);
   if (seat && !personal) {
-    portrait(
+    if (!preparing) portrait(
       $('seat-card'),
       board.find((row) => row.id === seat.id),
       false,
@@ -935,8 +945,13 @@ function render() {
   $('auction-hero').hidden = !!results || clearing;
   $('catalogue').hidden = !!results;
   $('brand').href = results ? '#standings' : '#top';
-  // Keep the restart controls above a long standings table after settlement.
-  if (results && $('league').previousElementSibling !== $('sandbox')) $('league').before($('sandbox'));
+  // Keep restart controls within reach on the long standings page.
+  if (results) {
+    const below = state.guided && location.hash !== '#standings';
+    const league = $('league');
+    if (below && league.nextElementSibling !== $('sandbox')) league.after($('sandbox'));
+    if (!below && league.previousElementSibling !== $('sandbox')) league.before($('sandbox'));
+  }
   for (const node of document.querySelectorAll('.season-id')) node.textContent = 'Season ' + state.room.slice(0,6).toUpperCase();
   $('mode').textContent = state.guided ? 'Guided demo · Simulated SOL · Time paused between moves' :
     'Simulated SOL · ' +
@@ -990,7 +1005,7 @@ function render() {
     $('grid').replaceChildren();
     message('notice');
     if (!state.canceled) renderLeague();
-    guide(state, selectEgg, fastForward);
+    guide(state, pickSurprise, fastForward);
     return;
   }
   document.title = 'The first clutch · Komodo League';
@@ -1000,7 +1015,7 @@ function render() {
   $('mine').textContent = 'My bids · ' + mine.length;
   $('title').textContent = filter ? 'My bids' : clearing ? 'The first clutch' : 'All eggs';
   if (clearing && $('clearing').hidden) setClearing(true);
-  guide(state, selectEgg, fastForward);
+  guide(state, pickSurprise, fastForward);
   $('all').setAttribute('aria-pressed', String(!filter));
   $('filter').setAttribute('aria-pressed', String(filter));
   let info = mine.length ? 'Bid sealed. Your bids settle automatically when bidding closes.' : '';
@@ -1300,6 +1315,14 @@ $('close-bid').onclick = () => closeBidPanel(true);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !picker.open() && !modal.open && !bidPanel.hidden) closeBidPanel(true);
 });
+
+function pickSurprise() {
+  if (busy || !state.guided || state.mine.length || state.results) return;
+  const id = surpriseEgg(state.eggs, selectedEgg);
+  if (id === undefined) return;
+  if (filter) showMine(false);
+  selectEgg(id);
+}
 
 function selectEgg(id) {
   if (id === selectedEgg) return closeBidPanel(true);
@@ -1625,6 +1648,7 @@ async function openScene(cpu=false) {
   $('nest-message').hidden=false;
   $('nest-home').hidden=$('nest-recovery').hidden=$('nest-hint').hidden=true;
   $('nest-mode').textContent='';
+  $('nest-clock-label').hidden=state.guided;
   $('nest-clock').textContent=$('timer').textContent;
   $('nest-status').textContent='Preparing the clearing…';
   function failed(reason) {

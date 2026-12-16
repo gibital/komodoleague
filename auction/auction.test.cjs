@@ -6,6 +6,31 @@ const catalog = require('./review/catalog.js');
 const { Pool, TICK } = require('./chain.cjs');
 const { createServer, Room } = require('./server.cjs');
 const { bidPresets, parseTicks, seal } = require('./public/seal.mjs');
+const { drawEgg } = require('./public/guide.mjs');
+
+test('guided surprises cycle through the whole clutch across replays without repeating at the boundary', () => {
+  const eggs = Array.from({length:30}, (_, id) => ({id}));
+  let draw;
+  for (let round = 0; round < 3; round++) {
+    const seen = new Set();
+    for (let i = 0; i < eggs.length; i++) {
+      const previous = draw?.last;
+      // A replay starts with no open egg, but still remembers earlier previews.
+      draw = drawEgg(eggs, i ? previous : undefined, draw, () => round % 2 ? .999 : 0);
+      assert.notEqual(draw.last, previous);
+      seen.add(draw.last);
+    }
+    assert.deepEqual(seen, new Set(eggs.map(egg => egg.id)));
+  }
+});
+
+test('guided surprises exclude the open egg and ignore stale choices', () => {
+  const eggs = [{id:5}, {id:9}, {id:12}];
+  assert.equal(drawEgg(eggs, 5, {remaining:[5, 92]}, () => 0).last, 9);
+  assert.equal(drawEgg(eggs, 9, null, () => .999).last, 12);
+  assert.equal(drawEgg([{id:5}], 5), null);
+  assert.equal(drawEgg([], undefined), null);
+});
 
 test('first bid shortcuts use format defaults until this bidder has a readable receipt', () => {
   for (const format of ['sprint','beta']) {

@@ -91,7 +91,7 @@ export function trace(seat, league) {
   root.innerHTML=`<div><span class="label">Portfolio · #${entry.rank}</span><strong>${percent(entry.returnPpm)}</strong></div>
     <svg viewBox="0 0 300 52" role="img" aria-label="Return since hatch, daily through hour ${league.hour}">
       <path d="M0 ${y(0)}h300" stroke="#a4b99f" stroke-dasharray="3 4"/>
-      <polyline points="${points}" fill="none" stroke="${entry.returnPpm<0?'#ae5837':'#257045'}" stroke-width="2.5"/>
+      <polyline points="${points}" fill="none" class="${entry.returnPpm < 0 ? 'loss' : 'gain'}" stroke-width="2.5"/>
       <circle cx="${x(values.length-1)}" cy="${y(values.at(-1))}" r="3" fill="#11291d"/>
     </svg><div><span class="label">Growth · ${entry.growth.toFixed(1)}%</span>
     <strong>${entry.growth<50?'Hatchling':entry.growth<100?'Juvenile':'Adult'}</strong></div>

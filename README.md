@@ -16,11 +16,11 @@ To use your own public address, choose **Connect wallet** before your first bid.
 
 Follow the guide at the top of the page. The clock pauses between moves.
 
-1. **Win Pumice.** Choose **Pick Pumice** and keep the suggested **50 SOL**. Select **Review bid** → **Seal 50.0 SOL bid**, then **Close bidding** → **Close and settle**. Settlement can take about a minute. If you bid less and lost, select **New auction**.
+1. **Win an egg.** Pick any egg in the clearing or select **Surprise me** to preview a random one. You can shuffle again before bidding. Keep the suggested **50 SOL**. Select **Review bid** → **Seal 50.0 SOL bid**, then **Close bidding** → **Close and settle**. Settlement can take about a minute. If you bid less and lost, select **New auction**.
 
-2. **Choose your coins.** Check your starting balance. **Save starter mix** allocates 50% to SOL, 30% to USDC and 20% to SKR. To build your own mix, compare liquidity and volatility, adjust the weights to 100% and select **Save portfolio**.
+2. **Choose your coins.** Check your starting balance. **Save starter mix** allocates 50% to SOL, 30% to USDC and 20% to SKR. Try **9 coins** or **Full set** for a 30-coin mix if your balance allows it. Select an empty slot to pick a market, or a coin name to see its CoinGecko data. Select a filled slot to open **Allocation**. Use **Lock** to keep a percentage fixed across edits and presets. Keep two coins unlocked to rebalance, then select **Save portfolio**.
 
-3. **Vote and hatch.** Vote on the league’s leverage limit or abstain. Select **Reveal vote** → **Close voting and reveal**. Check your saved allocation one last time, then select **Hatch Pumice** → **Lock portfolios and hatch**. Your coin list is now fixed for 30 trading days.
+3. **Vote and hatch.** Vote on the league’s leverage limit or abstain. Select **Reveal vote** → **Close voting and reveal**. Check your saved allocation one last time, then select the **Hatch** button with your Komodo’s name and confirm **Lock portfolios and hatch**. Your coin list is now fixed for 30 trading days.
 
 4. **Set a strategy.** Select **Choose strategy** → **Build SOL daily** → **Activate rule**. This buys SOL with 10% of your available USDC once a day for up to seven purchases. You can also trade manually under **Trade** → **Spot**.
 

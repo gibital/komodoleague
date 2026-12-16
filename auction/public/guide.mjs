@@ -1,6 +1,36 @@
 const $ = id => document.getElementById(id);
 const scroll = el => el.scrollIntoView({block:'center',behavior:'smooth'});
 const click = id => () => $(id).click();
+
+// Keep the tour varied across replays in this tab. Draw only on a button
+// press, independently of the simulated rivals, the wallet and bid amounts.
+const drawKey = 'komodo:demo-draw';
+let memory;
+export function drawEgg(eggs, current, previous = {}, random = Math.random) {
+  const ids = eggs.map(egg => egg.id);
+  const remaining = new Set(Array.isArray(previous?.remaining) ? previous.remaining : []);
+  let pool = ids.filter(id => remaining.has(id));
+  if (!pool.some(id => id !== current)) pool = ids;
+  const choices = pool.filter(id => id !== current);
+  if (!choices.length) return null;
+  // Avoid repeating the final egg when starting a new shuffle.
+  const fresh = choices.filter(id => id !== previous?.last);
+  const candidates = fresh.length ? fresh : choices;
+  const last = candidates[Math.floor(random() * candidates.length)];
+  return { last, remaining: pool.filter(id => id !== last) };
+}
+
+export function surpriseEgg(eggs, current) {
+  if (!memory) {
+    try { memory = JSON.parse(sessionStorage.getItem(drawKey)); } catch { /* Memory only. */ }
+  }
+  const draw = drawEgg(eggs, current, memory);
+  if (!draw) return;
+  memory = draw;
+  try { sessionStorage.setItem(drawKey, JSON.stringify(draw)); } catch { /* Memory only. */ }
+  return draw.last;
+}
+
 export function guide(state, pick, jump) {
   const bar=$('guide'), next=$('guide-next');
   bar.hidden=!state.guided;
@@ -10,16 +40,18 @@ export function guide(state, pick, jump) {
   $('new').href='/demo';
   $('next-day').hidden=true;
   const stage=(n,label,text,action,fn)=>{
-    $('guide-stage').textContent='Guided season   /   '+n+' of 6   ·   '+label;
+    $('guide-stage').textContent='Guided season   /   '+n+' of 6   ·   '+label+'   ·   Simulated SOL';
     $('guide-text').textContent=text;
-    next.textContent=action;
+    $('guide-action').textContent = action;
     next.onclick=fn;
   };
   const {league,mine}=state;
+  const choosing = !league && !mine.length;
+  next.querySelector('svg').toggleAttribute('hidden', !choosing);
   const won=mine.find(r=>r.outcome==='won');
   const seat=mine.find(r=>r.vault && r.holdings);
   if (!league) {
-    if (!mine.length) return stage(1,'Blind auction','Pick any egg. The suggested 50 simulated SOL is enough to win against this field. No wallet needed.','Pick Pumice',()=>pick(0));
+    if (!mine.length) return stage(1,'Blind auction','Choose any egg or let us pick one. The suggested 50 SOL wins a seat in this demo. No wallet needed.','Surprise me',pick);
     return stage(1,'Bid sealed','Your bid is locked. Settle all 30 auctions to see who won.','Close bidding',click('advance'));
   }
   if (state.linked && !state.solo) return stage(2,'Wallet sign-in','Reconnect the wallet you bid with to open your seats.','Connect wallet',click('wallet'));
@@ -30,7 +62,15 @@ export function guide(state, pick, jump) {
   const name=state.eggs[seat.id].name;
   if (league.preparing) {
     if (!$('builder')) return stage(2,'Portfolio','Choose the coins you can trade this season.','Choose coins',()=>location.hash='vault-'+seat.id);
-    if(!seat.revision && league.vote?.key) return stage(2,'Portfolio','Customize your allocation or save a starter mix of 50% SOL, 30% USDC and 20% SKR.','Save starter mix',click('starter-mix'));
+    if (!seat.revision && league.vote?.key) {
+      const custom = () => $('builder').dataset.custom === 'true';
+      return stage(2, 'Portfolio', 'Choose a mix or build your own. Save it before hatching.',
+        custom() ? 'Review allocation' : 'Save starter mix', () => {
+          if (custom()) return $('review-allocation').click();
+          $('mixes').firstElementChild.click();
+          $('save-plan').click();
+        });
+    }
     if (league.vote?.key) return stage(3,'Leverage vote','Vote below or abstain. Reveal the league cap when you’re ready.','Reveal vote',click('reveal'));
     return stage(3,'Hatching','The league cap is '+league.vote.cap+'×. Hatching locks the saved coins for 30 days.','Hatch '+name,click('hatch'));
   }

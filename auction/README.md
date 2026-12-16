@@ -2,7 +2,7 @@
 
 ## Play a guided season
 
-[Open the demo](https://komodo-league-production.up.railway.app/demo) or visit [the local demo](http://127.0.0.1:4207/demo) after setup. The guide pauses the clock and supplies a repeatable field of rivals. Bid 50 simulated SOL on Pumice, close bidding, save the starter mix, vote on leverage and hatch. Activate a trading rule, advance twice by seven days, visit the habitat or clearing and finish the season. Guided rooms expire after two hours and the hosted service can lose them on restart. Save portraits before leaving.
+[Open the demo](https://komodo-league-production.up.railway.app/demo) or visit [the local demo](http://127.0.0.1:4207/demo) after setup. The guide pauses the clock and supplies a repeatable field of rivals. Pick an egg or use **Surprise me** for a random preview. Bid 50 simulated SOL, close bidding, save the starter mix, vote on leverage and hatch. Activate a trading rule, advance twice by seven days, visit the habitat or clearing and finish the season. Guided rooms expire after two hours and the hosted service can lose them on restart. Save portraits before leaving.
 
 ## Run the rehearsal
 

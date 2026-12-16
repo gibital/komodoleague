@@ -2,13 +2,18 @@
   display: none;
 }
 #nest-wrap {
-  width: min(96%, 1580px);
+  width: 100%;
 }
 #catalogue.in-clearing {
-  padding: 16px 0 20px;
+  padding: 12px 0 0;
+  color: var(--paper);
+  background: radial-gradient(ellipse at 78% 20%, #234434, #0c2019 72%);
 }
 .in-clearing .heading {
-  margin: 0 0 14px;
+  margin: 0 auto 12px;
+  width: min(94%,1560px);
+  --ink: var(--lime);
+  --muted: #d6e3d2;
 }
 .in-clearing .heading h2 {
   font-size: clamp(32px, 3.6vw, 54px);
@@ -18,7 +23,7 @@
   min-width: 0;
   background: #10241a;
   color: var(--paper);
-  border-radius: 20px;
+  border-radius: 0;
   overflow: hidden;
 }
 #nest-stage {
@@ -113,22 +118,18 @@
 }
 #nest-controls button {
   min-width: 44px;
-  border-radius: 50%;
+  border-radius: 11px;
   font-size: 1.15rem;
-  background: #ffffff14;
+  border: 1px solid #94bfa44f;
+  background: #1b362b;
 }
 #nest-controls button:hover {
+  border-color: var(--lime);
   color: var(--lime);
 }
 #nest-list {
   min-width: 0;
-  min-height: 44px;
-  background: var(--paper);
-  border: 0;
-  color: var(--pine);
-  font: inherit;
-  border-radius: 10px;
-  padding: 0 10px;
+  color-scheme: dark;
 }
 #nest-instructions {
   margin-left: 10px;
@@ -172,8 +173,8 @@
   }
 }
 #nest-intro {
-  border-radius: 18px;
-  background: #e6ecdc;
+  background: transparent;
+  --muted: #c2d4c7;
   padding: clamp(20px, 2.4vw, 38px);
 }
 #nest-intro h3 {
@@ -190,6 +191,7 @@
 }
 #nest-prize {
   display: block;
+  color: var(--lime);
   font-size: 1.8rem;
 }
 .in-clearing .bid-cover {
@@ -202,16 +204,13 @@
   scroll-margin: 10px;
 }
 @media (min-width: 891px) {
-  .in-clearing #clearing {
-    position: sticky;
-    top: 10px;
-  }
+  .in-clearing #clearing { position: sticky; top: 0; }
   .in-clearing #auction-layout,
   .in-clearing #auction-layout.selecting {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(348px, 30vw, 422px);
     align-items: start;
-    gap: 16px;
+    gap: 0;
   }
 }
 @media (max-width: 1120px) {
@@ -255,9 +254,6 @@
   }
 }
 @media (max-width: 520px) {
-  #nest-wrap {
-    width: 94%;
-  }
   #nest-mode {
     display: none;
   }
@@ -274,4 +270,32 @@
   #nest-stamp .label {
     display: none;
   }
+}
+
+.in-clearing #ledger { width: 94%; margin-inline: auto; }
+.in-clearing #bid-panel {
+  top: 0;
+  border-radius: 0;
+  max-height: 100dvh;
+  color: var(--paper);
+  background: #122b21;
+  --rule: #ffffff36;
+  --muted: #bcd0c2;
+}
+.in-clearing #bid-panel button:focus-visible { outline: 2px solid #ffdf96; outline-offset: 4px; }
+.in-clearing #bid-panel .field { background: #081c16; border-color: #ffffff40; }
+.in-clearing #bid-panel .field:focus-within { box-shadow: 0 0 0 2px var(--lime); }
+.in-clearing .bid-presets button {
+  border-color: #a9caae40; background: #ffffff05; color: #e6ebde; font-variant-numeric: tabular-nums;
+}
+.in-clearing .bid-presets button:hover { border-color: var(--lime); }
+.in-clearing .bid-presets button[aria-pressed=true] {
+  color: #d5f49d; border-color: #b4e67a; background: #304f31; box-shadow: inset 0 0 0 2px #102b21;
+}
+.in-clearing #warning { color: #ffb6a4; }
+.in-clearing #boost-details .row:last-child { color: var(--lime); }
+.in-clearing :is(#invite,.winning-seat) { background: #203e2f; }
+.in-clearing .referral input { color: var(--paper); }
+@media (max-width: 890px) {
+  .in-clearing #bid-panel { max-height: none; margin: 0; }
 }

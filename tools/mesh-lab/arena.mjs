@@ -368,11 +368,6 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   return {
     update(board, chosen) {
       selected = chosen;
-      if (!podium)
-        cards.classList.toggle(
-          'hatchlings',
-          board.every((row) => row.growth < 35),
-        );
       const byId = new Map(board.map((row) => [row.id, row]));
       for (const [i, item] of items.entries()) {
         const row = byId.get(item.id);

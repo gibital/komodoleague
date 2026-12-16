@@ -50,7 +50,7 @@
       <div class="wrap"><div role="alert" id="error" hidden></div></div>
       <section id="wallet-claims" class="wrap" aria-label="Wallet receipts" hidden></section>
       <section id="guide" hidden><div class="wrap flex"><div><span class="label" id="guide-stage"></span><p id="guide-text"></p></div>
-        <button class="primary" id="guide-next"></button></div></section>
+        <button class="primary" id="guide-next"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M3 6h2.5c5 0 7 12 12 12H21m-3-3 3 3-3 3M3 18h2.5c2 0 3.5-1.8 5-4M14 9c1-1.7 2.2-3 3.5-3H21m-3-3 3 3-3 3"/></svg><span id="guide-action"></span></button></div></section>
       <section id="podium" class="wrap" hidden aria-label="Season awards"></section>
       <section id="league" hidden>
         <div class="league-head">
@@ -74,6 +74,7 @@
           <section id="preparation" hidden>
             <div><span class="label">All eggs hatch in</span><strong id="hatch-clock"></strong></div>
             <p id="hatch-note"></p>
+            <button id="vote-link" hidden>Leverage vote ↓</button>
             <button id="reveal" class="primary" hidden>Reveal vote now</button>
             <button id="hatch" class="primary" hidden>Start trading now</button>
           </section>
@@ -226,7 +227,7 @@
                 <canvas id="nest-sky" aria-hidden="true"></canvas>
                 <span id="nest-hint" hidden></span>
                 <div id="nest-stamp"><span class="label">Sealed auction · Simulated SOL</span>
-                  <span>Closes in <strong id="nest-clock"></strong></span></div>
+                  <span><span id="nest-clock-label">Closes in</span> <strong id="nest-clock"></strong></span></div>
                 <div id="nest-message" role="status">
                   <p id="nest-status">Preparing the clearing…</p>
                   <div id="nest-recovery" hidden>
