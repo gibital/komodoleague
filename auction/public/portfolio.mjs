@@ -1,5 +1,5 @@
 import { basisPoints, limits, opening, rebalance, distribute, unit } from './weights.mjs';
-import { item, markets, isStable } from './markets.mjs';
+import { dataCredit, item, markets, isStable } from './markets.mjs';
 
 const $ = id => document.getElementById(id);
 const cash = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -57,11 +57,11 @@ export function showPortfolio(state, seat, save) {
         <small id="filter-help"></small>
       </div>
       <div id="market-tabs" class="market-tabs"></div>
+      <div id="source"></div>
       <div id="candidates" tabindex="0" aria-label="Market data. Scroll horizontally for more columns">
         <table aria-label="Eligible coins"><thead><tr id="headings"></tr></thead><tbody id="market-body"></tbody></table>
         <p id="empty-markets" hidden>No matches. Adjust your filters or search.</p>
       </div>
-      <div id="source"></div>
       <dialog id="research" aria-label="Coin details"></dialog>
     </section>
     <section id="builder">
@@ -204,6 +204,7 @@ export function showPortfolio(state, seat, save) {
     $('profile-note').textContent = (swing == null ? '' : '7-day price range ' + swing.toFixed(1) +
       '% of the initial basket value, sampled every three hours. ') +
       'The egg glow reflects your allocation and historical price swings. This preview does not unlock a mutation.';
+    if (asOf && swing != null) $('profile-note').append(' ', dataCredit());
     $('allocated').textContent = percent(total) + '% allocated';
     $('selection-count').textContent = targets.length + ' / ' + Math.min(maximum,coins.length) + ' coins';
     $('drawer').textContent = 'Portfolio · ' + $('selection-count').textContent +

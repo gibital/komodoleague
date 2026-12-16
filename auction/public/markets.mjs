@@ -52,13 +52,21 @@ function chart(series, large = false) {
   svg.append(area, path);
   return svg;
 }
-function research(c) {
+export function dataCredit() {
+  const link = item('a', 'Powered by CoinGecko API', 'data-credit');
+  link.href = 'https://www.coingecko.com/en/api/';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+function research(c, asOf) {
   const panel = $('research');
   const head = item('div', '', 'flex');
   const close = item('button','Close ×','inline');
   close.onclick = () => panel.close();
   head.append(item('h3', c.name + ' · ' + c.symbol), close);
   panel.replaceChildren(head);
+  if (asOf) panel.append(dataCredit(), ' · ' + new Date(asOf).toLocaleDateString());
   if (c.groups?.length) panel.append(item('p', c.groups.join(' · ')));
   if (c.trend?.length) {
     const line = item('div', '', 'price-line');
@@ -163,11 +171,7 @@ export function markets(catalog, draft, toggle, blocked) {
   $('coin-search').oninput = e => { draft.search = e.target.value; browse(true); };
   const info = $('source');
   if (asOf) {
-    const link = item('a','CoinGecko ↗','inline');
-    link.href = 'https://www.coingecko.com/';
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    info.append(link,' · ' + new Date(asOf).toLocaleString() + ' · Simulated trading prices.');
+    info.append(dataCredit(), ' · Snapshot ' + new Date(asOf).toLocaleString() + ' · Trading prices are simulated.');
     const more = item('details','');
     more.append(item('summary','How coins qualify'));
     more.append(item('p',screening ?
@@ -257,7 +261,7 @@ export function markets(catalog, draft, toggle, blocked) {
       name.title = 'Inspect ' + c.name;
       if (c.token2022) name.insertBefore(item('span','Token-2022','stable-tag'),name.firstElementChild);
       if (isStable(c)) name.insertBefore(item('span','Stable','stable-tag'),name.firstElementChild);
-      name.onclick = () => research(c);
+      name.onclick = () => research(c, asOf);
       cell(name);
       for (const f of fields.slice(1)) {
         const value = c[f];

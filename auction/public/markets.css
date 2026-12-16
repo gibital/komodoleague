@@ -27,7 +27,8 @@
 .plan-header { flex-wrap: wrap; gap: 6px; }
 #market-browser h3 { margin: 0; font: 600 2.15rem/1 var(--serif); }
 #matches, #selection-count { color: var(--muted); }
-#source { font-size: .81rem; color: var(--muted); margin: 12px 0 0; }
+#source { font-size: .85rem; color: var(--muted); margin: 10px 0; line-height: 1.55; }
+.data-credit { color: var(--pine); font: 600 14px/1.5 sans-serif; text-decoration: underline; text-underline-offset: 3px; }
 #source summary { cursor: pointer; font-weight: 600; }
 .picker-tools { display: flex; gap: 8px; margin: 16px 0 10px; }
 .picker-tools input, .coin-weight input:not([type=range]), #trade-body select {

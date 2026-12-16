@@ -1,6 +1,6 @@
 # Komodo League
 
-**[Play a guided season](https://komodoleague.com/demo)** · [How to play](#your-first-season) · [Challenge rules](#challenge-rules) · [Run locally](auction/README.md#run-the-rehearsal)
+**[Play a guided season](https://komodoleague.com/demo)** · [How to play](#your-first-season) · [Challenge rules](#challenge-rules) · [Setup](#local-setup)
 
 Win one of 30 eggs at a blind auction. Choose a portfolio, hatch your Komodo and compete for the highest **percentage return over 30 trading days**. Your Komodo grows every hour, and your portfolio’s performance changes how fast it matures.
 
@@ -62,10 +62,46 @@ The leaderboard ranks **percentage return** at hour 720. A portfolio that grows 
 
 The prize pool receives 0.05 SOL per submission, half of each seat fee and any referral credits on losing bids. The top three distinct wallets split the pool with **70% for first place, 25% for second and 5% for third**. Each winner also receives a Metaplex Core NFT of their Komodo’s final form. All payouts and NFTs stay inside the simulation and have no cash value.
 
-## How the demo works
+## How CoinGecko API is used
 
-- **CoinGecko** supplies the market snapshot for coin selection. We screen Solana tokens for liquidity, volume and price history, then check Jupiter routes. The accelerated competition uses simulated hourly prices.
-- **Solana** powers the auction and trading vaults through two Anchor programs running in LiteSVM, a Solana simulator. Native zero-knowledge proofs verify encrypted bids. The [privacy notes](auction/PRIVACY.md) cover the operator’s role and separate research on Arcium and Helius Privacy Rings.
-- **3D evolution** blends each Komodo’s hatchling, juvenile and adult models using its [hourly performance history](auction/standings.cjs) and [growth curve](mobile/src/stageProgress.ts).
+The [market screener](auction/coins.cjs) matches Solana mint addresses from `/coins/list` with prices, market caps and seven-day price histories from `/coins/markets`. It checks token reserves and 24-hour volume through `/onchain/networks/solana/tokens/multi/{addresses}`. Tokens must also pass [two-way Jupiter route checks](auction/check-coins.cjs).
 
-[Local setup and tests](auction/README.md) · [Auction program](programs/komodo-auction/src/lib.rs) · [Vault program](programs/komodo-vault/src/lib.rs) · [Earlier Expo prototype notes](https://github.com/gibital/komodoleague/blob/3d54eb0382c6292b47c8a37e17d7ed6f5bf1e534/README.md#earlier-mobile-prototype)
+After you win an egg, open **Explore markets** and select a coin to inspect its chart. Filter by volatility or exclude stablecoins before locking your portfolio. This research uses a dated snapshot. The 720-hour competition uses [simulated prices](auction/prices.cjs) so you can replay the same season.
+
+Market research powered by [CoinGecko API](https://www.coingecko.com/en/api/).
+
+## How Solana is used
+
+Two Anchor programs run inside LiteSVM, a local Solana simulator. The [auction program](programs/komodo-auction/src/lib.rs) checks encrypted bids with Solana’s native proof verifier, holds escrow and splits the prizes. The [vault program](programs/komodo-vault/src/lib.rs) restricts spot swaps to the coins picked for each seat. The [season coordinator](auction/standings.cjs) calculates returns and the [trophy service](auction/trophies.cjs) mints and verifies Metaplex Core assets in the same simulation.
+
+No real funds move and no public-chain NFT is issued. The [privacy notes](auction/PRIVACY.md) explain the operator’s role, the separate Arcium prototype and the proposed use of Helius Privacy Rings.
+
+## What we built from 1 December 2026 onward
+
+The [first commit](https://github.com/gibital/komodoleague/commit/5105e96d1955d85e4fb4b87b7efab53e5d5bb9cd) on 2 December covered an Expo paper-trading prototype. During the hackathon we built the browser competition, including the sealed auction, market screener, per-egg vaults, automated trading, simulated perpetuals and final awards. We also built 30 individual 3D Komodos, each with three age models blended using an [hourly growth curve](mobile/src/stageProgress.ts), and a shared spectator clearing.
+
+## Local setup
+
+[Play the hosted demo](https://komodoleague.com/demo) without installing anything. To run your own copy on macOS or Linux, install Git, Node.js 24 with npm, Python 3.12–3.14 with venv, ImageMagick 7, Rust with rustup and the Solana CLI with `cargo build-sbf`. The initial setup needs internet access to download dependencies and verified program fixtures.
+
+```sh
+git clone https://github.com/gibital/komodoleague.git
+cd komodoleague
+cp -n .env.example .env
+npm ci --prefix tests/vault
+npm ci --prefix auction
+npm ci --prefix mobile
+npm ci --prefix tools/mesh-lab
+npm ci --prefix tools/winner-render
+rustup target add wasm32-wasip1
+npm --prefix auction run build
+npm --prefix auction run mpc:setup
+npm --prefix auction run fixtures
+npm --prefix auction start
+```
+
+Open [the local guided season](http://127.0.0.1:4207/demo) once the server starts. The first launch builds the 3D models from the included rigs. Run `npm --prefix auction test` to check the auction and season logic.
+
+**Optional market refresh.** The local game starts with a practice list if no snapshot exists. To populate the market charts, set `COINGECKO_API_KEY` and `COINGECKO_API_TIER` (`demo` or `pro`) in the ignored root `.env` using [the example](.env.example). Run `npm --prefix auction run coins` from the repository root, then start a new season. This uses API credits and checks Jupiter routes. Keep credentials on the server.
+
+[Detailed setup and tests](auction/README.md) · [Earlier Expo prototype notes](https://github.com/gibital/komodoleague/blob/3d54eb0382c6292b47c8a37e17d7ed6f5bf1e534/README.md#earlier-mobile-prototype)
