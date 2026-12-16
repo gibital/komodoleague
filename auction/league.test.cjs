@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { generateKeyPairSync, sign } = require('node:crypto');
 const { getAddressDecoder } = require('@solana/kit');
-const { Room } = require('./server.cjs');
+const { Room, createServer } = require('./server.cjs');
 const { mark } = require('./standings.cjs');
 
 function signer() {
@@ -20,6 +20,45 @@ function login(room, user, wallet) {
   const { message } = room.handle(user, 'challenge', { address: wallet.address });
   return room.handle(user, 'verify', wallet.sign(message));
 }
+
+test('hosted demo allows optional owner login but rejects transaction signing', async t => {
+  const domain = 'komodoleague.com';
+  const server = createServer({domain,x:{}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  let cookie = '';
+  const post = (action,body,status=200) => new Promise((resolve,reject)=>{
+    const req = require('node:http').request({
+      hostname:'127.0.0.1',port:server.address().port,path:'/'+action,method:'POST',
+      headers:{host:domain,origin:'https://'+domain,cookie,'content-type':'application/json'},
+    }, res=>{
+      let raw = '';
+      res.on('data',chunk=>{raw+=chunk;});
+      res.on('end',()=>{
+        try {
+          assert.equal(res.statusCode,status,action);
+          cookie = res.headers['set-cookie'][0].split(';')[0];
+          resolve(JSON.parse(raw));
+        } catch (e) { reject(e); }
+      });
+    });
+    req.on('error',reject);
+    req.end(JSON.stringify(body));
+  });
+  const {room,guided,signed,identity} = await post('create',{});
+  assert.deepEqual([guided,signed,identity],[true,false,null]);
+  const wallet = signer();
+  const {message} = await post('challenge',{room,address:wallet.address});
+  assert.ok(message.startsWith(domain+' wants you to sign in'));
+  const verified = await post('verify',{room,...wallet.sign(message)});
+  assert.equal(verified.identity.address,wallet.address);
+  await post('verify',{room,...wallet.sign(message)},400);
+  for (const action of ['prepare-wallet','submit-wallet']) await post(action,{room},400);
+  assert.equal((await post('disconnect',{room})).identity,null);
+  await post('create',{format:'sprint',signed:true},400);
+  cookie = '';
+  await post('challenge',{room,address:wallet.address},400);
+});
 
 test('login challenges expire and bind the exact key, browser, room and origin', () => {
   let now = 100;

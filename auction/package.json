@@ -18,6 +18,7 @@
     "prover": "cargo build --locked --manifest-path prover/Cargo.toml --release && cargo build --locked --manifest-path prover/Cargo.toml --release --target wasm32-wasip1",
     "devnet": "node devnet.mjs",
     "preflight": "node preflight.mjs",
+    "operator:check": "node operator-check.mjs",
     "example": "node example.cjs",
     "prestart": "node ../tools/mesh-lab/review-build.mjs --game"
   },

@@ -39,32 +39,47 @@ for (const { name, sources } of catalog) {
     portraits.set('/portraits/' + stem + '.webp', join(__dirname, 'review', sources[index + 1]));
   }
 }
-const funded = 25000; // Disposable practice balance, in tenths. No per-bid collateral.
+const presets = {
+  sprint: { auction: 900, reveal: 60, selection: 300, trading: 2400, snapshot: 300 },
+  beta: { auction: DAY, reveal: 3600, selection: 6 * 3600, trading: 3 * DAY, snapshot: 6 * 3600 },
+};
 class Room {
   constructor({
     bots = true,
     guided = false,
     seconds = 900,
+    format,
+    signed = false,
     clock = now,
     draw,
     marketDir = market.defaultDirectory(),
   } = {}) {
+    const plan = format && presets[format];
+    if (format) check(Object.hasOwn(presets, format) && !guided, 'Unknown season format.');
+    if (plan) seconds = plan.auction;
+    check(!signed || Boolean(plan), 'A wallet rehearsal needs a timed season.');
+    this.signed = signed;
+    this.format = format;
     this.id = token();
     this.guided = guided;
     this.bots = bots;
     this.clock = clock;
     this.start = clock();
     this.close = this.start + seconds;
-    this.daySeconds = seconds < DAY ? 60 : DAY;
-    this.tradingStart = this.close + 3 * this.daySeconds;
+    this.daySeconds = plan ? plan.trading / 30 : seconds < DAY ? 60 : DAY;
+    this.snapshotSeconds = plan?.snapshot ?? this.daySeconds;
+    this.tradingStart = this.close + (plan?.selection ?? 3 * this.daySeconds);
     this.end = this.tradingStart + 30 * this.daySeconds;
     this.catalog = coinCatalog();
     this.started = false;
     this.offset = 0;
-    this.pool = new Pool(this.chainTime(this.close), this.chainTime(this.close) + 3600, this.start);
-    this.market = Boolean(marketDir);
-    if (this.market) market.installMarket(this.pool.vm, marketDir);
-    if (this.market && !this.pool.vm.getAccount(String(seats.WHIRLPOOL)).executable)
+    this.pool = plan
+      ? new Pool(this.close, this.close + plan.reveal, this.start,
+        { ...plan, id: this.id, tick: 1000000n, catalog: this.catalog })
+      : new Pool(this.chainTime(this.close), this.chainTime(this.close) + 3600, this.start, { id: this.id });
+    this.market = Boolean(plan || marketDir);
+    if (!plan && this.market) market.installMarket(this.pool.vm, marketDir);
+    if (!plan && this.market && !this.pool.vm.getAccount(String(seats.WHIRLPOOL)).executable)
       this.catalog.coins = this.catalog.coins.filter(coin => !coin.token2022);
     this.identity = new Identity();
     this.winners = new Map();
@@ -72,11 +87,14 @@ class Room {
     this.players = new Map();
     this.orders = new Map();
     this.invites = new Map();
-    this.snapshot = { asOf: null, collateral: null, daySeconds: this.daySeconds };
+    this.snapshot = { asOf: null, collateral: null, daySeconds: this.snapshotSeconds };
     this.checked = this.start;
     if (bots) this.rivals = new Rivals(eggs.length, seconds, draw);
   }
+  get interval() { return this.snapshotSeconds ?? this.daySeconds; }
+  get funded() { return this.format ? 45 : 25000; }
   chainTime(t) {
+    if (this.format) return Math.floor(t);
     return this.start + Math.floor(((t - this.start) * DAY) / this.daySeconds);
   }
   progress(time) {
@@ -120,8 +138,8 @@ class Room {
     }
     // An event right on a daily boundary belongs to the following day.
     // Replay missed days in order so polling frequency cannot change a snapshot.
-    while (time < this.close && this.checked + this.daySeconds <= time) {
-      const boundary = this.checked + this.daySeconds;
+    while (time < this.close && this.checked + this.interval <= time) {
+      const boundary = this.checked + this.interval;
       this.rivals?.playThrough(this, boundary - this.start - 1);
       this.pool.time(this.chainTime(boundary));
       // Prize snapshots never reset the contract's escrow contributor count.
@@ -160,13 +178,20 @@ class Room {
       let totalBid = 0,
         seatPrizeUnits = 0,
         losingBoostUnits = 0;
-      for (const bid of this.orders.values())
-        if (!bid.opened) {
+      // Signed rehearsals follow the real reveal cutoff, even after downtime.
+      let timedOut = false;
+      if (this.signed) {
+        this.pool.time(time);
+        timedOut = require('./settlement.cjs').resume(this.pool,this.orders.values(),time).timedOut;
+      } else {
+        for (const bid of this.orders.values()) {
+          if (bid.opened) continue;
           this.pool.open(bid);
           bid.opened = true;
         }
+      }
       for (const bid of this.orders.values()) {
-        if (!bid.settled) {
+        if (!this.signed && !bid.settled) {
           this.pool.settle(bid);
           bid.settled = true;
         }
@@ -189,13 +214,25 @@ class Room {
           runnerUp[bid.id] = Math.max(runnerUp[bid.id], r.max + credits / 4);
         }
       }
-      const participants = new Set([...this.orders.values()].map((b) => b.player));
+      const participants = new Set([...this.players.values(), ...[...this.orders.values()].map(b => b.player)]);
       for (const p of participants)
-        if (!p.withdrawn) {
+        if (!p.external && !p.withdrawn) {
           this.pool.withdraw(p);
           p.withdrawn = true;
         }
       const economics = this.pool.economics();
+      if (this.format && (!this.orders.size || this.pool.canceled())) {
+        this.canceled = true;
+        this.economics = { ...economics, developerUnits: 0, seatPrizeUnits: 0, losingBoostUnits: 0 };
+        this.results = results;
+        this.totalBid = totalBid;
+        const reason = timedOut ? 'The bid opening deadline passed.' : 'Fewer than three wallets won seats.';
+        this.awardNotice = reason + (this.signed
+          ? ' Season canceled. Connect your bidding wallet to claim your full deposit and fees.'
+          : ' The season was canceled and all deposits and fees were returned.');
+        this.finalLeague = { ...standings(this,time), preparing: false, hour:720 };
+        return time;
+      }
       if (economics.prizeUnits !== economics.submissions * 2 + losingBoostUnits + seatPrizeUnits)
         throw Error('Prize total does not match settled receipts.');
       this.economics = { ...economics, seatPrizeUnits, losingBoostUnits };
@@ -229,7 +266,8 @@ class Room {
       if (!economics.paid) throw Error('Unconfirmed prize transfer');
       const podium = top.map((row, i) => {
         const lamports = Number(this.pool.vm.getBalance(row.owner) - before[i]);
-        if (lamports !== economics.prizeUnits * [17500000,6250000,1250000][i])
+        const prize = BigInt(economics.prizeUnits * 2) * (this.pool.tick ?? 100000000n) / 8n;
+        if (BigInt(lamports) !== prize * [70n,25n,5n][i] / 100n)
           throw Error('Incorrect prize transfer');
         return { ...row, lamports, payout, name: eggs[row.id]?.name, bidder: this.results[row.id]?.winner };
       });
@@ -250,11 +288,15 @@ class Room {
       let target = auth.bound.get(key);
       if (!this.results) {
         check(
-          local && (!local.latest || target === session) && (!local.linked || local.linked === key),
+          local && (!local.latest || (target === session && local.linked === key)),
           'Use your original bidding wallet. Wallet selection locks at the first bid.',
         );
         check(!target || target === session, 'Continue bidding in the original browser.');
         target = session;
+        // Switch only after verifying the replacement. A rejected request
+        // leaves the original connection and its session intact.
+        if (local.external && local.linked !== key) require('./signing.cjs').bind(this,local,key);
+        if (local.linked && local.linked !== key) auth.bound.delete(local.linked);
         local.linked = key;
         auth.bound.set(key, target);
       }
@@ -272,6 +314,7 @@ class Room {
       if (local?.linked && !local.latest && !this.results) {
         auth.bound.delete(local.linked);
         delete local.linked;
+        if (local.external) delete local.publicKey;
       }
       action = 'state';
     }
@@ -296,6 +339,10 @@ class Room {
       economics: this.economics,
       podium: this.podium,
       guided: this.guided,
+      linked: Boolean(local?.linked),
+      format: this.format,
+      signed: this.signed,
+      canceled: this.canceled,
       awardNotice: this.awardNotice,
       exampleNote: this.exampleNote,
       phase: 'closed',
@@ -309,17 +356,39 @@ class Room {
       return publicView();
     }
     if (!this.players.has(user)) {
-      check(action === 'join' && this.players.size < 12, 'Open your auction again.');
+      check(action === 'join' && this.players.size < 30, 'Open your auction again.');
       const ref = body.ref ? this.invites.get(body.ref) : undefined;
       check(!body.ref || ref, 'This referral link is invalid for this auction.');
-      const p = this.pool.player();
+      const p = this.signed ? {external:true, target:ref && this.pool.address(ref.player,ref.id)} : this.pool.player();
       p.latest = null;
-      this.pool.fund(p, funded, ref);
+      if (!this.signed) this.pool.fund(p, this.funded, ref);
       this.players.set(user, p);
     }
     const player = this.players.get(user);
-    let preview;
-    if (action === 'retry-trophies') {
+    let preview, approval;
+    if (this.signed) {
+      if (action === 'prepare-wallet') {
+        const view = this.handle(session,'state');
+        return require('./signing.cjs').prepare(this,session,body.action,body.intent,view);
+      }
+      if (action === 'submit-wallet') {
+        approval = require('./signing.cjs').consume(this,session,body);
+        action = approval.action;
+        body = approval.body;
+      }
+      if (['bid','portfolio','withdraw','release'].includes(action))
+        check(approval, 'Review and sign this transaction in your wallet.');
+    }
+    const submit = () => {
+      player.signature = approval.submit();
+    };
+    if (action === 'withdraw' && approval) {
+      this.pool.atomic(submit);
+      player.withdrawn = true;
+    } else if (action === 'release' && approval) {
+      this.pool.atomic(submit);
+      (player.released ??= new Set()).add(body.id);
+    } else if (action === 'retry-trophies') {
       check(this.awardNotice && this.podium && !this.podium.some(r => r.nft), 'No trophies pending.');
       this.issueTrophies();
     } else if (action === 'hatch' || action === 'reveal') {
@@ -331,7 +400,7 @@ class Room {
       time = this.sync();
     } else if (action === 'forward') {
       check(this.results && this.started && !this.podium && this.players.size === 1 &&
-        this.players.has(user) && this.daySeconds === 60 && time < this.end, 'Only solo demos can skip trading time.');
+        this.players.has(user) && (this.daySeconds === 60 || this.format) && time < this.end, 'Only solo demos can skip trading time.');
       check([1, 24, 168, 720].includes(body.hours), 'Choose an available time jump.');
       const target = Math.min(720, seasonHour(this,time) + body.hours);
       this.offset += this.tradingStart + Math.ceil(target*this.daySeconds/24) - time;
@@ -358,7 +427,13 @@ class Room {
         check(!this.started && time < this.tradingStart, 'Coin selection has closed.');
         check(body.revision === (bid.revision ?? 0), 'Portfolio changed. Refresh before saving.');
         const markets=perps.validateMarkets(body.perpMarkets ?? perps.allowed(bid));
-        bid.symbols = portfolio.save(this, bid, body.allocations);
+        if (approval) {
+          bid.paper = this.pool.atomic(()=>{
+            submit();
+            return portfolio.paperBook(this,bid,null);
+          });
+          bid.symbols = bid.paper.positions.map(p=>p.symbol);
+        } else bid.symbols = portfolio.save(this, bid, body.allocations);
         bid.perpMarkets=markets;
         bid.revision = (bid.revision ?? 0) + 1;
       } else if (action === 'trade' || action === 'perp-quote') {
@@ -389,12 +464,12 @@ class Room {
           'Enter a positive amount.',
         );
         if (side === 'USDC') {
-          const vault = seats.inspect(this.pool, this.pool.address(player, bid.id));
+          const vault = portfolio.vault(this, bid);
           check(BigInt(amount) <= trading.available(bid, vault.positions[1].units), 'USDC reserved for perpetuals cannot be spent.');
         }
         let order;
         try {
-          order = market.quote(this.pool, bid, side, BigInt(amount), to,
+          order = portfolio.quote(this, bid, side, BigInt(amount), to,
             this.catalog ? seasonHour(this, time) : undefined);
         } catch {
           throw new Invalid(
@@ -427,21 +502,21 @@ class Room {
           'Preview the trade again.',
         );
         if (order.side === 'USDC') {
-          const vault = seats.inspect(this.pool, this.pool.address(player, bid.id));
+          const vault = portfolio.vault(this, bid);
           check(BigInt(order.amount) <= trading.available(bid, vault.positions[1].units), 'USDC reserved for perpetuals cannot be spent.');
         }
         player.order = null;
         beforeSwap(this, bid, time);
         try {
           // Reprice at execution while retaining the original preview minimum.
-          if (this.catalog) market.practiceRoute(this.pool, order.side, order.to, seasonHour(this, time));
+          if (this.catalog && !bid.paper) market.practiceRoute(this.pool, order.side, order.to, seasonHour(this, time));
           portfolio.fill(bid, portfolio.execute(this, bid, order.instruction, order.side, order.to, seasonHour(this, time)));
         } catch {
           throw new Invalid('The route changed. Preview the trade again.');
         }
       }
     } else if (action === 'day') {
-      const next = this.checked + this.daySeconds;
+      const next = this.checked + this.interval;
       check(
         this.rivals && this.players.size === 1 && !this.results && next < this.close,
         'Only solo seasons with simulated rivals can advance to another snapshot.',
@@ -475,7 +550,12 @@ class Room {
         check(previous === player.latest, 'Your balance changed. Refresh before bidding.');
         let bid;
         try {
-          bid = this.pool.lock(player, id, { range, validity, shares }, old);
+          if (approval) {
+            bid = this.pool.atomic(()=>{
+              submit();
+              return this.pool.lockReceipt(player,id,{shares},old);
+            });
+          } else bid = this.pool.lock(player,id,{range,validity,shares},old);
         } catch {
           throw new Invalid('Escrow could not verify this bid. Refresh before retrying.');
         }
@@ -501,7 +581,8 @@ class Room {
       }
       if (this.results) {
         Object.assign(receipt, this.pool.result(bid), { credits });
-        if (receipt.outcome === 'won') {
+        if (player.released?.has(id)) receipt.released = true;
+        if (receipt.outcome === 'won' && !receipt.released) {
           receipt.runnerUp = this.runnerUp[id] || null;
           if (!connected || connected.key !== this.results[id].winner) {
             delete receipt.vault;
@@ -509,11 +590,12 @@ class Room {
             mine.push(receipt);
             continue;
           }
-          const vault = seats.inspect(this.pool, this.pool.address(player, id));
+          const vault = portfolio.vault(this, bid);
           const symbols = bid.symbols ?? ['SOL', 'USDC'];
           receipt.holdings = Object.fromEntries(symbols.map((s, i) => [s, String(vault.positions[i].units)]));
           receipt.allocations = symbols.map((s, i) => [s, vault.weights[i]]);
           receipt.initial = String(vault.initial);
+          if (bid.paper) receipt.collateral = String(vault.collateral);
           receipt.revision = bid.revision ?? 0;
           receipt.perpMarkets = perps.allowed(bid);
           if (this.poll && !this.poll.result) receipt.vote = referendum.receipt(this, id);
@@ -534,7 +616,7 @@ class Room {
     return {
       room: this.id,
       eggs,
-      funded,
+      funded: this.funded,
       market: this.market,
       catalog: this.results && !this.started && this.market && mine.some(b => b.vault) ? this.catalog : undefined,
       feeTicks: 1,
@@ -544,12 +626,22 @@ class Room {
       economics: this.economics,
       podium: this.podium,
       guided: this.guided,
+      format: this.format,
+      signed: this.signed,
+      canceled: this.canceled,
       awardNotice: this.awardNotice,
       reader: this.pool.reader.reader,
       parties: this.pool.parties?.map((p) => p.public),
       latest: player.latest,
       season: hex(this.pool.season.toBuffer()),
-      owner: hex(player.publicKey.toBuffer()),
+      owner: player.publicKey && hex(player.publicKey.toBuffer()),
+      ...(this.signed ? {
+        host: String(this.pool.host.publicKey),
+        target: player.target?.toString(),
+        signature: player.signature,
+        refundable: Boolean(this.results && player.latest && !player.withdrawn),
+        releasable: Boolean(this.finalLeague && !this.canceled),
+      } : {}),
       identity,
       canPractice: canPractice(),
       linked: Boolean(player.linked),
@@ -558,12 +650,12 @@ class Room {
       time,
       close: this.close,
       canForward: Boolean(this.started && this.results && !this.podium && this.players.size === 1 &&
-        this.daySeconds === 60 && time < this.end),
+        (this.daySeconds === 60 || this.format) && time < this.end),
       canSkipDay: Boolean(
         this.rivals &&
           this.players.size === 1 &&
           !this.results &&
-          this.checked + this.daySeconds < this.close,
+          this.checked + this.interval < this.close,
       ),
       solo: this.players.size === 1,
       bots: this.bots,
@@ -594,11 +686,11 @@ function createServer(options = {}) {
   const allowedHosts = leagueHosts.has(domain) ? leagueHosts : new Set([domain]);
   const artCache = new Map();
   let renderQueue = Promise.resolve();
-  function portrait(row) {
+  function portrait(row, season) {
     if (!artCache.has(row.nft.address)) {
       const result = renderQueue.then(() => new Promise((resolve, reject) => {
         require('node:child_process').execFile(process.execPath,
-          [join(__dirname, '../tools/mesh-lab/trophy.mjs'), row.name.toLowerCase(), String(row.growth), String(row.rank)],
+          [join(__dirname, '../tools/mesh-lab/trophy.mjs'), row.name.toLowerCase(), String(row.growth), String(row.rank), season.slice(0, 6)],
           { encoding: 'buffer', timeout: 45000, maxBuffer: 5*1024*1024 }, (error, png) => {
             if (error) reject(error);
             else resolve(png);
@@ -622,7 +714,7 @@ function createServer(options = {}) {
       .filter((file) => types[extname(file)])
       .map((file) => '/' + file),
   );
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const send = (status, value) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(value));
@@ -665,7 +757,7 @@ function createServer(options = {}) {
           const row = rooms.get(trophy[1])?.podium?.[Number(trophy[2])-1];
           if (!row?.nft) return send(404, {error:'Award unavailable'});
           if (trophy[3] === 'json') return send(200, trophies.metadata(trophy[1], row));
-          const png = await portrait(row);
+          const png = await portrait(row, trophy[1]);
           res.writeHead(200, {'Content-Type':'image/png','Cache-Control':'private, max-age=3600'});
           return res.end(png);
         }
@@ -720,28 +812,49 @@ function createServer(options = {}) {
       const body = JSON.parse(raw);
       check(body && typeof body === 'object', 'Invalid request.');
       const user = session || token();
-      res.setHeader('Set-Cookie', 'kl=' + user + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400' + (domain ? '; Secure' : ''));
+      res.setHeader('Set-Cookie', 'kl=' + user + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + (domain ? '86400; Secure' : '2592000'));
       let action = req.url.slice(1),
         room = rooms.get(body.room);
+      if (!domain && action === 'seasons') {
+        // Never enumerate other players' private invitations or wallet links.
+        const seasons = [];
+        for (const r of rooms.values()) {
+          if (r.guided || (!r.players.has(user) && !r.identity.current(user, clock()))) continue;
+          const time = (r.guided ? r.start : clock()) + r.offset;
+          const phase = r.canceled ? 'Canceled' : time < r.close ? 'Bidding' :
+            time < r.tradingStart ? 'Choosing coins' : time < r.end ? 'Trading' : 'Finished';
+          seasons.push({ id:r.id, phase, format:r.signed ? 'Wallet · '+r.format : r.format === 'sprint' ? 'One hour' : r.format === 'beta' ? 'Beta rehearsal' : 'Practice',
+            started:r.start });
+        }
+        return send(200, { seasons: seasons.sort((a,b)=>b.started-a.started) });
+      }
       const creating = action === 'create';
       if (creating) {
-        for (const [id, existing] of rooms)
+        for (const [id, existing] of rooms) {
+          // Keep local history until space is needed. Never evict a running season.
+          if (!domain && rooms.size < 32) break;
           if (existing.guided ? existing.start < clock() - 7200 : existing.end - existing.offset < clock() - 3600) {
             if (store) store.remove(id);
             else rooms.delete(id);
           }
+        }
         check(rooms.size < 32, 'All local season slots are in use. Try again when older rehearsals expire.');
         const guided = Boolean(domain) || body.guided === true;
         let seed = 1456;
         const draw = n => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) % n;
-        room = new Room({ ...options, guided, bots: guided || body.bots !== false, ...(guided && { draw }) });
+        if (body.format != null) check(!guided && typeof body.format === 'string' && Object.hasOwn(presets,body.format), 'Unknown season format.');
+        check(body.signed == null || (!domain && typeof body.signed === 'boolean'), 'Wallet rehearsals are local only.');
+        room = new Room({ ...options, guided, signed:body.signed, format:body.format, bots: guided || body.bots !== false, ...(guided && { draw }) });
         action = 'join';
       }
       if (!room) return send(404, { error: 'This local auction has expired. Start a new auction.' });
       if (room.guided && !creating && !room.players.has(user) && !room.results)
         throw new Invalid('This guided season is private. Start your own guided demo.');
       if (domain) {
-        check(['join','state','advance','bid','practice','disconnect','portfolio','vote','reveal','hatch','trade',
+        // Optional message sign-in for the demo owner. No wallet transaction routes.
+        if (action === 'challenge' || action === 'verify')
+          check(room.players.has(user), 'Sign in from your own demo.');
+        check(['join','state','advance','bid','practice','challenge','verify','disconnect','portfolio','vote','reveal','hatch','trade',
           'quote','swap','forward','retry-trophies'].includes(action), 'Only practice actions are available here.');
         if (action === 'bid') check(room.orders.size < 5, 'Use a new demo to bid again.');
       }
@@ -767,21 +880,32 @@ function createServer(options = {}) {
       // Save mutations and clock-driven auction changes, not every poll.
       const cursor = room.rivals?.cursor, checked = room.checked, closed = !!room.results, started = room.started;
       const priorPoll = room.poll, priorHour = room.tradeHour, priorFinal = room.finalLeague;
+      const clockChanged = () => priorFinal !== room.finalLeague || priorHour !== room.tradeHour ||
+        priorPoll !== room.poll || cursor !== room.rivals?.cursor || checked !== room.checked ||
+        closed !== !!room.results || started !== room.started;
+      const persist = () => {
+        if (!store) return;
+        try { store.save(room); }
+        catch (error) {
+          if (!creating) store.reload(room.id);
+          throw error;
+        }
+      };
       let result;
       try {
         result = room.handle(user, action, body, origin, options.quoteTransport);
-        if(action==='perp-quote'){
-          if(priorFinal !== room.finalLeague || priorHour!==room.tradeHour)store?.save(room);
-          return send(200,await result);
-        }
       } catch (error) {
         // A late vote can be the first request to trigger the reveal.
-        if (priorFinal !== room.finalLeague || priorHour !== room.tradeHour || (priorPoll !== room.poll && room.poll?.result)) store?.save(room);
+        if (clockChanged()) persist();
         throw error;
       }
-      if (priorFinal !== room.finalLeague || priorHour !== room.tradeHour || disconnectX || !['state', 'quote', 'challenge', 'practice'].includes(action) ||
-          priorPoll !== room.poll || cursor !== room.rivals?.cursor || checked !== room.checked || closed !== !!room.results || started !== room.started)
-        store?.save(room);
+      if (action === 'prepare-wallet' || action === 'perp-quote') {
+        // Save elapsed deadlines before yielding to the wallet or price service.
+        try { if (clockChanged()) persist(); }
+        catch (error) { await Promise.resolve(result).catch(()=>{}); throw error; }
+        return send(200,await result);
+      }
+      if (clockChanged() || disconnectX || !['state','quote','challenge','practice'].includes(action)) persist();
       if (creating) rooms.set(room.id, room);
       // During selection the discovery snapshot is immutable for this season.
       if (action === 'state' && result.catalog && body.knownCatalog === room.id) {
@@ -795,6 +919,13 @@ function createServer(options = {}) {
       send(500, { error: 'Local escrow unavailable. Refresh to check your bid.' });
     }
   });
+  if (store && !domain) {
+    const {startOperator} = require('./operator.cjs');
+    let stop;
+    server.on('listening',()=>{ stop = startOperator(store,clock,options.operatorInterval); });
+    server.on('close',()=>stop?.());
+  }
+  return server;
 }
 if (require.main === module) {
   const domain = process.env.KOMODO_DEMO_DOMAIN || process.env.RAILWAY_PUBLIC_DOMAIN;

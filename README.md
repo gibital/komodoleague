@@ -6,6 +6,8 @@ Win one of 30 eggs at a blind auction. Choose a portfolio, hatch your Komodo and
 
 **No signup, wallet connection or deposit required.** All SOL in the demo is simulated. The demo supplies a practice wallet and simulated rivals. You control the clock, so you can play a season in minutes.
 
+To use your own public address, choose **Connect wallet** before your first bid. The demo asks you to sign a login message only. If you win, your address appears in the results. You can reconnect from the same browser to manage your seats.
+
 | Pick an egg in the clearing | Meet Pumice in his habitat |
 | :---: | :---: |
 | [![Pumice selected in the jungle auction with a 50 SOL practice bid](docs/gameplay/auction.jpg)](https://komodoleague.com/demo) | [![Pumice at 70% growth on the Black Headland coast](docs/gameplay/pumice.jpg)](docs/gameplay/pumice.jpg) |

@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/league.css" />
     <link rel="stylesheet" href="/coast/habitat.css" />
     <link rel="stylesheet" href="/season.css" />
+    <link rel="stylesheet" href="/wallet.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -20,20 +21,34 @@
         <a href="#top" class="brand" id="brand"
           ><img src="/art/mark.png" width="40" height="36" alt="" />Komodo League</a
         >
+        <button id="seasons" aria-expanded="false" aria-controls="season-panel" hidden>My seasons ▾</button>
         <div class="tools">
           <button id="rules">How it works</button><button class="outline" id="mine">My bids · 0</button>
-          <button id="wallet" class="primary" aria-expanded="false" aria-controls="wallet-panel" hidden>
+          <button id="wallet" class="primary" aria-haspopup="dialog" aria-expanded="false" aria-controls="wallet-panel" hidden>
             Connect wallet
           </button>
         </div>
       </div>
-      <div id="wallet-panel" class="wrap" hidden>
-        <p id="wallet-hint"></p>
-        <div class="tools" id="wallet-options"></div>
-      </div>
+      <nav id="season-panel" class="wrap" aria-label="My seasons" hidden>
+        <div class="season-heading"><h2>My seasons</h2><span>Local rehearsals · No network transactions</span></div>
+        <div id="season-list" aria-live="polite"></div>
+        <div class="season-create">
+          <a href="/?format=sprint&amp;wallet=sign"><strong>＋ Wallet sprint</strong>Sign local transactions · 1 hour · No network funds</a>
+          <a href="/?format=sprint"><strong>＋ One-hour sprint</strong>15 min bidding · 5 min selection · 40 min trading</a>
+          <a href="/?format=beta"><strong>＋ Beta rehearsal</strong>24 h bidding · 6 h selection · 72 h trading</a>
+        </div>
+      </nav>
     </header>
+    <dialog id="wallet-panel" aria-labelledby="wallet-title" aria-describedby="wallet-hint">
+      <div class="wallet-content">
+        <button type="button" id="wallet-close" aria-label="Close wallet dialog">×</button>
+        <div id="wallet-body"></div>
+      </div>
+    </dialog>
+    <div id="wallet-feedback" role="status" hidden></div>
     <main id="top">
       <div class="wrap"><div role="alert" id="error" hidden></div></div>
+      <section id="wallet-claims" class="wrap" aria-label="Wallet receipts" hidden></section>
       <section id="guide" hidden><div class="wrap flex"><div><span class="label" id="guide-stage"></span><p id="guide-text"></p></div>
         <button class="primary" id="guide-next"></button></div></section>
       <section id="podium" class="wrap" hidden aria-label="Season awards"></section>
@@ -149,7 +164,7 @@
           </div>
           <p class="league-note">
             Returns compare each portfolio’s current USDC value with its starting value at 150 USDC per
-            SOL. Every selected coin uses a simulated hourly price. One minute represents a day.
+            SOL. Every selected coin uses a simulated hourly price. <span id="speed">One minute represents a day.</span>
             Select a Komodo to see its auction receipt and live 3D model.
           </p>
         </div>

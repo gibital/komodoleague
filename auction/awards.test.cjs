@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { existsSync, mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { example } = require('./example.cjs');
-const { Room } = require('./server.cjs');
+const { Room, createServer } = require('./server.cjs');
 const { rehearsalStore } = require('./rehearsal-store.cjs');
 const { program, metadata } = require('./trophies.cjs');
 const { OrthographicCamera, Vector3 } = require('../mobile/node_modules/three');
@@ -49,4 +49,28 @@ test('season end pays each qualifying wallet once and preserves its Core trophy 
   }
   assert.throws(() => saved.issueTrophies(), /Invalid trophy request/);
   assert.throws(() => saved.award([], clock()), /Prize unavailable/);
+
+  const built = podium.every(row => existsSync(join(__dirname, 'review/build', row.name.toLowerCase() + '.js')));
+  await t.test('the minted URIs resolve to the winning Komodos and their downloadable portraits', {
+    skip: built ? false : 'Run the game build to generate the rigs',
+  }, async t => {
+    const server = createServer({ directory, clock });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const sharp = require('sharp');
+    for (const row of saved.podium) {
+      const asset = await (await fetch(origin + row.nft.uri)).json();
+      assert.equal(asset.receipt.asset, row.nft.address);
+      assert.equal(asset.image, '/awards/' + room.id + '/' + row.rank + '.png');
+      const traits = Object.fromEntries(asset.attributes.map(a => [a.trait_type, a.value]));
+      assert.equal(traits.Komodo, row.name);
+      assert.equal(traits['Growth (%)'], row.growth);
+      const response = await fetch(origin + asset.image);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'image/png');
+      const { width, height, format } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+      assert.deepEqual([width, height, format], [900, 900, 'png']);
+    }
+  });
 });

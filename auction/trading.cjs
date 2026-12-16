@@ -1,16 +1,15 @@
-// Paper derivatives live in the rehearsal coordinator. Spot fills still go
-// through the seat's Jupiter adapter. Cash, fees and prices are micro-USDC.
+// The coordinator simulates derivatives. Spot orders use the paper ledger
+// or the practice Jupiter adapter. Cash, fees and prices are micro-USDC.
 const { check } = require('./identity.cjs');
 const { mark } = require('./prices.cjs');
-const { pairs, execute, fill } = require('./portfolio.cjs');
-const seats = require('./seats.cjs');
-const market = require('./market.cjs');
+const { pairs, execute, fill, vault, quote: spotQuote } = require('./portfolio.cjs');
+
 const perps = require('./perps.cjs');
 const { randomUUID } = require('node:crypto');
 // Deliberately ephemeral. Never serialize a pending quote in a room snapshot.
 const pending = new WeakMap();
 
-const vault = (room, bid) => seats.inspect(room.pool, room.pool.address(bid.player, bid.id));
+
 const cash = (bid) => bid.cash ?? 0n;
 const margin = (bid) => bid.position?.margin ?? 0n;
 function available(bid, balance) {
@@ -236,7 +235,7 @@ function settleHour(room, bid, hour) {
     const free = rule.side === 'USDC' ? available(bid, units) : units;
     const amount = (free * BigInt(rule.percent)) / 100n;
     try {
-      const order = market.quote(room.pool, bid, rule.side, amount, rule.to, hour);
+      const order = spotQuote(room, bid, rule.side, amount, rule.to, hour);
       fill(bid, execute(room, bid, order.instruction, rule.side, rule.to, hour));
       rule.runs--;
       record(bid, hour, 'Rule ' + rule.id + ' · ' + rule.percent + '% ' + rule.side + ' → ' + rule.to);

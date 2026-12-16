@@ -14,7 +14,7 @@ const copy = (path, target = path) => {
 for(const folder of ['auction','tests/vault','tools/winner-render'])
   for (const file of ['package.json','package-lock.json']) copy(folder+'/'+file);
 for (const component of ['chain','coins','identity','jupiter-fixtures','jupiter','market','perps','portfolio',
-  'prices','proof','referendum','rehearsal-store','rivals','seats','server','standings','token-policy','trading',
+  'prices','proof','referendum','operator','rehearsal-store','rivals','seats','server','standings','token-policy','trading',
   'trophies','whirlpool','x','mpc/index']) copy('auction/'+component+'.cjs');
 for (const file of ['auction/practice-coins.json','auction/review/catalog.js','auction/review/package.json',
   'auction/review/build/league.mjs','auction/prover/Cargo.lock','auction/prover/Cargo.toml','auction/prover/src/main.rs',
@@ -23,7 +23,7 @@ for (const file of ['auction/practice-coins.json','auction/review/catalog.js','a
   'tests/vault/fixtures/devnet-mints.json','tests/vault/program-file.cjs','mobile/src/stageProgress.ts',
   'programs/komodo-auction/target/deploy/komodo_auction.so','programs/komodo-vault/target/deploy/komodo_vault.so',
   'artifacts/auction-markets.json']) copy(file);
-for(const file of ['trophy','review-roster','review-growth','review-cpu','shared-surface','surface-repair'])
+for(const file of ['trophy','review-roster','review-growth','review-cpu','shared-surface','surface-repair','habitat-face','stage-face'])
   copy('tools/mesh-lab/'+file+'.mjs');
 for(const folder of ['auction/public','auction/review/stages']) for(const filename of readdirSync(folder,{recursive:true}))
   if (/^[a-zA-Z0-9_/-]+\.(js|mjs|css|html|woff2|txt|jpg|png|webp)$/.test(filename)) copy(folder+'/'+filename);

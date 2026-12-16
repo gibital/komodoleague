@@ -1,4 +1,6 @@
 const seats = require('./seats.cjs');
+const { mark, scale } = require('./prices.cjs');
+const { TICK } = require('./chain.cjs');
 const market = require('./market.cjs');
 const { metadataOnly } = require('./token-policy.cjs');
 const { core } = require('./coins.cjs');
@@ -6,6 +8,7 @@ const { check } = require('./identity.cjs');
 const { split, limits } = require('./public/weights.mjs');
 
 function vault(room, bid) {
+  if (bid.paper) return bid.paper;
   return seats.inspect(room.pool, room.pool.address(bid.player, bid.id));
 }
 
@@ -29,6 +32,46 @@ function validate(catalog, initial, entries) {
   check(core.slice(0, 2).every(symbol => weights.has(symbol)), 'Keep SOL and USDC.');
   check(total === 10000, 'Allocate exactly 100%.');
   return weights;
+}
+
+// Read the exact wrapped SOL from custody. Only the simulated ledger uses
+// game units. Users cannot trade or withdraw a multiplied token balance.
+function paperAllocation(catalog, initial, entries) {
+  const weights = validate(catalog, initial, entries);
+  const symbols = ['SOL','USDC', ...Array.from(weights.keys()).filter(s => s !== 'SOL' && s !== 'USDC')];
+  return symbols.map(s => [s, weights.get(s)]);
+}
+function paperBook(room, bid, entries) {
+  const { pool, catalog } = room;
+  const receipt = pool.result(bid);
+  const collateral = BigInt(receipt.trading * 4) * pool.tick / 4n;
+  const initial = collateral * (TICK / pool.tick);
+  const address = pool.address(bid.player, bid.id);
+  const {seat} = seats.addresses(address);
+  if (!seats.catalogHash(catalog).equals(pool.catalogHash)) throw Error('Changed catalog');
+  if (entries) {
+    pool.send(bid.player, [seats.allocatePaper(bid.player.publicKey,seat,catalog,paperAllocation(catalog, initial, entries))]);
+  }
+  const { allocation } = seats.verifyPaper(pool,address,bid.player,bid.id,collateral);
+  return {
+    initial, collateral, weights: allocation.map(([,weight])=>weight),
+    positions: allocation.map(([index]) => {
+      const symbol = catalog.coins[index].symbol;
+      return {symbol, units:symbol === 'SOL' ? initial : 0n};
+    }),
+  };
+}
+
+function quote(room,bid,from,amount,to,hour,opening=false) {
+  if (!bid.paper) return market.quote(room.pool,bid,from,amount,to,hour,opening);
+  const input = bid.paper.positions.find(p => p.symbol === from);
+  const output = bid.paper.positions.find(p => p.symbol === to);
+  check(input && output && input !== output && amount > 0n && input.units >= amount, 'Invalid paper trade.');
+  const received = amount * mark(hour,from) * scale(to) * (opening ? 10000n : 9980n) /
+    (scale(from) * mark(hour,to) * 10000n);
+  check(received > 0n, 'Trade too small.');
+  const minimum = received - received / 100n;
+  return { label:'Simulated market', received, minimum, instruction:{from,to,amount,minimum,opening} };
 }
 
 function configure(room, bid, entries) {
@@ -72,7 +115,10 @@ function prepare(room) {
       entries[0][1] -= tilt;
       entries[3][1] += tilt;
     }
-    bid.symbols = configure(room, bid, entries);
+    if (room.pool.catalogHash) {
+      bid.paper = paperBook(room,bid,bid.rival ? entries : null);
+      bid.symbols = bid.paper.positions.map(p => p.symbol);
+    } else bid.symbols = configure(room, bid, entries);
   }
 }
 
@@ -97,6 +143,15 @@ function fill(bid, event) {
 // Read actual token deltas. A quote may be stale or leave input dust.
 function execute(room, bid, instruction, from, to, hour) {
   const { pool } = room;
+  if (bid.paper) {
+    const { amount, minimum, opening } = instruction;
+    check(instruction.from === from && instruction.to === to && hour < 720, 'Invalid order.');
+    const {received} = quote(room,bid,from,amount,to,hour,opening);
+    check(received >= minimum,'Quote expired.');
+    bid.paper.positions.find(p=>p.symbol===from).units -= amount;
+    bid.paper.positions.find(p=>p.symbol===to).units += received;
+    return {hour,from,to,amount:String(amount),received:String(received)};
+  }
   const { seat } = seats.addresses(pool.address(bid.player, bid.id));
   const src = seats.asset(seat, market.mintFor(from));
   const dest = seats.asset(seat, market.mintFor(to));
@@ -111,7 +166,7 @@ function openSeat(room, bid, symbols, verify = false) {
   const { initial, weights } = vault(room, bid);
   const base = bases(room);
   function swap(from, spend, to) {
-    const order = market.quote(room.pool, bid, from, spend, to, 0, true);
+    const order = quote(room, bid, from, spend, to, 0, true);
     const trade = execute(room, bid, order.instruction, from, to, 0);
     if (!verify) opening.push({ ...trade, opening: true });
     return BigInt(trade.received);
@@ -138,6 +193,10 @@ function openSeat(room, bid, symbols, verify = false) {
 
 function save(room, bid, entries) {
   return room.pool.atomic(() => {
+    if (bid.paper) {
+      bid.paper = paperBook(room,bid,entries);
+      return bid.paper.positions.map(p=>p.symbol);
+    }
     const symbols = configure(room, bid, entries);
     if (room.catalog.routes) {
       try {
@@ -155,10 +214,23 @@ function save(room, bid, entries) {
 
 function openPositions(room) {
   if (!room.market) return;
+  if (room.pool.catalogHash) {
+    // Stage all openings on detached ledgers so a failed batch can retry.
+    const batch = [...room.winners.values()].map(bid => {
+      const paper = structuredClone(bid.paper);
+      const trades = openSeat(room, {...bid,paper}, bid.symbols);
+      return {bid,paper,trades};
+    });
+    for (const {bid,paper,trades} of batch) {
+      bid.paper = paper;
+      for (const trade of trades) fill(bid,trade);
+    }
+    return;
+  }
   const opened = room.pool.atomic(() =>
     [...room.winners.values()].map(bid => [bid, openSeat(room, bid, bid.symbols)]),
   );
   // Publish only after the entire opening batch has committed.
   for (const [bid, trades] of opened) for (const trade of trades) fill(bid, trade);
 }
-module.exports = { execute, fill, validate, configure, prepare, openPositions, pairs, save };
+module.exports = { paperAllocation, paperBook, vault, quote, execute, fill, validate, configure, prepare, openPositions, pairs, save };

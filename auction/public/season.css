@@ -139,3 +139,30 @@
   .medal summary {margin:10px 0 0;font-size:13px;padding:8px 14px}
   .settled {font-size:.85rem}
 }
+
+#seasons[aria-expanded=true] { color:var(--lime) }
+#season-panel { border-top:1px solid #ffffff24; padding-block:18px 24px }
+.season-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 20px; margin-bottom:14px }
+.season-heading h2 { margin:0; font:600 30px/1.15 var(--serif) }
+.season-heading span,#season-list,.season-create { font-size:.88rem; color:#c6d6c8 }
+#season-list,.season-create { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)) }
+#season-list { max-height:260px; overflow:auto; padding:4px }
+#season-list a,.season-create a { padding:14px 16px; background:#ffffff08; border-radius:14px; border:1px solid #ffffff24 }
+#season-list strong,.season-create strong { display:block; color:var(--paper); margin-bottom:4px; font-size:1rem }
+#season-list span { float:right; color:var(--lime) }
+#season-list [aria-current],#season-panel a:hover { border-color:var(--lime); background:#d7f49d12 }
+.season-create { margin:12px 4px 0 }
+.season-create strong { color:var(--lime) }
+@media(max-width:960px) { .bar,.bar .tools { flex-wrap:wrap; gap:6px 12px } }
+#seasons { margin-left:auto; font-size:.93rem }
+.bar:has(#seasons:not([hidden])) .tools { margin-left:0 }
+@media (max-width:960px) {
+  .bar:has(#seasons:not([hidden])) .brand { max-width:none; width:auto; white-space:nowrap }
+  .bar:has(#seasons:not([hidden])) .tools { flex:1 0 100%; margin:0 }
+  #seasons { font-size:.83rem }
+}
+#wallet-claims { padding:16px 0; display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+#wallet-claims[hidden] { display:none }
+#wallet-claims details { max-width:100%; font-size:.9rem }
+#wallet-claims summary { cursor:pointer }
+#wallet-claims code,#owner-address,#owner-destination { display:block; overflow-wrap:anywhere; font-size:.84rem; line-height:1.5 }

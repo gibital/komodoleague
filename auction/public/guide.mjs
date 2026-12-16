@@ -8,7 +8,6 @@ export function guide(state, pick, jump) {
   $('empty').hidden=!!state.guided;
   if (!state.guided) return;
   $('new').href='/demo';
-  $('wallet').hidden=true;
   $('next-day').hidden=true;
   const stage=(n,label,text,action,fn)=>{
     $('guide-stage').textContent='Guided season   /   '+n+' of 6   ·   '+label;
@@ -23,6 +22,7 @@ export function guide(state, pick, jump) {
     if (!mine.length) return stage(1,'Blind auction','Pick any egg. The suggested 50 simulated SOL is enough to win against this field. No wallet needed.','Pick Pumice',()=>pick(0));
     return stage(1,'Bid sealed','Your bid is locked. Settle all 30 auctions to see who won.','Close bidding',click('advance'));
   }
+  if (state.linked && !state.solo) return stage(2,'Wallet sign-in','Reconnect the wallet you bid with to open your seats.','Connect wallet',click('wallet'));
   if (league.hour===720) return stage(6,'Season complete','See the prize transfers and open each champion’s NFT below.','Play again',()=>location.assign('/demo'));
   if (!state.solo) return stage(2,'Spectator','You’re viewing another player’s season.','Play your own',()=>location.assign('/demo'));
   if (!won) return stage(2,'Spectator','Your bids were outbid. Try the suggested bid to play a seat.','New auction',()=>location.assign('/demo'));

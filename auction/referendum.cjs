@@ -19,7 +19,7 @@ function open(room) {
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   });
   const poll = {
-    deadline: room.tradingStart - room.daySeconds,
+    deadline: room.close + Math.floor((room.tradingStart - room.close) * 2 / 3),
     key: publicKey.toString('base64'), privateKey, ballots: new Map(),
   };
   for (const [id, bid] of room.winners) {

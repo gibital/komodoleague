@@ -12,13 +12,47 @@ use solana_curve25519::{
 };
 
 declare_id!("CfXbf8MSHd2NwUsfgEfvX3nvDdCVQZimF2yBP6kdfmZj");
-const TICK: u64 = 100_000_000;
-// One manual tick is four 0.025 SOL units. All transfers use lamports.
-const QUARTER: u64 = TICK / 4;
+// The proof and second-price calculation use whole ticks. Only custody
+// converts ticks and referral quarters to lamports, using the season rate.
 const LOTS: usize = 30;
 const DAY: i64 = 86400;
-pub const SELECTION_SECONDS: i64 = 3 * DAY;
-pub const SEASON_SECONDS: i64 = 30 * DAY;
+
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy)]
+pub struct Rules {
+    pub tick: u64,
+    pub selection_seconds: i64,
+    pub trading_seconds: i64,
+    pub snapshot_seconds: i64,
+    // Zero means the SPL/Jupiter route. A nonzero hash commits to the
+    // ordered paper market catalog, with SOL, USDC and SKR first.
+    pub catalog_hash: [u8; 32],
+    pub catalog_size: u8,
+}
+
+impl Rules {
+    pub fn paper(&self) -> bool {
+        self.catalog_size != 0
+    }
+
+    fn validate(&self) -> Result<()> {
+        require!(
+            matches!(self.tick, 1_000_000 | 100_000_000),
+            Problem::Amount
+        );
+        require!(
+            (60..=30 * DAY).contains(&self.selection_seconds)
+                && (60..=365 * DAY).contains(&self.trading_seconds)
+                && (60..=DAY).contains(&self.snapshot_seconds),
+            Problem::Window
+        );
+        require!(
+            (self.catalog_size == 0 && self.catalog_hash == [0; 32])
+                || (self.catalog_size >= 3 && self.catalog_hash != [0; 32]),
+            Problem::Lot
+        );
+        Ok(())
+    }
+}
 const VAULT_PROGRAM: Pubkey = pubkey!("8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS");
 pub const NATIVE_MINT: Pubkey = pubkey!("So11111111111111111111111111111111111111112");
 const VERIFIER: Pubkey = pubkey!("ZkE1Gama1Proof11111111111111111111111111111");
@@ -88,10 +122,27 @@ impl Cipher {
 #[program]
 pub mod komodo_auction {
     use super::*;
-    pub fn create(ctx: Context<Create>, close: i64, reveal_end: i64, reader: Bytes) -> Result<()> {
+    pub fn create(
+        ctx: Context<Create>,
+        id: [u8; 16],
+        close: i64,
+        reveal_end: i64,
+        reader: Bytes,
+        rules: Rules,
+    ) -> Result<()> {
+        rules.validate()?;
+        let start = close
+            .checked_add(rules.selection_seconds)
+            .ok_or(Problem::Window)?;
+        let end = start
+            .checked_add(rules.trading_seconds)
+            .ok_or(Problem::Window)?;
         let now = Clock::get()?.unix_timestamp;
         require!(
-            now < close && close < reveal_end && reveal_end.saturating_sub(close) <= DAY,
+            now < close
+                && close < reveal_end
+                && reveal_end < start
+                && reveal_end.saturating_sub(close) <= DAY,
             Problem::Window
         );
         require!(
@@ -99,6 +150,10 @@ pub mod komodo_auction {
             Problem::Proof
         );
         let s = &mut ctx.accounts.season;
+        s.id = id;
+        s.rules = rules;
+        s.start = start;
+        s.end = end;
         s.host = ctx.accounts.host.key();
         s.close = close;
         s.reveal_end = reveal_end;
@@ -136,7 +191,7 @@ pub mod komodo_auction {
                     to: a.to_account_info(),
                 },
             ),
-            ticks.checked_mul(TICK).ok_or(Problem::Amount)?,
+            ticks.checked_mul(s.rules.tick).ok_or(Problem::Amount)?,
         )
     }
     pub fn commit(ctx: Context<Commit>, lot: u8) -> Result<()> {
@@ -160,8 +215,9 @@ pub mod komodo_auction {
             &ctx.accounts.validity,
             ctx.accounts.referral.as_mut(),
         )?;
-        ctx.accounts.wallet.sub_lamports(TICK)?;
-        ctx.accounts.season.add_lamports(TICK)?;
+        let tick = ctx.accounts.season.rules.tick;
+        ctx.accounts.wallet.sub_lamports(tick)?;
+        ctx.accounts.season.add_lamports(tick)?;
         Ok(())
     }
     pub fn raise(ctx: Context<Raise>, previous: u64) -> Result<()> {
@@ -173,15 +229,18 @@ pub mod komodo_auction {
             &ctx.accounts.validity,
             ctx.accounts.referral.as_mut(),
         )?;
-        ctx.accounts.wallet.sub_lamports(TICK)?;
-        ctx.accounts.season.add_lamports(TICK)?;
+        let tick = ctx.accounts.season.rules.tick;
+        ctx.accounts.wallet.sub_lamports(tick)?;
+        ctx.accounts.season.add_lamports(tick)?;
         Ok(())
     }
     pub fn snapshot(ctx: Context<Snapshot>, ticks: u64) -> Result<()> {
         let s = &mut ctx.accounts.season;
         let now = Clock::get()?.unix_timestamp;
         require!(
-            now < s.close && now.saturating_sub(s.last_snapshot) >= DAY && s.contributors >= 3,
+            now < s.close
+                && now.saturating_sub(s.last_snapshot) >= s.rules.snapshot_seconds
+                && s.contributors >= 3,
             Problem::Window
         );
         s.total.check_open(s, &ctx.accounts.proof, ticks)?;
@@ -213,6 +272,22 @@ pub mod komodo_auction {
         } else {
             top.second = top.second.max(effective);
         }
+        // Decide once, after every opening and before distributing any fees.
+        // Keep solo, non-paper practice seasons playable.
+        if s.opened == s.count && s.rules.paper() {
+            let mut owners = [Pubkey::default(); 3];
+            let mut count = 0;
+            for lot in &s.lots {
+                if lot.first > 0 && !owners.contains(&lot.winner) {
+                    owners[count] = lot.winner;
+                    count += 1;
+                    if count == 3 {
+                        break;
+                    }
+                }
+            }
+            s.canceled = count < 3;
+        }
         Ok(())
     }
     // A reader withholding even one bid cancels the entire round on timeout.
@@ -231,9 +306,12 @@ pub mod komodo_auction {
         b.settled = true;
         a.pending = a.pending.checked_sub(1).ok_or(Problem::Amount)?;
         s.settled_count = s.settled_count.checked_add(1).ok_or(Problem::Amount)?;
-        if !complete {
+        let tick = s.rules.tick;
+        let quarter = tick / 4;
+        if !complete || s.canceled {
+            s.canceled = true;
             // Canceled rounds return every accepted submission fee to its payer.
-            let refund = b.submissions.checked_mul(TICK).ok_or(Problem::Amount)?;
+            let refund = b.submissions.checked_mul(tick).ok_or(Problem::Amount)?;
             s.sub_lamports(refund)?;
             a.add_lamports(refund)?;
             return Ok(());
@@ -249,31 +327,31 @@ pub mod komodo_auction {
         };
         let dev = b
             .submissions
-            .checked_mul(dev_units * QUARTER)
+            .checked_mul(dev_units * quarter)
             .ok_or(Problem::Amount)?;
         let mut prize = b
             .submissions
-            .checked_mul(2 * QUARTER)
+            .checked_mul(2 * quarter)
             .ok_or(Problem::Amount)?;
-        let credit = b.credits.checked_mul(QUARTER).ok_or(Problem::Amount)?;
+        let credit = b.credits.checked_mul(quarter).ok_or(Problem::Amount)?;
         s.sub_lamports(dev)?;
         ctx.accounts.developer.add_lamports(dev)?;
         if won {
             // Price and bankroll are stored in quarter-ticks; raw bids stay in ticks.
+            b.quarter = quarter;
             b.price = top
                 .second
                 .saturating_add(4)
                 .min(top.first.saturating_sub(40));
             b.bankroll = top.first.checked_sub(b.price).ok_or(Problem::Amount)?;
-            a.sub_lamports(b.amount.checked_mul(TICK).ok_or(Problem::Amount)?)?;
+            a.sub_lamports(b.amount.checked_mul(tick).ok_or(Problem::Amount)?)?;
             s.sub_lamports(credit)?;
-            // Split only the capped seat fee. Half a quarter-tick is exactly
-            // 12,500,000 lamports, even for a price with an odd referral credit.
-            let half_fee = b.price.checked_mul(QUARTER / 2).ok_or(Problem::Amount)?;
+            // Both rates divide exactly into half-quarters and podium shares.
+            let half_fee = b.price.checked_mul(quarter / 2).ok_or(Problem::Amount)?;
             ctx.accounts.host.add_lamports(half_fee)?;
             s.add_lamports(half_fee)?;
             prize = prize.checked_add(half_fee).ok_or(Problem::Amount)?;
-            b.add_lamports(b.bankroll.checked_mul(QUARTER).ok_or(Problem::Amount)?)?;
+            b.add_lamports(b.bankroll.checked_mul(quarter).ok_or(Problem::Amount)?)?;
         } else {
             prize = prize.checked_add(credit).ok_or(Problem::Amount)?;
         }
@@ -298,12 +376,9 @@ pub mod komodo_auction {
     // final ranks. Only distinct winning wallets can receive the fixed split.
     pub fn payout(ctx: Context<Payout>) -> Result<()> {
         let s = &mut ctx.accounts.season;
-        let end = s
-            .close
-            .checked_add(SELECTION_SECONDS + SEASON_SECONDS)
-            .ok_or(Problem::Window)?;
         require!(
-            Clock::get()?.unix_timestamp >= end
+            !s.canceled
+                && Clock::get()?.unix_timestamp >= s.end
                 && s.opened == s.count
                 && s.settled_count == s.count,
             Problem::Window
@@ -376,6 +451,11 @@ pub struct Season {
     pub prize: u64,
     pub paid: bool,
     pub podium: [Pubkey; 3],
+    pub id: [u8; 16],
+    pub rules: Rules,
+    pub start: i64,
+    pub end: i64,
+    pub canceled: bool,
 }
 impl Season {
     fn lock(
@@ -482,11 +562,12 @@ pub struct Bid {
     pub credits: u64,
     pub priority: u64,
     pub vault_funded: bool,
+    pub quarter: u64,
 }
 impl Bid {
     pub fn bankroll_lamports(&self) -> Result<u64> {
         self.bankroll
-            .checked_mul(QUARTER)
+            .checked_mul(self.quarter)
             .ok_or_else(|| error!(Problem::Amount))
     }
 }
@@ -502,11 +583,12 @@ pub struct FundSeat<'info> {
     pub native_vault: UncheckedAccount<'info>,
 }
 #[derive(Accounts)]
+#[instruction(id: [u8;16])]
 pub struct Create<'info> {
     #[account(mut)]
     pub host: Signer<'info>,
     pub developer: SystemAccount<'info>,
-    #[account(init,payer=host,space=8+Season::INIT_SPACE,seeds=[b"season",host.key().as_ref()],bump)]
+    #[account(init,payer=host,space=8+Season::INIT_SPACE,seeds=[b"season",host.key().as_ref(),id.as_ref()],bump)]
     pub season: Box<Account<'info, Season>>,
     pub system_program: Program<'info, System>,
 }

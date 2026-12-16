@@ -1,5 +1,5 @@
-// Disposable signers and LiteSVM only. All proof verification runs in the native program.
-const { createHash } = require('node:crypto');
+// LiteSVM only. Wallet participants supply their own transaction signatures. All proof verification runs in the native program.
+const { createHash, randomBytes } = require('node:crypto');
 const { join } = require('node:path');
 const local = require('node:module').createRequire(join(__dirname, '../tests/vault/package.json'));
 const { LiteSVM, FailedTransactionMetadata } = local('litesvm');
@@ -23,28 +23,44 @@ const read = (key) => account(key, false, false);
 const system = read(SystemProgram.programId);
 const TICK = 100000000n;
 class Pool {
-  constructor(close, end, start = 0) {
-    this.vm = new LiteSVM();
-    this.vm.addProgramFromFile(programId.toString(), program);
-    seats.install(this.vm);
-    this.time(start);
-    this.host = this.player();
-    this.developer = this.player();
+  constructor(close, end, start = 0, options = {}) {
+    const { operator, id = randomBytes(16).toString('hex'), catalog,
+      selection = 3 * 86400, trading = 30 * 86400, snapshot = 86400, tick = TICK } = options;
+    if (!/^[0-9a-f]{32}$/.test(id)) throw Error('Expected a 128-bit season ID');
+    if (operator) {
+      // Share even atomic VM replacements, never an independent copy of the ledger.
+      Object.defineProperty(this, 'vm', { get: () => operator.vm, set: value => { operator.vm = value; } });
+      this.host = operator.host;
+      this.developer = operator.developer;
+    } else {
+      this.vm = new LiteSVM();
+      this.vm.addProgramFromFile(programId.toString(), program);
+      seats.install(this.vm);
+      this.time(start);
+      this.host = this.player();
+      this.developer = this.player();
+    }
     this.close = close;
-    this.selectionDays = 3;
-    this.season = pda(Buffer.from('season'), this.host.publicKey.toBuffer());
+    this.tick = BigInt(tick);
+    this.selection = selection;
+    this.trading = trading;
+    this.id = id;
+    this.catalogHash = catalog && seats.catalogHash(catalog);
+    this.season = pda(Buffer.from('season'), this.host.publicKey.toBuffer(), Buffer.from(id, 'hex'));
     this.reader = prove({ op: 'key' });
     this.parties = mpc.parties();
     this.call(
       'create',
       this.host,
       [account(this.host.publicKey, true), read(this.developer.publicKey), account(this.season), system],
-      u64(close),
-      u64(end),
-      Buffer.from(this.reader.reader, 'hex'),
+      Buffer.from(id, 'hex'), u64(close), u64(end), Buffer.from(this.reader.reader, 'hex'),
+      u64(this.tick), u64(selection), u64(trading), u64(snapshot),
+      this.catalogHash ?? Buffer.alloc(32), Buffer.of(catalog?.coins.length ?? 0),
     );
   }
-  player() {
+  player(existing) {
+    // One signing identity can have different free balances and masks per season.
+    if (existing) return Keypair.fromSecretKey(existing.secretKey);
     const p = Keypair.generate();
     this.vm.airdrop(p.publicKey.toString(), 10000n * 1000000000n);
     return p;
@@ -115,11 +131,9 @@ class Pool {
   call(name, payer, keys, ...args) {
     return this.send(payer, [this.instruction(name, keys, ...args)]);
   }
-  fund(p, ticks, referral) {
-    const target = referral ? this.address(referral.player, referral.id) : null;
-    this.call(
+  funding(p, ticks, target) {
+    return this.instruction(
       'fund',
-      p,
       [
         account(p.publicKey, true),
         account(this.season),
@@ -129,13 +143,16 @@ class Pool {
       ],
       u64(ticks),
     );
+  }
+  fund(p, ticks, referral) {
+    const target = referral ? this.address(referral.player, referral.id) : null;
+    this.send(p, [this.funding(p, ticks, target)]);
     p.target = target;
     p.free = ticks;
     p.mask = blank;
   }
-  context(p, kind, hex) {
-    const key = Keypair.generate(),
-      space = { 6: 297, 9: 193, 1: 129 }[kind];
+  context(p, kind, hex, authority = p.publicKey, key = Keypair.generate()) {
+    const space = { 6: 297, 9: 193, 1: 129 }[kind];
     this.send(
       p,
       [
@@ -153,7 +170,7 @@ class Pool {
     this.send(p, [
       new TransactionInstruction({
         programId: zk,
-        keys: [account(key.publicKey), read(p.publicKey)],
+        keys: [account(key.publicKey), read(authority)],
         data,
       }),
     ]);
@@ -190,6 +207,14 @@ class Pool {
     if (this.parties) mpc.verify(this.parties, proof);
     const range = this.context(p, 6, proof.range),
       validity = this.context(p, 9, proof.validity);
+    try {
+      this.send(p, [this.lockInstruction(p, id, previous, range, validity)]);
+    } finally {
+      this.clear(p, range, validity);
+    }
+    return this.lockReceipt(p, id, proof, previous);
+  }
+  lockInstruction(p, id, previous, range, validity) {
     const addr = this.address(p, id);
     const keys = [
       account(p.publicKey, true),
@@ -199,13 +224,13 @@ class Pool {
       read(range),
       read(validity),
     ];
-    try {
-      const target = p.target ? account(p.target) : read(programId);
-      if (previous) this.call('raise', p, [...keys, target], u64(previous.order));
-      else this.call('commit', p, [...keys, system, target], Buffer.of(id));
-    } finally {
-      this.clear(p, range, validity);
-    }
+    const target = p.target ? account(p.target) : read(programId);
+    return previous
+      ? this.instruction('raise', [...keys, target], u64(previous.order))
+      : this.instruction('commit', [...keys, system, target], Buffer.of(id));
+  }
+  lockReceipt(p, id, proof, previous) {
+    const addr = this.address(p, id);
     return {
       player: p,
       id,
@@ -246,11 +271,13 @@ class Pool {
     return Number(this.data(this.season).readBigUInt64LE(192));
   }
   activation({ player, id }) {
-    return seats.activate(this.host.publicKey, this.season, this.address(player, id), programId);
+    const activate = this.catalogHash ? seats.activatePaper : seats.activate;
+    return activate(this.host.publicKey, this.season, this.address(player, id), programId);
   }
   seatRent({ player, id }) {
     const addresses = seats.addresses(this.address(player, id));
-    return Object.values(addresses).reduce(
+    const keys = this.catalogHash ? [addresses.seat, addresses.native] : Object.values(addresses);
+    return keys.reduce(
       (total, key) => total + this.vm.minimumBalanceForRentExemption(BigInt(this.data(key).length)),
       0n,
     );
@@ -269,11 +296,16 @@ class Pool {
     const season = this.data(this.season);
     const offset = 216 + id * 56; // Season.lots[id].winner
     if (
-      season.readBigUInt64LE(160) === season.readBigUInt64LE(168) &&
+      !this.canceled(season) &&
       season.subarray(offset, offset + 32).equals(player.publicKey.toBuffer())
     )
       instructions.push(this.activation({ player, id }));
     this.send(this.host, instructions);
+  }
+  canceled(season = this.data(this.season)) {
+    // Previous saved rehearsals end at the podium. New seasons append
+    // the ID, rules, start, end and cancellation flag.
+    return season.readBigUInt64LE(160) !== season.readBigUInt64LE(168) || season[2146] === 1;
   }
   charges({ player, id }) {
     const buf = this.data(this.address(player, id));
@@ -293,7 +325,7 @@ class Pool {
       submissions,
       referred,
       developerUnits: submissions * 2 - referred,
-      prizeUnits: n(1944) / 25000000,
+      prizeUnits: n(1944) / Number((this.tick ?? TICK) / 4n),
       paid: Boolean(buf[1952]),
     };
   }
@@ -305,8 +337,11 @@ class Pool {
       ...winners.map((key) => account(new PublicKey(key))),
     ]);
   }
+  withdrawal(p) {
+    return this.instruction('withdraw', [account(p.publicKey, true), read(this.season), account(this.wallet(p))]);
+  }
   withdraw(p) {
-    this.call('withdraw', p, [account(p.publicKey, true), read(this.season), account(this.wallet(p))]);
+    this.send(p, [this.withdrawal(p)]);
   }
   exit({ player, id }) {
     this.call('exit', player, [account(player.publicKey, true), account(this.address(player, id))]);
@@ -315,20 +350,21 @@ class Pool {
     const { data, lamports } = this.vm.getAccount(this.address(player, id).toString());
     const buf = Buffer.from(data),
       number = (offset) => Number(buf.readBigUInt64LE(offset));
-    if (buf.length !== 195 || !buf[169]) throw Error('Missing settlement');
+    if (buf.length !== (this.id ? 203 : 195) || !buf[169]) throw Error('Missing settlement');
     const max = number(145),
       price = number(153) / 4,
       trading = number(161) / 4;
     if (
-      lamports < this.vm.minimumBalanceForRentExemption(195n) ||
+      lamports < this.vm.minimumBalanceForRentExemption(BigInt(buf.length)) ||
       Boolean(buf[194]) !== Boolean(trading)
     )
       throw Error('Escrow mismatch');
-    const vault = trading
-      ? seats.verify(this, this.address(player, id), player, id, BigInt(trading * 4) * (TICK / 4n))
+    const verify = this.catalogHash ? seats.verifyPaper : seats.verify;
+    const vault = trading && !player.released?.has(id)
+      ? verify(this, this.address(player, id), player, id, BigInt(trading * 4) * ((this.tick ?? TICK) / 4n))
       : null;
     const season = this.data(this.season);
-    const canceled = season.readBigUInt64LE(160) !== season.readBigUInt64LE(168);
+    const canceled = this.canceled(season);
     return {
       id,
       max,

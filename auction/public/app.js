@@ -3,7 +3,8 @@ import { guide } from './guide.mjs';
 import { desk } from './desk.mjs';
 import { showPortfolio, clearDrafts } from './portfolio.mjs';
 import { renderVote } from './referendum.mjs';
-import { wallets } from './wallet.mjs';
+import { walletPicker, providerFor } from './wallet-picker.mjs';
+import { watchProviders } from './wallet.mjs';
 import { profiles } from './egg-profiles.mjs';
 import { parseTicks, seal } from './seal.mjs';
 const $ = (id) => document.getElementById(id);
@@ -60,6 +61,7 @@ function accept(data) {
     clearDrafts();
     unsubscribe?.();
     unsubscribe = undefined;
+    walletAccount = undefined;
     activeRoom = undefined;
     if (state && state.room !== data.room) {
       watchLeague(false);
@@ -77,12 +79,14 @@ function accept(data) {
     $('panel').replaceChildren();
   }
   if (changed || signedOut || state?.room !== data.room) {
-    walletPanel(false);
+    picker.close();
     modal.close();
     $('panel').replaceChildren();
   }
   const finishing = data.podium && !state?.podium;
+  const restored = !state?.identity || signedOut;
   state = data;
+  if (restored) restoreWatch();
   if (finishing) {
     modal.close();
     history.replaceState(null,'','#standings');
@@ -111,9 +115,39 @@ async function run(task) {
     busy = false;
   }
 }
+const seasonPanel = $('season-panel');
+function showSeasons(open) {
+  seasonPanel.hidden = !open;
+  $('seasons').setAttribute('aria-expanded', String(open));
+}
+$('seasons').onclick = async () => {
+  showSeasons(seasonPanel.hidden);
+  if (seasonPanel.hidden) return;
+  const list = $('season-list');
+  list.textContent = 'Checking your seasons…';
+  try {
+    const {seasons} = await request('seasons');
+    list.replaceChildren(...seasons.map(s => {
+      const link = document.createElement('a');
+      link.href = '/?season=' + s.id;
+      const name = document.createElement('strong');
+      name.textContent = 'Season ' + s.id.slice(0,6).toUpperCase();
+      const phase = document.createElement('span');
+      phase.textContent = s.phase;
+      link.append(name, s.format, phase);
+      if (s.id === state.room) link.setAttribute('aria-current','page');
+      return link;
+    }));
+    if (!seasons.length) list.textContent = 'No saved seasons in this browser.';
+  } catch (error) { list.textContent = error.message; }
+};
+seasonPanel.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { showSeasons(false); $('seasons').focus(); }
+});
 function start(room, bots = true, authResult, ref) {
   return run(async () => {
-    const data = await request(room ? 'join' : 'create', { room, bots, ref, guided: location.pathname === '/demo' });
+    const data = await request(room ? 'join' : 'create', { room, bots, ref, format:room ? undefined : params.get('format') ?? undefined,
+      signed: !room && params.get('wallet') === 'sign' ? true : undefined, guided: location.pathname === '/demo' });
     accept(data);
     if (data.guided && data.canPractice && !data.identity) accept(await request('practice'));
     filter = false;
@@ -136,7 +170,7 @@ function start(room, bots = true, authResult, ref) {
     }
   });
 }
-const refresh = () => state && run(async () => accept(await request('state')));
+const refresh = () => state && !picker.open() && run(async () => accept(await request('state')));
 function tick() {
   if (!state) return;
   if (state.guided) {
@@ -163,7 +197,7 @@ function tick() {
   }
   const deadline = state.close;
   const left = Math.max(0, deadline - state.time - Math.floor((Date.now() - baseTime) / 1000));
-  $('timer').textContent = [Math.floor(left / 60), left % 60]
+  $('timer').textContent = (left >= 3600 ? [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60] : [Math.floor(left / 60), left % 60])
     .map((n) => String(n).padStart(2, '0'))
     .join(':');
   if (clearing) $('nest-clock').textContent = $('timer').textContent;
@@ -208,36 +242,41 @@ function renderPool() {
     const prize = settled
       ? state.economics.prizeUnits
       : summary.prizeAsOf == null ? null : summary.prizeUnits;
-    $('jackpot').textContent = prize == null ? 'Pending' : sol(prize / 4);
+    const prizeSol = units => state.format
+      ? (units / 1000).toLocaleString('en-US',{maximumFractionDigits:9}) + ' test SOL'
+      : sol(units);
+    $('jackpot').textContent = prize == null ? 'Pending' : prizeSol(prize / 4);
     $('nest-prize').textContent = $('jackpot').textContent;
     $('shares').textContent = [70, 25, 5]
       .map(
         (share, i) =>
-          ['1st', '2nd', '3rd'][i] + ' · ' + (prize == null ? share + '%' : sol((prize * share) / 400)),
+          ['1st', '2nd', '3rd'][i] + ' · ' + (prize == null ? share + '%' : prizeSol((prize * share) / 400)),
       )
       .join('   /   ');
-    if (settled) {
+    if (state.canceled) {
+      $('prizeNote').textContent = 'All submission fees refunded.';
+    } else if (settled) {
       const { submissions, developerUnits, seatPrizeUnits, losingBoostUnits } = state.economics;
-      const sources = [sol(submissions / 2) + ' from ' + submissions + ' submissions'];
-      if (state.splitHostFee) sources.push(sol(seatPrizeUnits / 4) + ' from half of seat fees');
-      sources.push(sol((losingBoostUnits ?? prize - submissions * 2) / 4) + ' from losing boosts');
+      const sources = [prizeSol(submissions / 2) + ' from ' + submissions + ' submissions'];
+      if (state.splitHostFee) sources.push(prizeSol(seatPrizeUnits / 4) + ' from half of seat fees');
+      sources.push(prizeSol((losingBoostUnits ?? prize - submissions * 2) / 4) + ' from losing boosts');
       $('prizeNote').textContent =
-        sources.join(' · ') + '. Separate developer fees total ' + sol(developerUnits / 4) + '.';
+        sources.join(' · ') + '. Separate developer fees total ' + prizeSol(developerUnits / 4) + '.';
     } else {
-      const stamp = prize == null ? 'Updates daily' : 'If bidding closed at ' +
+      const stamp = prize == null ? (state.format ? 'Next snapshot pending' : 'Updates daily') : 'If bidding closed at ' +
         new Date(summary.prizeAsOf * 1000).toLocaleTimeString('en-GB', {
           hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
         }) + ' UTC';
       $('prizeNote').textContent =
-        (summary.prizeUnavailable ? 'Daily prize update unavailable. ' : '') +
-        stamp + ' · Includes 0.05 SOL per bid or raise, half of seat fees and losing boosts. ' +
+        (summary.prizeUnavailable ? 'Prize update unavailable. ' : '') +
+        stamp + ' · Includes ' + prizeSol(0.5) + ' per bid or raise, half of seat fees and losing boosts. ' +
         'The total can change until bidding closes.';
     }
   }
   $('nest-prize-note').textContent = $('prizeNote').textContent;
   const formatted = (amount / 10).toLocaleString('en-US', { maximumFractionDigits: 3 });
   $('poolLabel').textContent = settled ? 'Total bid across all eggs' : 'In escrow across all eggs';
-  $('poolAmount').textContent = amount === null ? 'Pending' : formatted + ' SOL';
+  $('poolAmount').textContent = amount === null ? 'Pending' : state.format ? amount/1000 + ' test SOL' : formatted + ' SOL';
   if (settled) {
     const awarded = state.results.filter((r) => r.awarded).length;
     $('poolPeriod').textContent = awarded + ' of ' + eggs.length + ' seats awarded';
@@ -251,7 +290,7 @@ function renderPool() {
       timeZone: 'UTC',
     });
     $('poolPeriod').textContent =
-      amount === null ? 'Awaiting first daily snapshot' : 'Daily snapshot · ' + stamp + ' UTC';
+      amount === null ? 'Awaiting first snapshot' : 'Snapshot · ' + stamp + ' UTC';
     $('poolNote').textContent =
       'Only bids count. Updates need three distinct wallets since the last snapshot.' +
       (summary.daySeconds === 60 ? ' One minute represents a day here.' : '');
@@ -325,67 +364,196 @@ function renderX(container) {
   blurb.append(title, note);
   container.append(blurb, action);
 }
-let unsubscribe, tradeKey, activeRoom, visibleSeat;
+let unsubscribe, tradeKey, activeRoom, visibleSeat, walletAccount;
 const short = (key) => key.slice(0, 5) + '…' + key.slice(-5);
 const usdc = (raw) =>
   (Number(raw) / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
   ' USDC';
 const seats = () => state.mine.filter((b) => b.vault && b.holdings);
-function walletPanel(visible) {
-  $('wallet-panel').hidden = !visible;
-  $('wallet').setAttribute('aria-expanded', String(visible));
-}
-function walletAction(action, provider) {
-  return run(async () => {
-    const room = state.room;
-    let account;
-    if (provider) {
-      account = await provider.connect();
-      const challenge = await request('challenge', { address: account.address });
-      const signature = await account.sign(new TextEncoder().encode(challenge.message));
-      const hex = Array.from(signature, (b) => b.toString(16).padStart(2, '0')).join('');
-      accept(await request('verify', { signature: hex }));
-    } else accept(await request(action));
-    unsubscribe?.();
-    unsubscribe = account?.watch(() => {
-      if (state.room === room && state.identity?.address === account.address) disconnect();
+async function ownerRequest(action,intent,maximum) {
+  if (!state.signed) return request(action,intent);
+  const view = state;
+  const owner = view.identity?.address;
+  if (!owner) throw Error('Connect your bidding wallet.');
+  const {walletMessage} = await import('./build/wallet-message.mjs');
+  const ticket = await request('prepare-wallet',{action,intent});
+  const {wire,recipient} = await walletMessage(view,owner,action,intent,ticket);
+  if (!ticket.simulated || ticket.owner !== owner || ticket.recipient !== recipient ||
+    !Number.isSafeInteger(ticket.change) || ticket.fee !== 5000) throw Error('Invalid wallet preview.');
+  const title = {
+    bid:'Confirm sealed bid', portfolio:'Save allocation',
+    withdraw:'Claim remaining escrow', release:'Claim seat collateral',
+  }[action];
+  const amount = n=>(n/1e9).toLocaleString('en-US',{maximumFractionDigits:9})+' test SOL';
+  const detail = action === 'bid' ?
+    row('Maximum', maximum) + row('New deposit',amount(view.latest ? 0 : 45000000)) +
+    row('Fee from escrow',amount(1000000)) :
+    action === 'portfolio' ? row('Selected coins',String(intent.allocations.length)) : '';
+  const label = intent.id === undefined ? '' : row('Seat',lot(intent.id));
+  display(title, '<p>Local simulation passed. Your extension uses the devnet signing interface. This transaction stays on this computer.</p>' +
+    label + detail + row('Transaction fee',amount(ticket.fee)) +
+    row('Wallet change including rent',amount(ticket.change)) +
+    '<p>Signing wallet and fee payer</p><code id="owner-address"></code>' +
+    '<p>Destination</p><code id="owner-destination"></code>' +
+    '<button class="submit" id="approve-owner">Review in wallet</button>' +
+    '<button class="inline" id="cancel-owner">Cancel</button>');
+  $('owner-address').textContent = owner;
+  $('owner-destination').textContent = recipient;
+  try {
+    await new Promise((resolve,reject)=>{
+      const cancel = ()=>reject(Error('Wallet review closed. Nothing was submitted.'));
+      modal.addEventListener('close',cancel,{once:true});
+      $('cancel-owner').onclick = ()=>modal.close();
+      $('approve-owner').onclick = ()=>{
+        modal.removeEventListener('close',cancel);
+        resolve();
+      };
     });
-    walletPanel(false);
-    if (state.results) navigate(seats()[0]?.id, true);
+    $('approve-owner').disabled = $('cancel-owner').disabled = true;
+    $('approve-owner').textContent = 'Waiting for wallet…';
+    let account = walletAccount;
+    if (!account) {
+      const provider = providerFor(view);
+      if (provider) {
+        account = await provider.connect(true);
+        if (account.address === owner) {
+          walletAccount = account;
+          bindProvider(provider,owner);
+        }
+      }
+    }
+    if (account?.address !== owner) throw Error('Disconnect and reconnect the original wallet.');
+    if (Date.now()/1000 >= ticket.until) throw Error('Approval expired. Review the action again.');
+    const signed = await account.signTransaction(wire);
+    if (!modal.open || view.room !== state.room || state.identity?.address !== owner)
+      throw Error('Approval canceled. Nothing was submitted.');
+    return await request('submit-wallet',{ticket:ticket.id,signed:btoa(String.fromCharCode(...signed))});
+  } finally {
+    modal.close();
+  }
+}
+
+function renderClaims() {
+  const box = $('wallet-claims');
+  box.hidden = true;
+  box.replaceChildren();
+  if (!state.signed || !state.identity || !state.results) return;
+  function claim(label,action,intent) {
+    const button = document.createElement('button');
+    button.className = 'outline';
+    button.textContent = label;
+    button.onclick = ()=>run(async()=>accept(await ownerRequest(action,intent)));
+    box.append(button);
+  }
+  if (state.refundable) claim('Claim unused escrow','withdraw',{});
+  if (state.releasable) for (const seat of state.mine)
+    if (seat.vault && !seat.released) claim('Claim '+state.eggs[seat.id].name+' collateral','release',{id:seat.id});
+  if (state.signature) {
+    const receipt = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Last local wallet signature';
+    const code = document.createElement('code');
+    code.textContent = state.signature;
+    receipt.append(summary,code);
+    box.append(receipt);
+  }
+  box.hidden = !box.childElementCount;
+}
+function bindProvider(provider,address) {
+  unsubscribe?.();
+  const room = state.room;
+  unsubscribe = provider?.watch(address,()=>{
+    if (state.room !== room || state.identity?.address !== address) return;
+    // A signature in progress must never be submitted for the previous account.
+    walletAccount = undefined;
+    if (modal.open && $('approve-owner')) modal.close();
+    disconnect(true);
   });
 }
-function disconnect() {
-  if (busy) return setTimeout(disconnect, 100);
-  return walletAction('disconnect');
+
+function restoreWatch() {
+  if (!state?.identity || state.identity.practice || walletAccount) return;
+  const provider = providerFor(state);
+  if (provider) bindProvider(provider,state.identity.address);
 }
-$('practice').onclick = () => walletAction('practice');
-$('wallet').onclick = () => {
-  if (state.identity) return disconnect();
-  if (!$('wallet-panel').hidden) return walletPanel(false);
-  const choices = wallets();
-  const locked = state.latest && !state.linked && !state.results;
-  $('wallet-hint').textContent = locked
-    ? 'Your bids use this browser’s practice wallet. Use it after settlement to reopen your seats.'
-    : (state.results
-        ? 'Sign in with the wallet you used before bidding.'
-        : 'Link a Solana wallet before your first bid to reopen winning seats on other devices.') +
-      ' Sign a message only. All funds are simulated.' +
-      (choices.length
-        ? ''
-        : ' No compatible wallet detected. Open this page in a browser with Solflare or Phantom.');
-  $('wallet-options').replaceChildren(
-    ...(locked
-      ? []
-      : choices.map((provider) => {
-          const button = document.createElement('button');
-          button.textContent = provider.name;
-          button.className = 'outline';
-          button.onclick = () => walletAction('verify', provider);
-          return button;
-        })),
-  );
-  walletPanel(true);
-};
+watchProviders(restoreWatch);
+
+async function connectWallet(provider,signal,progress) {
+  const room = state.room;
+  const current = () => {
+    signal.throwIfAborted();
+    if (state.room !== room) throw Error('Season changed.');
+  };
+  const account = await provider.connect(state.signed);
+  current();
+  const auth = async (action,body) => {
+    try { return await request(action,body); }
+    catch (error) {
+      error.userMessage = error.message;
+      throw error;
+    }
+  };
+  const challenge = await auth('challenge',{address:account.address});
+  current();
+  progress('sign');
+  const signature = await account.sign(new TextEncoder().encode(challenge.message));
+  current();
+  if (provider.authorized(account.address) === false)
+    throw Error('Account changed during sign-in.');
+  progress('verify');
+  const hex = Array.from(signature,b=>b.toString(16).padStart(2,'0')).join('');
+  const data = await auth('verify',{signature:hex});
+  return {account,provider,data};
+}
+
+function activateWallet({account,provider,data}) {
+  const egg = selectedEgg;
+  accept(data);
+  walletAccount = account;
+  bindProvider(provider,account.address);
+  picker.render();
+  message('error');
+  if (state.results && !state.canceled) navigate(seats()[0]?.id,true);
+  else {
+    render();
+    if (egg !== undefined && !state.results) {
+      if (selectedEgg !== egg) selectEgg(egg);
+      $('amount')?.focus({preventScroll:true});
+    }
+  }
+}
+
+function disconnect(changed=false) {
+  const address = state.identity?.address;
+  if (!address) return;
+  if (busy) return setTimeout(()=>{
+    if (state.identity?.address === address) disconnect(changed);
+  },100);
+  return run(async()=>{
+    const provider = !state.identity.practice && providerFor(state);
+    const egg = selectedEgg;
+    const data = await request('disconnect');
+    accept(data);
+    if (provider && !changed) {
+      // A slow or missing extension must not block revoking the League session.
+      Promise.resolve().then(()=>provider.disconnect()).catch(()=>{});
+    }
+    picker.feedback(changed ? 'Wallet changed. Reconnect to continue.' : 'Wallet disconnected');
+    if (state.results && !state.canceled) navigate(undefined,true);
+    else if (!state.results && egg !== undefined) {
+      render();
+      if (selectedEgg !== egg) selectEgg(egg);
+    }
+  });
+}
+const picker = walletPicker({
+  view:()=>state,connect:connectWallet,activate:activateWallet,disconnect,
+  practice:()=>$('practice').click(),
+});
+$('practice').onclick = () => run(async()=>{
+  accept(await request('practice'));
+  if (state.results && !state.canceled) navigate(seats()[0]?.id,true);
+});
 
 function navigate(id, replace = false) {
   modal.close();
@@ -628,6 +796,8 @@ function renderLeague() {
     (state.league.daySeconds === 60 ? 'That’s three minutes here. ' : '') +
     (state.market ? 'All saved portfolios lock together for 30 trading days. Untouched seats start equally split across SOL, USDC and SKR.' :
       'This rehearsal lacks market fixtures. Selection and swaps are unavailable. All seats stay in SOL.');
+  if(state.format)$('hatch-note').textContent = (state.format === 'sprint' ? 'Five minutes' : 'Six hours') +
+    ' to save your coins. The default is an equal split of SOL, USDC and SKR. Trades use simulated prices.';
   if(state.guided)$('hatch-note').textContent='The demo clock waits for you. Only saved allocations carry over at hatch.';
   if (!preparing && changed) modal.close();
   if (activeRoom !== state.room) {
@@ -695,7 +865,7 @@ function renderLeague() {
     ? state.eggs[seat.id].name + ' · ' + lot(seat.id)
     : board.length
       ? preparing ? board.length + ' seats awarded' : board.length + (board.length === 1 ? ' Komodo' : ' Komodos') + ' · Ranked by return'
-      : 'No eggs received bids. Select New auction to try again.';
+      : state.canceled ? 'Season canceled · Deposits refunded' : 'No eggs received bids. Select New auction to try again.';
   $('benchmark').textContent = '1 SOL = ' + usdc(rate) + ' · Simulated';
   const focus = seat?.id ?? (selected?.vault || changedView ? undefined : selected?.id);
   trace(seat, state.league);
@@ -722,7 +892,7 @@ function renderLeague() {
       if (preparing) showPortfolio(state, seat, body => run(async () => {
         $('save-plan').disabled = true;
         $('plan-status').textContent = 'Saving to this vault…';
-        try { accept(await request('portfolio', body)); }
+        try { accept(await ownerRequest('portfolio',body)); }
         catch (error) {
           $('save-plan').disabled = false;
           $('plan-status').textContent = error.message;
@@ -781,7 +951,7 @@ function render() {
     state.linked,
     state.canPractice,
     state.league,
-    state.podium, state.awardNotice,
+    state.podium, state.awardNotice, state.signature, state.refundable, state.releasable,
     location.hash,
     filter,
   ]);
@@ -790,13 +960,10 @@ function render() {
   const { phase, mine, results, solo } = state;
   if ($('social')) renderX($('social'));
   awards(state,()=>run(async()=>accept(await request('retry-trophies'))));
-  $('wallet').hidden = false;
-  $('wallet').textContent = state.identity
-    ? 'Disconnect · ' + short(state.identity.address)
-    : !results && !state.linked && state.latest
-      ? 'Practice wallet'
-      : 'Connect wallet';
-  $('league').hidden = !results;
+  renderClaims();
+  $('seasons').hidden = !!state.guided;
+  picker.render();
+  $('league').hidden = !results || !!state.canceled;
   $('rules').hidden = $('mine').hidden = !!results;
   $('auction-hero').hidden = !!results || clearing;
   $('catalogue').hidden = !!results;
@@ -804,11 +971,24 @@ function render() {
   // Keep the restart controls above a long standings table after settlement.
   if (results && $('league').previousElementSibling !== $('sandbox')) $('league').before($('sandbox'));
   for (const node of document.querySelectorAll('.season-id')) node.textContent = 'Season ' + state.room.slice(0,6).toUpperCase();
-  $('mode').textContent = state.guided ? 'Practice wallet · Simulated SOL · Time paused between moves' :
+  $('mode').textContent = state.guided ? 'Guided demo · Simulated SOL · Time paused between moves' :
     'Simulated SOL · ' +
     (state.bots ? 'Includes simulated rivals' : 'Players only') +
     ' · ' +
     (solo ? 'Local rehearsal' : 'Shared rehearsal');
+  if (state.format) {
+    $('new').href = (clearing ? '/clearing' : '/') + '?format=' + state.format;
+    $('empty').href = $('new').href + '&players=only';
+    $('mode').textContent = (state.format === 'sprint' ? 'One-hour sprint' : 'Beta rehearsal') +
+      ' · Simulated SOL · 100× test rate' + (state.bots ? ' · Includes rivals' : '');
+    $('speed').textContent = state.format === 'sprint' ? 'Trading lasts 40 minutes.' : 'Trading lasts 72 hours.';
+    $('next-day').textContent = 'Next snapshot';
+    if (state.signed) {
+      $('mode').textContent = 'Wallet · ' + state.format + ' · Local signatures only · No network funds';
+      $('new').href += '&wallet=sign';
+      $('empty').href += '&wallet=sign';
+    }
+  }
   $('phase').textContent = {
     bidding: 'Bidding closes in',
     closed: 'Auction closed',
@@ -842,7 +1022,7 @@ function render() {
     if (clearing) setClearing(false);
     $('grid').replaceChildren();
     message('notice');
-    renderLeague();
+    if (!state.canceled) renderLeague();
     guide(state, selectEgg, fastForward);
     return;
   }
@@ -919,7 +1099,7 @@ function display(title, content, egg) {
   modal.scrollTop = 0;
 }
 function tokenAmount(value, symbol) {
-  const decimals = symbol === 'SOL' ? 9 : symbol === 'USDC' ? 6 : 7;
+  const decimals = (symbol === 'SOL' || symbol === 'test SOL') ? 9 : symbol === 'USDC' ? 6 : 7;
   const raw = String(value).padStart(decimals + 1, '0');
   return raw.slice(0, -decimals) + ('.' + raw.slice(-decimals)).replace(/\.?0+$/, '') + ' ' + symbol;
 }
@@ -928,7 +1108,8 @@ function tradePanel(egg) {
   const symbols = Object.keys(seat.holdings);
   const spendable = symbol => symbol==='USDC' && seat.desk ? seat.desk.spot : seat.holdings[symbol];
   const detail = seat.canTrade
-    ? '<p>Your selected coins are locked for the season. Jupiter trades against simulated Orca pools.</p>' +
+    ? (state.format ? '<p>Your coins are locked. Paper trades use simulated prices and leave your collateral untouched.</p>' :
+        '<p>Your selected coins are locked for the season. Jupiter trades against simulated Orca pools.</p>') +
       (seat.pairs ? '<p>Only screened pairs appear here. To switch between two other coins, trade through SOL or USDC.</p>' : '') +
       '<label for="from">Spend</label><div class="field"><select id="from"></select><input id="quantity" inputmode="decimal" autocomplete="off" aria-label="Amount to trade" placeholder="0.00"><button id="max" class="inline">Max</button></div>' +
       '<label for="to">Receive</label><div class="field"><select id="to"></select></div>' +
@@ -944,7 +1125,10 @@ function tradePanel(egg) {
       row('Open P&amp;L','<span id="live-net"></span>') : '') + '</div>' : '') +
     '<p id="fill" role="status"></p>' +
     '<div id="spot-ticket">' + (seat.desk ? '<small>Available for spot · '+tokenAmount(seat.desk.spot,'USDC')+'</small>' : '') + detail + '</div>' +
-    '<details><summary>Seat details</summary><p>A temporary local signer executes trades for your winning wallet. Withdrawals unlock after 30 simulated days.</p><code id="seat-address"></code></details>' +
+    '<details><summary>Seat details</summary><p>' +
+    (state.signed ? 'Your wallet controls this seat. Paper trades use simulated prices. Claim collateral after the competition.' :
+      'A temporary local signer executes trades for your winning wallet. Withdrawals unlock after 30 simulated days.') +
+    '</p><code id="seat-address"></code></details>' +
     '<button class="inline" id="receipt">View auction receipt ↗</button>';
   $('receipt').onclick = () => showLot(egg.id);
   $('seat-address').textContent = seat.vault;
@@ -1051,12 +1235,14 @@ function showLot(id) {
       (b.outcome === 'won' && 'runnerUp' in b
         ? row('Runner-up bid', b.runnerUp === null ? 'None' : sol(b.runnerUp))
         : '') +
+      (b.outcome === 'canceled' ? row('Fees returned',sol(b.submissions)) : '') +
       row('Seat fee', sol(b.price)) +
       (state.splitHostFee && b.outcome === 'won'
         ? row('Host and prize pool', sol(b.price / 2) + ' each')
         : '') +
       (result?.winner ? '' : row('Starting balance', sol(b.trading))) +
-      row('Back to you', sol(b.returned));
+      row('Back to you', sol(b.returned)) +
+      (b.collateral ? row('Locked collateral', tokenAmount(b.collateral,'test SOL')) : '');
     if (b.trading)
       content +=
         '<p>This balance is reserved for ' +
@@ -1145,7 +1331,7 @@ function closeBidPanel(focus = false) {
 }
 $('close-bid').onclick = () => closeBidPanel(true);
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !modal.open && !bidPanel.hidden) closeBidPanel(true);
+  if (event.key === 'Escape' && !picker.open() && !modal.open && !bidPanel.hidden) closeBidPanel(true);
 });
 
 function selectEgg(id) {
@@ -1202,12 +1388,9 @@ function renderBidForm(egg, bid) {
   const host = $('bid-details');
   const old = read(bid);
   const wallet = state.latest ? read({ digest: state.latest }) : { free: state.funded };
-  if (state.linked && !state.identity) {
-    host.innerHTML = '<p>Reconnect your bidding wallet to manage this egg.</p><button id="reconnect-bid" class="submit">Connect wallet</button>';
-    $('reconnect-bid').onclick = () => {
-      if ($('wallet-panel').hidden) $('wallet').click();
-      $('wallet').focus();
-    };
+  if ((state.linked || state.signed) && !state.identity) {
+    host.innerHTML = '<p>Connect your bidding wallet to manage this egg.</p><button id="reconnect-bid" class="submit">Connect wallet</button>';
+    $('reconnect-bid').onclick = picker.choose;
     return;
   }
   if (!wallet || (bid && !old)) {
@@ -1233,6 +1416,7 @@ function renderBidForm(egg, bid) {
       '<strong>SOL</strong><button type="button" id="more" aria-label="Increase by 0.1 SOL">+</button></div>' +
       '<div id="warning" role="alert"></div><div id="estimate"></div>' +
       '<button class="submit" id="review-bid">Review ' + (old ? 'raise' : 'bid') + '</button>' +
+      (state.format ? '<p class="bid-note">Local rehearsal. 1 simulated SOL represents 0.01 test SOL. Fewer than three winning wallets cancels the auction with a full refund.</p>' : '') +
       '<p class="bid-note">Simulated SOL · ' + (fee ? 'The 0.1 SOL fee applies even if you lose.' : 'Losing bids are refunded.') +
       '</p></form>');
   if (state.guided && sealed) {
@@ -1269,6 +1453,7 @@ function renderBidForm(egg, bid) {
     $('estimate').innerHTML = ok
       ? row(old ? 'Additional escrow' : 'To escrow', sol(ticks - previous)) +
         (fee ? row('Submission fee', sol(fee)) + row('Total due now', sol(ticks - previous + fee)) : '') +
+        (state.format ? row('Test balance used', (ticks-previous+fee)/1000 + ' test SOL') : '') +
         row('Minimum to trade if you win', sol(Math.min(ticks, 10))) +
         row('Seat fee cap before boosts', sol(Math.max(0, ticks - 10)))
       : '';
@@ -1294,7 +1479,9 @@ function renderBidForm(egg, bid) {
       row(lot(id) + ' · Maximum bid', sol(ticks)) +
       (old ? row('Additional escrow', sol(ticks - previous)) : '') +
       (fee ? row('Submission fee', sol(fee)) : '') +
-      row('Total due now', sol(due)) + row('Remaining balance', sol(wallet.free - due)) +
+      row('Total due now', sol(due)) +
+      (state.format ? row('Test balance used', due / 1000 + ' test SOL') : '') +
+      row('Remaining balance', sol(wallet.free - due)) +
       '<p>Your maximum stays locked until settlement. You can raise it but cannot lower or withdraw it.' +
       (fee ? ' You pay the fee even if you lose.' : '') + '</p>' +
       '<p>' + (state.identity ? 'Wallet ' + short(state.identity.address) : 'Practice wallet in this browser') +
@@ -1309,7 +1496,7 @@ function renderBidForm(egg, bid) {
       button.textContent = 'Sealing…';
       const proof = await seal(state, id, ticks, read);
       remember(proof.record);
-      accept(await request('bid', proof.request));
+      accept(await ownerRequest('bid',proof.request,sol(ticks)));
       bidDrafts.delete(id);
       lastSeal = proof.record.digest;
       modal.close();
@@ -1328,25 +1515,30 @@ $('rules').onclick = () =>
       (state?.feeTicks
         ? '<p><strong>Submission fee.</strong> Every accepted bid and raise costs 0.1 SOL extra. Half goes to the top three traders, split 70% / 25% / 5%. Direct bids send the other half to the developer.</p><p><strong>Referral links.</strong> Each egg you bid on has its own link. Each submission by a new player who joins through that link sends 0.025 SOL to the developer and adds 0.025 SOL to your bid before ranking. Losing boosts go to the prize pool. Your own submission fees are returned only if the auction is cancelled.</p>'
         : '') +
-      '<p><strong>Daily prize pool.</strong> Once a day, see what the top three would share if bidding closed then. The total includes half of seat fees and losing boosts across all eggs. On quiet days, changes may give clues about other bids.</p>' +
-      '<p><strong>Daily escrow.</strong> The total includes all eggs. It updates only after at least three wallets have bid or raised since the last update. Standings stay hidden.</p>' +
+      (state?.format ? '<p><strong>Test balance.</strong> Your 4.5 simulated SOL represents 0.045 test SOL. If fewer than three distinct wallets win, everyone gets a full refund including fees.</p>' : '') +
+      '<p><strong>Prize pool.</strong> ' +
+      (state?.format === 'sprint' ? 'Every five minutes' : state?.format === 'beta' ? 'Every six hours' : 'Once a day') +
+      ', see what the top three would share if bidding closed then. The total includes half of seat fees and losing boosts across all eggs. With few bids, changes may give clues about other bids.</p>' +
+      '<p><strong>Escrow snapshots.</strong> The total includes all eggs. It updates only after at least three wallets have bid or raised since the last update. Standings stay hidden.</p>' +
       '<p><strong>Settlement.</strong> Bids open automatically after closing. The earliest bid to reach its final boosted amount wins ties. Losing bidders recover their own maximum. Everyone sees the total, bidder counts, winning wallets and starting balances. Winners see the runner-up bid. Connecting X is optional and displays your handle only on eggs you win.</p>' +
       '<p><strong>Local test.</strong> The operator controls the decryption key and could read bids early. Keep browser storage to make further bids.</p>' +
       '<p><strong>Win a seat.</strong> Pay the next highest bid plus 0.1 SOL, or 0.1 SOL if alone. We cap the fee so you keep at least 1 SOL to trade, or your entire bid if smaller.</p>' +
       (state?.splitHostFee
         ? '<p>The host and prize pool split the seat fee equally. A lower runner-up bid leaves you more to trade.</p>'
         : '') +
-      row('Winning bid', '10 SOL') +
-      row('Runner-up', '6 SOL') +
-      row('Seat fee', '6.1 SOL') +
-      (state?.splitHostFee ? row('Host and prize pool', '3.05 SOL each') : '') +
-      row('Trading balance', '3.9 SOL') +
-      '<p><strong>Choose your coins.</strong> All winners have three days after bidding closes to save a portfolio per egg. That’s three minutes here. New seasons allow up to 30 coins per egg, including SOL and USDC. At hatch, each list locks for the full 30 trading days.</p>' +
-      '<p><strong>Vote on leverage.</strong> Each winning egg can vote for 2×, 5×, 10×, 25× or 50× in the first two days of selection. The lower median sets the cap. No votes means 10×. Votes can change until the reveal. This cap applies to simulated perpetuals. Automated rules use spot trades.</p>' +
+      row('Winning bid', state?.format ? '3.5 SOL' : '10 SOL') +
+      row('Runner-up', state?.format ? '1 SOL' : '6 SOL') +
+      row('Seat fee', state?.format ? '1.1 SOL' : '6.1 SOL') +
+      (state?.splitHostFee ? row('Host and prize pool', state?.format ? '0.55 SOL each' : '3.05 SOL each') : '') +
+      row('Trading balance', state?.format ? '2.4 SOL' : '3.9 SOL') +
+      '<p><strong>Choose your coins.</strong> Save a portfolio per egg within ' +
+      (state.format === 'sprint' ? 'five minutes' : state.format === 'beta' ? 'six hours' : 'three simulated days') +
+      ' after bidding closes. Select up to 30 coins per egg, including SOL and USDC. At hatch, each list locks for the full 720 trading hours.</p>' +
+      '<p><strong>Vote on leverage.</strong> Each winning egg can vote for 2×, 5×, 10×, 25× or 50× during the first two thirds of selection. The lower median sets the cap. No votes means 10×. Votes can change until the reveal. This cap applies to simulated perpetuals. Automated rules use spot trades.</p>' +
       '<p>To try a shared auction on this Mac, open this page’s full URL in another browser profile. Shared auctions follow the timer.</p>',
   );
 $('reveal').onclick = () => {
-  display('Reveal the leverage cap?', '<p>End voting for all eggs in this solo rehearsal. Uncast votes count as abstentions. You’ll have one more minute to finish your portfolio.</p>' +
+  display('Reveal the leverage cap?', '<p>End voting for all eggs in this solo rehearsal. Uncast votes count as abstentions. You can still edit your portfolio until hatching.</p>' +
     '<button id="confirm-reveal" class="submit">Close voting and reveal</button>');
   $('confirm-reveal').onclick = () => run(async () => {
     $('confirm-reveal').disabled = true;
@@ -1384,7 +1576,7 @@ $('next-day').onclick = () =>
       accept(await request('day'));
     } finally {
       button.disabled = false;
-      button.textContent = 'Next day';
+      button.textContent = state.format ? 'Next snapshot' : 'Next day';
     }
   });
 $('advance').onclick = () => {
@@ -1464,8 +1656,8 @@ function setClearing(enabled) {
   $('grid').hidden=enabled;
   $('auction-hero').hidden=enabled||!!state.results;
   $('change-view').textContent=enabled?'Catalogue':'3D clearing ↗';
-  $('new').href=enabled?'/clearing':'/';
-  $('empty').href=enabled?'/clearing?players=only':'/?players=only';
+  $('new').href=(enabled?'/clearing':'/')+(state.format?'?format='+state.format:'')+(state.signed?'&wallet=sign':'');
+  $('empty').href=(enabled?'/clearing':'/')+'?players=only'+(state.format?'&format='+state.format:'')+(state.signed?'&wallet=sign':'');
   $('catalogue').classList.toggle('in-clearing',enabled);
   if(enabled){
     sceneWrap.append($('catalogue'));

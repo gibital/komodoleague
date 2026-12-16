@@ -17,9 +17,10 @@ function snapshot(room) {
   // raises and the reference from a winning seat to the original order.
   const signers = new Set([pool.host, pool.developer, ...room.players.values()]);
   for (const bid of room.orders.values()) signers.add(bid.player);
-  const keys = [...signers].map(player => [player, player.secretKey, player.target?.toBytes()]);
+  const keys = [...signers].map(player => [player, player.secretKey, player.target?.toBytes(), player.external && player.publicKey?.toBytes()]);
   const data = deserialize(serialize({ state, escrow, keys, bound: identity.bound }));
   for (const [player] of data.keys) {
+    if (player.external) delete player.publicKey;
     delete player._keypair;
     delete player.target;
     delete player.xState;
@@ -31,9 +32,13 @@ function snapshot(room) {
 function restore(bytes, Room, clock) {
   const { version, state, escrow, keys, bound, season, vm } = deserialize(bytes);
   if (version !== 1) throw Error('Incompatible rehearsal snapshot');
-  for (const [player, secret, target] of keys) {
-    Object.setPrototypeOf(player, Keypair.prototype);
-    Object.assign(player, Keypair.fromSecretKey(secret));
+  for (const [player, secret, target, address] of keys) {
+    if (player.external) {
+      if (address) player.publicKey = new PublicKey(address);
+    } else {
+      Object.setPrototypeOf(player, Keypair.prototype);
+      Object.assign(player, Keypair.fromSecretKey(secret));
+    }
     if (target) player.target = new PublicKey(target);
   }
   const pool = Object.assign(Object.create(Pool.prototype), escrow, {
@@ -65,6 +70,11 @@ function rehearsalStore(directory, Room, clock) {
   }
   return {
     rooms,
+    reload(id) {
+      const prior = restore(readFileSync(path(id)),Room,clock);
+      if (prior.id !== id) throw Error('Mismatched rehearsal file');
+      rooms.set(id,prior);
+    },
     save(room) {
       const file = path(room.id);
       writeFileSync(file + '.tmp', snapshot(room), { mode: 0o600, flush: true });

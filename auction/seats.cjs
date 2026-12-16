@@ -63,6 +63,61 @@ function activate(payer, season, bid, auction) {
     meta(SystemProgram.programId),
   ]);
 }
+// Paper positions are indexes into one immutable ordered catalog. An index
+// is meaningful only for that season and never resolves to a token account.
+function catalogHash({ coins }) {
+  if (coins.length < 3 || coins.length > 255 ||
+      !['SOL','USDC','SKR'].every((s,i) => coins[i].symbol === s) ||
+      new Set(coins.map(c => c.symbol)).size !== coins.length ||
+      new Set(coins.map(c => c.mint)).size !== coins.length)
+    throw Error('Invalid paper catalog');
+  for (const c of coins) new PublicKey(c.mint);
+  return createHash('sha256').update('komodo-paper-v1').update(
+    JSON.stringify(coins.map(c => [c.symbol, c.mint]))).digest();
+}
+function activatePaper(payer, season, bid, auction) {
+  const { seat, native } = addresses(bid);
+  return ix('activate_paper', [
+    meta(payer,true,true), meta(season), meta(bid,true), meta(seat,true),
+    meta(NATIVE_MINT), meta(native,true), meta(auction), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId),
+  ]);
+}
+function allocatePaper(owner, seat, catalog, entries) {
+  const buf = Buffer.alloc(4 + 3 * entries.length);
+  buf.writeUInt32LE(entries.length);
+  entries.forEach(([symbol, weight], i) => {
+    const index = catalog.coins.findIndex(c => c.symbol === symbol);
+    if (index < 0 || !Number.isInteger(weight)) throw Error('Invalid paper allocation');
+    buf.writeUInt8(index, 4 + 3*i);
+    buf.writeUInt16LE(weight, 5 + 3*i);
+  });
+  return ix('allocate_paper', [meta(owner,false,true), meta(seat,true)], catalogHash(catalog), buf);
+}
+function releasePaper(owner, seat) {
+  return ix('release_paper', [meta(owner,true,true), meta(seat,true),
+    meta(asset(seat,NATIVE_MINT),true), meta(TOKEN_PROGRAM_ID)]);
+}
+function verifyPaper(pool, bid, player, id, expected) {
+  const { seat, native } = addresses(bid);
+  const record = pool.vm.getAccount(seat.toString());
+  const data = Buffer.from(record.data);
+  const reserve = pool.vm.getAccount(native.toString());
+  const token = AccountLayout.decode(Buffer.from(reserve.data));
+  const initial = data.readBigUInt64LE(130);
+  const close = Number(data.readBigInt64LE(106));
+  const start = Number(data.readBigInt64LE(114)), end = Number(data.readBigInt64LE(122));
+  const count = data.readUInt32LE(171);
+  if (record.programAddress !== VAULT.toString() || data.length !== 265 ||
+      !data.subarray(0,8).equals(disc('account:PaperSeat')) ||
+      !data.subarray(8,40).equals(player.publicKey.toBuffer()) || !data.subarray(40,72).equals(bid.toBuffer()) ||
+      !data.subarray(72,104).equals(pool.season.toBuffer()) || data[104] !== id ||
+      !data.subarray(138,170).equals(pool.catalogHash) || count < 2 || count > 30 ||
+      initial !== expected || close !== pool.close || start !== close + pool.selection || end !== start + pool.trading ||
+      reserve.programAddress !== TOKEN_PROGRAM_ID.toString() || !token.owner.equals(seat) ||
+      !token.mint.equals(NATIVE_MINT) || token.amount < initial) throw Error('Wrong paper seat');
+  const allocation = Array.from({length: count}, (_,i) => [data[175 + 3*i], data.readUInt16LE(176 + 3*i)]);
+  return { seat, native, start, end, initial, allocation };
+}
 function inspect(pool, bid) {
   const { seat, native, usdc } = addresses(bid);
   const record = pool.vm.getAccount(seat.toString());
@@ -107,8 +162,8 @@ function verify(pool, bid, player, id, expected) {
     !state.owner.equals(player.publicKey) ||
     state.lot !== id ||
     state.initial !== expected ||
-    state.start !== pool.close + (pool.selectionDays ?? 0) * 86400 ||
-    state.end !== state.start + 30 * 86400
+    state.start !== pool.close + (pool.selection ?? (pool.selectionDays ?? 0) * 86400) ||
+    state.end !== state.start + (pool.trading ?? 30 * 86400)
   )
     throw Error('Wrong trading seat');
   for (const [i, key] of [state.native, state.usdc].entries()) {
@@ -196,6 +251,7 @@ function authorize(owner, seat, route, executor, policy) {
 const revoke = (owner, seat) => ix('revoke', [meta(owner, false, true), meta(seat, true)]);
 module.exports = {
   install,
+  catalogHash, activatePaper, allocatePaper, releasePaper, verifyPaper,
   select, remove, weights,
   verify,
   addresses,

@@ -4,7 +4,7 @@ import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { scanFace, jawLine } from './stage-face.mjs';
 const V = T.Vector3;
 const { sin, cos, PI } = Math;
-export function expressions({ mesh, scene }, adult, texture) {
+export function faceLandmarks(mesh, adult, texture) {
   const { position: p, uv } = mesh.geometry.attributes,
     ix = mesh.geometry.index.array;
   const rest = new Float32Array(15 * p.count);
@@ -70,6 +70,14 @@ export function expressions({ mesh, scene }, adult, texture) {
       result = new V();
     return () => result.copy(va).multiplyScalar(a).addScaledVector(vb, b).addScaledVector(vc, c);
   }
+  function track() {
+    for (const [i, v] of positions) mesh.getVertexPosition(i, v);
+  }
+  return { views, mouthY, tipX, tmp, anchor, track };
+}
+
+export function expressions({ mesh, scene }, adult, texture) {
+  const { views, mouthY, tipX, tmp, anchor, track } = faceLandmarks(mesh, adult, texture);
   const surfaces = [];
   function surface(rows, cols, color) {
     const g = new T.PlaneGeometry(1, 1, cols - 1, rows - 1);
@@ -161,7 +169,7 @@ export function expressions({ mesh, scene }, adult, texture) {
     };
   });
   function update(f) {
-    for (const [i, v] of positions) mesh.getVertexPosition(i, v);
+    track();
     for (const lid of lids) lid.draw(f.blink);
     const origin = lip(),
       forward = origin.clone().sub(base()).normalize();

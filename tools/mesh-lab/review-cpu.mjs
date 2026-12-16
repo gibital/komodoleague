@@ -23,6 +23,7 @@ function project(mesh, camera, width, height, vertices) {
   const focal = camera.projectionMatrix.elements[5] * height / 2;
   const cx = (1-camera.projectionMatrix.elements[8])*width/2;
   const cy = (1+camera.projectionMatrix.elements[9])*height/2;
+  const portrait = camera.userData.portrait;
   const point = new Vector3(), n = new Vector3();
   for (let i=0, k=0; i<normal.count; i++,k+=stride) {
     // Apply morph targets once, then skin positions and normals together
@@ -55,6 +56,15 @@ function project(mesh, camera, width, height, vertices) {
     const sun = Math.max(0, .54*n.x + .75*n.y + .4*n.z);
     const rim = Math.max(0, -.37*n.x + .46*n.y - .8*n.z);
     const facing = Math.abs(n.transformDirection(view).z);
+    if (portrait) {
+      // A broad softbox above the muzzle and a second, grazing light
+      // behind the neck. The portrait's sky determines its colour.
+      const key = Math.max(0, .37*n.x + .76*n.y + .53*n.z);
+      const edge = Math.max(0, -.75*n.x + .65*n.y);
+      vertices[k+5] = .56 + .8*key + .08*facing;
+      vertices[k+6] = 165*edge*edge*(1-facing) + 32*key**12 + 14*facing**3;
+      continue;
+    }
     vertices[k+5] = .56 + .68*sun + .12*facing;
     vertices[k+6] = rim * (1-facing) * 85 + (camera.userData.rim ?? 0) * (1-facing)**2 * (24 + 72*sun);
   }
@@ -65,6 +75,7 @@ export function rasterize(mesh, camera, texture, image, depth, vertices, preserv
   const {width:tw, height:th, data:skin} = texture;
   const ix = mesh.geometry.index.array, v = vertices;
   const tint = mesh.material.vertexColors && mesh.geometry.attributes.color?.array;
+  const sky = camera.userData.portrait ?? [.55,.86,1];
   project(mesh, camera, width, height, v);
   if (!preserve) {data.fill(0);depth.fill(0);}
   for (let i=0; i<ix.length; i+=3) {
@@ -90,9 +101,9 @@ export function rasterize(mesh, camera, texture, image, depth, vertices, preserv
         const t = (A*v[a+4]+B*v[b+4]+C*v[c+4])/z;
         const texel = 4*(Math.floor((t-Math.floor(t))*th)*tw + Math.floor((u-Math.floor(u))*tw));
         const light=A*v[a+5]+B*v[b+5]+C*v[c+5], rim=A*v[a+6]+B*v[b+6]+C*v[c+6];
-        data[4*p]   = skin[texel]*light*1.04 + .55*rim;
-        data[4*p+1] = skin[texel+1]*light + .86*rim;
-        data[4*p+2] = skin[texel+2]*light*.96 + rim;
+        data[4*p]   = skin[texel]*light*1.04 + sky[0]*rim;
+        data[4*p+1] = skin[texel+1]*light + sky[1]*rim;
+        data[4*p+2] = skin[texel+2]*light*.96 + sky[2]*rim;
         if (tint) for (let k=0;k<3;k++) {
           const gain=A*tint[3*ix[i]+k]+B*tint[3*ix[i+1]+k]+C*tint[3*ix[i+2]+k];
           data[4*p+k]*=Math.sqrt(gain);

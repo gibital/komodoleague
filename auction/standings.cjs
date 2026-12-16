@@ -1,5 +1,5 @@
 const trading = require('./trading.cjs');
-const seats = require('./seats.cjs');
+const { vault } = require('./portfolio.cjs');
 const referendum = require('./referendum.cjs');
 const { mark, scale } = require('./prices.cjs');
 const { stageProgress } = require('../mobile/src/stageProgress.ts');
@@ -31,7 +31,7 @@ function observe(room, id, hour, state) {
 }
 
 function beforeSwap(room, bid, time) {
-  const state = seats.inspect(room.pool, room.pool.address(bid.player, bid.id));
+  const state = vault(room, bid);
   observe(room, bid.id, seasonHour(room, time), state);
 }
 
@@ -46,7 +46,7 @@ function advanceTrades(room, time) {
     for (const bid of active) {
       if (!bid.position && !bid.rules?.length) continue;
       trading.settleHour(room, bid, h);
-      const state = seats.inspect(room.pool, room.pool.address(bid.player, bid.id));
+      const state = vault(room, bid);
       observe(room, bid.id, h, state);
     }
     room.tradeHour = h;
@@ -60,7 +60,7 @@ function standings(room, time) {
   const rows = [];
   const vaults = {};
   for (const [id, bid] of room.winners) {
-    const state = seats.inspect(room.pool, room.pool.address(bid.player, id));
+    const state = vault(room, bid);
     const initial = state.initial * opening;
     const current = valueAt(bid, state, hour);
     const path = observe(room, id, hour, state);

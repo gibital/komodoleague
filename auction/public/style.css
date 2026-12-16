@@ -781,21 +781,6 @@ input {
 }
 
 /* The trading season replaces the auction catalogue at settlement. */
-#wallet-panel {
-  padding: 0 0 20px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-}
-#wallet-panel p {
-  max-width: 62ch;
-  margin: 0;
-}
-#wallet-options {
-  flex-wrap: wrap;
-}
 .league-head {
   background: radial-gradient(ellipse at 82% 120%, #314933, transparent 60%), var(--pine);
   color: var(--paper);

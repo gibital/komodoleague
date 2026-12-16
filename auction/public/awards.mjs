@@ -1,5 +1,4 @@
 const $ = id => document.getElementById(id);
-const sol = n => (n / 1e9).toLocaleString('en-US',{maximumFractionDigits:9}) + ' SOL';
 const percent = n => (n>0?'+':'')+(n/10000).toFixed(2)+'%';
 let current, scene;
 export function awards(state, retry) {
@@ -13,6 +12,7 @@ export function awards(state, retry) {
   root.hidden = !key;
   if (!key) return;
   if (!podium) { root.textContent = awardNotice; return; }
+  const sol = n => (n / 1e9).toLocaleString('en-US',{maximumFractionDigits:9}) + (state.format ? ' test SOL' : ' SOL');
   root.innerHTML = `<div class="ceremony">
     <div class="victory">
     <div class="regalia" aria-hidden="true"><svg viewBox="0 0 70 40" fill="currentColor">
@@ -32,8 +32,9 @@ export function awards(state, retry) {
   const cards=root.querySelector('.medals');
   for (const row of podium) {
     const card = document.createElement('article');
+    const medal = ['Gold','Silver','Bronze'][row.rank-1];
     card.className='medal place-'+row.rank;
-    card.innerHTML=`<div class="recipient"><div class="label">${['Gold','Silver','Bronze'][row.rank-1]} · ${[70,25,5][row.rank-1]}% share</div>
+    card.innerHTML=`<div class="recipient"><div class="label">${medal} · ${[70,25,5][row.rank-1]}% share</div>
       <h3>${row.name}</h3></div>
       <div class="winnings"><strong>${sol(row.lamports)}</strong><p class="winning-rate">${percent(row.returnPpm)} return</p></div>
       <details><summary>${row.nft?'Inspect NFT & receipt':'Payout receipt'}</summary>
@@ -43,9 +44,9 @@ export function awards(state, retry) {
     const details=card.querySelector('details');
     details.id='medal-'+row.id;
     if (row.nft) {
-      const photo=row.nft.uri.replace('.json','.png');
+      const photo=row.nft.uri.replace('.json','.png?portrait=2');
       details.querySelector('.certificate').insertAdjacentHTML('afterbegin',`
-        <a href="${photo}" target="_blank" rel="noopener"><img loading="lazy" width="900" height="900" alt="${row.name} at hour 720"></a>
+        <a href="${photo}" target="_blank" rel="noopener"><img loading="lazy" width="900" height="900" alt="${row.name} at hour 720, ${medal} medal portrait for season ${room.slice(0,6).toUpperCase()}"></a>
         <div class="tools"><a download="${row.name}-${room.slice(0,6)}.png" href="${photo}">Save portrait ↓</a>
         <a href="${row.nft.uri}" target="_blank" rel="noopener">Metadata ↗</a></div>
         <span>Core asset · Verified locally</span><code>${row.nft.address}</code>

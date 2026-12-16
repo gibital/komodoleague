@@ -29,6 +29,47 @@ Open [the auction](http://127.0.0.1:4207). The site uses disposable players in L
 3. Select **Close bidding now** in solo mode or wait 15 minutes in a shared room. The first request after closing settles the room, even if a bidder has left. Closing early is disabled once a second profile joins. Bookmark the room URL to resume after restarting the server. Keep browser storage to make further bids. Sign in again and request a fresh quote after a restart.
 4. Check the winner's receipt for the runner-up price. Equal bids favor the earliest to reach the final boosted amount. In SOL the seat fee is `min(runner_up + 0.1, max(0, winner - 1))` using both effective bids. A solo winner uses zero for the runner-up. Winning 3.5 versus 1.0 leaves 2.4 SOL to trade. Winning 1.1 versus 1.0 leaves 1.0 SOL. Losing bidders recover their own maximum. Submission fees remain charged.
 
+## Concurrent seasons
+
+Start a [one-hour sprint](http://127.0.0.1:4207/?format=sprint), seal a bid, then choose **My seasons → Beta rehearsal**. Use **My seasons** again to return to your sprint. The list is private to your local browser session. Each start link creates a new season. Bookmark the resulting `?season=` URL to return to that specific competition. The hosted guided demo stays separate.
+
+| Local format | Bidding | Coin selection | Trading | Prize update during bidding |
+| --- | --- | --- | --- | --- |
+| One-hour sprint | 15 min | 5 min | 40 min | Every 5 min |
+| [Beta rehearsal](http://127.0.0.1:4207/?format=beta) | 24 h | 6 h | 72 h | Every 6 h |
+
+Both formats compress 720 trading hours. **Players only** removes the simulated rivals. If fewer than three distinct wallets win seats, the season cancels and all deposits and fees are returned. Your 4.5 simulated SOL per season represents 0.045 test SOL in the local ledger. Each 0.1 SOL bid step or submission fee uses 0.001 test SOL. A 3.5 SOL win over 1 SOL leaves 2.4 simulated SOL to trade against 0.024 test SOL of collateral. The prize pool displays test SOL. No network funds are used.
+
+The auction program derives a separate address from the operator and a unique 16-byte season ID. Each season has independent escrow, bids, snapshot intervals, coin catalog commitment, deadlines and prize pool. Each winning bid controls a separate vault. The same wallet can win the same egg in overlapping seasons. The web rehearsal uses one local ledger per season. Run `node --test auction/seasons.test.cjs` after setup to check two concurrent seasons on **one** ledger, including early withdrawals, cross-season proof rejection, cancellation, restart and payout.
+
+The vault checks the owner's starting allocations and holds the wrapped collateral until the season ends. The coordinator simulates trading at synthetic prices, charges 0.2% for subsequent spot trades and supplies the final standings. Paper gains affect ranking only. The wallet sprint offers a signed collateral claim after trading. The operator controls bid opening and prize distribution. A missing operator can prevent prize payment.
+
+## Wallet sprint and automatic settlement
+
+[Start a local wallet sprint](http://127.0.0.1:4207/?format=sprint&wallet=sign) with rivals, or [start with players only](http://127.0.0.1:4207/?format=sprint&wallet=sign&players=only). Share the resulting season URL with other profiles on this computer. Each profile needs a different test wallet. The hosted demo and ordinary practice rooms still use disposable players.
+
+1. Choose **Connect wallet** and select a detected wallet. The picker remembers your most recent provider on this device. Use a Wallet Standard provider with Solana devnet, message signing and version 0 transaction signing enabled. Approve the connection and sign the login message. Select your abbreviated address to copy it, switch wallets or disconnect. Your first sealed bid locks the bidding wallet until the auction closes.
+2. Choose an egg, review the bid and seal it. After local simulation, check the displayed wallet, destination, fee and balance change. **Review in wallet** requests a transaction signature. The first signed bid includes a 0.045 test SOL deposit. The 0.001 test SOL submission fee comes out of escrow. Account rent and transaction fees use additional simulated funds.
+3. Approve each raise separately. Keep this browser's site data for the private opening and balance. If you cancel or a 90-second review expires, prepare a new review. After an interrupted submission, refresh and check **My bids** before trying again.
+4. At settlement, return with the same wallet to claim unused escrow. Each winning seat can sign its own starting allocation. Orders after hatching use the simulated trading engine. When trading ends, claim collateral separately for each seat. The local trophy and prize receipt appear automatically.
+
+In the guided demo, wallet sign-in is optional and only requests a login message. The demo owner can reconnect in the original browser. All trading and bids remain simulated. If your provider is missing, choose **Set up** in the picker. Only **Download** opens the provider’s site. The bundled Solflare, Backpack and Phantom icons come from the respective [Solana wallet adapter packages](https://github.com/anza-xyz/wallet-adapter). Other compatible providers appear automatically.
+
+The web server runs one operator loop over timed seasons while it is running. It processes snapshots, voting deadlines, settlement, scheduled trades, awards and restarts without requiring a browser visit. Keep one server process per local state directory. Signed seasons use the contract's opening cutoff, one minute after sprint bidding closes or one hour after beta bidding closes. Missing that cutoff with unopened bids cancels the auction and restores all deposits and fees for owner withdrawal. Stops during trading catch up from the last saved state. The operator checks the season and bid accounts before repeating any opening, settlement or activation.
+
+**Local signatures only.** The wallet uses the devnet signing interface with a synthetic transaction lifetime bound to the local action. The transaction executes in LiteSVM. No RPC submission takes place. Extensions that require a public simulation may decline the request. Never bypass an extension warning. Automated tests use disposable mock providers.
+
+After installing and building as above, use these checks from the project root.
+
+```sh
+node tools/mesh-lab/review-build.mjs --ui
+node --test auction/wallet.test.cjs
+npm --prefix auction test
+npm --prefix auction run operator:check
+```
+
+The last command reads devnet and reports how many openings, settlements and activations are pending per operator season. It has no signing or sending capability.
+
 ## 3D clearing preview
 
 Open [the clearing](http://127.0.0.1:4207/clearing) or choose **3D clearing** in the catalogue. Each rehearsal generates one shared clearing from its season ID. Egg positions are unrelated to bids. The 30 shells share an elliptical clearing with sculpted ferns, folded leaves, ginger flowers and volcanic rocks. The same geometry is used in both renderers. Select a shell directly or jump to it by name. The camera stays fixed while the selected shell lights up. Inspect the original artwork in the bid panel. Use the left and right arrows to browse and **Overview** to clear the selection. **My bids** narrows selection to your sealed eggs. **Catalogue** returns to the card view without starting another auction.
@@ -37,7 +78,7 @@ The existing prestart step bundles the renderer into `auction/public/build/clear
 
 ## Local state
 
-The game uses one local server at `http://127.0.0.1:4207`. The root opens a fresh room. A URL containing `?season=` rejoins the same season. Older `?room=` bookmarks still work. Each room is one independent simulated season from bidding through final standings. Rehearsals continue on the clock when the process is stopped. Starting a new room clears rooms more than one hour past the end of trading. Up to 32 rooms are kept.
+The game uses one local server at `http://127.0.0.1:4207`. The root opens a fresh room. A URL containing `?season=` rejoins the same season. Older `?room=` bookmarks still work. Each room is one independent simulated season from bidding through final standings. Rehearsals continue on the clock when the process is stopped. The local server keeps up to 32 rooms. When full, starting a season can remove a rehearsal more than one hour past the end of trading or a guided demo older than two hours.
 
 Snapshots in `artifacts/auction-rooms/` contain the local blockchain, reader key, all three local MPC keys, encrypted shares, disposable signers, invitations, player bindings, optional X handles, auction state and trading history needed to reconstruct growth. Treat these files as private, trusted local data. Never share them, import snapshots from other people or serve the directory. Login challenges, wallet authorizations and temporary quotes are discarded on restart. The browser retains its own bid records. See [privacy and custody](PRIVACY.md).
 
@@ -77,7 +118,7 @@ On the first request at or after hatch, the local coordinator runs opening buys 
 
 Run `npm --prefix auction run jupiter:check` to check the public devnet Swap, Perps and Whirlpool programs and request a read-only 0.01 SOL quote for devnet USDC using a disposable address. This diagnostic exits nonzero when a prerequisite is missing. It never submits transactions. Local spot trading and offline SOL contracts work without a network after fixture setup. Previewing a Jupiter perpetual requires internet access.
 
-The vault program enforces the common selection deadline, membership, at most 30 supported spot mints and a 1% minimum on submitted weights totaling 100%. The local coordinator enforces catalog eligibility, the dollar minimum, defaults and opening execution. A live deployment still needs independent price verification and a way to authorize and enforce opening fills. Withdrawal controls remain outside the UI. The contract permits owner recovery after the 30-day window. The host still supplies the final standings. See [execution rules](../docs/design/route-bound-devnet-automation.md).
+The vault program enforces the common selection deadline, membership, at most 30 supported spot mints and a 1% minimum on submitted weights totaling 100%. The local coordinator enforces catalog eligibility, the dollar minimum, defaults and opening execution. A live deployment still needs independent price verification and a way to authorize and enforce opening fills. The Jupiter practice UI has no withdrawal controls. The contract permits owner recovery after the 30-day window. The host still supplies the final standings. See [execution rules](../docs/design/route-bound-devnet-automation.md).
 
 ### Strategies and the demo clock
 
@@ -131,7 +172,7 @@ Bids use tenths of SOL. Ranking uses 0.025 SOL units. The contract splits the fe
 
 The rehearsal uses three MPyC workers on this machine. Run `npm --prefix auction run mpc:setup` once before running the tests or server. The separate Arcium prototype compiles and tests with `npm --prefix auction run mpc:arcis`. See [privacy and custody](PRIVACY.md) for the trust model and remaining deployment work.
 
-At hour 720 the rehearsal closes outstanding positions and freezes returns. The host submits each distinct winning wallet’s best seat, breaking exact ties by lower egg number. The auction program checks eligibility and pays 70%, 25% and 5% in integer lamports. With fewer than three distinct wallets the prize stays held.
+At hour 720 the rehearsal closes outstanding positions and freezes returns. The host submits each distinct winning wallet’s best seat, breaking exact ties by lower egg number. The auction program checks eligibility and pays 70%, 25% and 5% in integer lamports. Timed paper seasons cancel at settlement if fewer than three distinct wallets win. In ordinary practice, the prize stays held in that case.
 
 The server mints three Metaplex Core assets in the same LiteSVM instance and verifies ownership, name and metadata URI. If minting fails, retrying the mint preserves the completed payments. The local receipts and final portraits are available from the podium. A production launch still needs independently verified results and durable asset hosting.
 
@@ -150,6 +191,6 @@ npm --prefix auction run devnet
 npm --prefix auction run preflight
 ```
 
-The first command builds fresh synthetic proofs and runs unsigned simulations against the native proof verifier on Solana devnet. It includes the aggregate from a local three-wallet auction and a tampered negative control. The configured payer is a placeholder for signature-disabled simulation. The second command checks the proposed auction address, project operator balance, and estimated deployment reserve. Override the public fee payer with the KOMODO_AUCTION_PAYER environment variable. The reserve estimate assumes [loader v3 buffer reuse](https://github.com/anza-xyz/agave/blob/master/programs/bpf_loader/src/lib.rs#L318-L324) and no program growth allowance. Neither command signs or broadcasts.
+The first command builds fresh synthetic proofs and runs unsigned simulations against the native proof verifier on Solana devnet. It includes the aggregate from a local three-wallet auction and a tampered negative control. The configured payer is a placeholder for signature-disabled simulation. The second checks both proposed program addresses, the operator and simulation wallet balances, and the combined deployment reserve before fees. Override the public fee payer with the KOMODO_AUCTION_PAYER environment variable. The reserve estimate assumes [loader v3 buffer reuse](https://github.com/anza-xyz/agave/blob/master/programs/bpf_loader/src/lib.rs#L318-L324) and no program growth allowance. Neither command signs or broadcasts.
 
-The auction binary has been built and tested locally. The web service still uses LiteSVM. Deployment, wallet transaction signing, a persistent reader and a devnet settlement service remain separate work. Keep test funds on devnet. See [privacy and custody](PRIVACY.md) before any network testing.
+Both Anchor programs have been built and tested locally. Before deployment verify each signing key's public address against the declared program ID. The default generated vault key can differ. The web service still uses LiteSVM. Live use still requires program deployment, real blockhashes, transaction submission and confirmation, a protected operator signer and reader, and an online settlement worker. Keep test funds on devnet. See [privacy and custody](PRIVACY.md) before any network testing.

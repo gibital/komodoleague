@@ -115,6 +115,8 @@ if (process.argv.includes('--game')) {
   }
 }
 if (!process.argv.includes('--assets')) {
+  await build({absWorkingDir:process.cwd(),entryPoints:['auction/wallet-message.mjs'],
+    outfile:'auction/public/build/wallet-message.mjs',bundle:true,format:'esm',minify:true,target:'es2022'});
   await build({absWorkingDir:process.cwd(),entryPoints:['tools/mesh-lab/clearing-viewer.mjs'],
     outfile:'auction/public/build/clearing.mjs',bundle:true,format:'esm',minify:true,legalComments:'inline',target:'es2020'});
   for (const [file,format] of [['viewer.js','iife'],['league.mjs','esm']]) {

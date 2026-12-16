@@ -6,9 +6,7 @@ use anchor_lang::solana_program::{
 };
 use anchor_spl::token::{self, Mint, SyncNative, Token, TokenAccount};
 use anchor_spl::token_interface::{self as tokens, CloseAccount, TokenInterface, TransferChecked};
-use komodo_auction::{
-    program::KomodoAuction, Bid, Season, NATIVE_MINT, SEASON_SECONDS, SELECTION_SECONDS,
-};
+use komodo_auction::{program::KomodoAuction, Bid, Season, NATIVE_MINT};
 use tokens::spl_token_2022::{
     extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions},
     state::Mint as ExtendedMint,
@@ -49,6 +47,7 @@ pub mod komodo_vault {
     // A sponsor may pay rent. Only the auction decides owner, amount, lot and timing.
     pub fn activate(ctx: Context<Activate>) -> Result<()> {
         let a = ctx.accounts;
+        require!(!a.season.rules.paper(), VaultError::Funding);
         let amount = a.bid.bankroll_lamports()?;
         let bid = a.bid.key();
         let seat = &mut a.seat;
@@ -57,15 +56,9 @@ pub mod komodo_vault {
         seat.season = a.season.key();
         seat.lot = a.bid.lot;
         seat.bump = ctx.bumps.seat;
-        seat.start = a
-            .season
-            .close
-            .checked_add(SELECTION_SECONDS)
-            .ok_or(VaultError::Window)?;
-        seat.end = seat
-            .start
-            .checked_add(SEASON_SECONDS)
-            .ok_or(VaultError::Window)?;
+        seat.close = a.season.close;
+        seat.start = a.season.start;
+        seat.end = a.season.end;
         seat.initial = amount;
         seat.positions = vec![
             Position {
@@ -77,28 +70,100 @@ pub mod komodo_vault {
                 units: 0,
             },
         ];
-        let before = a.native_vault.amount;
-        komodo_auction::cpi::fund_seat(CpiContext::new_with_signer(
-            a.auction_program.key(),
-            komodo_auction::cpi::accounts::FundSeat {
-                bid: a.bid.to_account_info(),
-                seat: seat.to_account_info(),
-                native_vault: a.native_vault.to_account_info(),
+        deposit(
+            &a.bid,
+            seat.to_account_info(),
+            seat.bump,
+            &mut a.native_vault,
+            &a.auction_program,
+            &a.token_program,
+        )
+    }
+
+    // Separate account type so simulated assets can never authorize a token swap.
+    pub fn activate_paper(ctx: Context<ActivatePaper>) -> Result<()> {
+        let a = ctx.accounts;
+        require!(a.season.rules.paper(), VaultError::Funding);
+        let seat = &mut a.seat;
+        seat.owner = a.bid.owner;
+        seat.bid = a.bid.key();
+        seat.season = a.season.key();
+        seat.lot = a.bid.lot;
+        seat.bump = ctx.bumps.seat;
+        seat.close = a.season.close;
+        seat.start = a.season.start;
+        seat.end = a.season.end;
+        seat.initial = a.bid.bankroll_lamports()?;
+        seat.catalog_hash = a.season.rules.catalog_hash;
+        seat.catalog_size = a.season.rules.catalog_size;
+        seat.allocation = vec![
+            Allocation {
+                index: 0,
+                weight: 3334,
             },
-            &[&[b"seat", bid.as_ref(), &[seat.bump]]],
-        ))?;
-        token::sync_native(CpiContext::new(
-            a.token_program.key(),
-            SyncNative {
-                account: a.native_vault.to_account_info(),
+            Allocation {
+                index: 1,
+                weight: 3333,
             },
-        ))?;
-        a.native_vault.reload()?;
+            Allocation {
+                index: 2,
+                weight: 3333,
+            },
+        ];
+        deposit(
+            &a.bid,
+            seat.to_account_info(),
+            seat.bump,
+            &mut a.native_vault,
+            &a.auction_program,
+            &a.token_program,
+        )
+    }
+
+    pub fn allocate_paper(
+        ctx: Context<PaperControl>,
+        catalog_hash: [u8; 32],
+        allocation: Vec<Allocation>,
+    ) -> Result<()> {
+        let seat = &mut ctx.accounts.seat;
+        let now = Clock::get()?.unix_timestamp;
+        require!(now >= seat.close && now < seat.start, VaultError::Window);
         require!(
-            a.native_vault.amount.checked_sub(before) == Some(amount),
-            VaultError::Balance
+            catalog_hash == seat.catalog_hash && (2..=MAX_MINTS).contains(&allocation.len()),
+            VaultError::Selection
         );
+        let mut used = [false; 256];
+        let mut total = 0u32;
+        for item in &allocation {
+            let index = usize::from(item.index);
+            require!(
+                item.index < seat.catalog_size && !used[index] && item.weight >= 100,
+                VaultError::Selection
+            );
+            used[index] = true;
+            total = total
+                .checked_add(u32::from(item.weight))
+                .ok_or(VaultError::Selection)?;
+        }
+        require!(used[0] && used[1] && total == 10_000, VaultError::Selection);
+        seat.allocation = allocation;
         Ok(())
+    }
+
+    // Return the actual wrapped SOL plus rent. Paper P&L never enters custody.
+    pub fn release_paper(ctx: Context<ReleasePaper>) -> Result<()> {
+        let a = ctx.accounts;
+        let seat = &a.seat;
+        require!(Clock::get()?.unix_timestamp >= seat.end, VaultError::Window);
+        token::close_account(CpiContext::new_with_signer(
+            a.token_program.key(),
+            token::CloseAccount {
+                account: a.native_vault.to_account_info(),
+                destination: a.owner.to_account_info(),
+                authority: seat.to_account_info(),
+            },
+            &[&[b"seat", seat.bid.as_ref(), &[seat.bump]]],
+        ))
     }
 
     // All seats use the auction's clock, even if activated late or never traded.
@@ -503,6 +568,99 @@ pub mod komodo_vault {
     }
 }
 
+fn deposit<'info>(
+    bid: &Account<'info, Bid>,
+    seat: AccountInfo<'info>,
+    bump: u8,
+    native: &mut Account<'info, TokenAccount>,
+    auction: &Program<'info, KomodoAuction>,
+    token_program: &Program<'info, Token>,
+) -> Result<()> {
+    let before = native.amount;
+    let key = bid.key();
+    komodo_auction::cpi::fund_seat(CpiContext::new_with_signer(
+        auction.key(),
+        komodo_auction::cpi::accounts::FundSeat {
+            bid: bid.to_account_info(),
+            seat,
+            native_vault: native.to_account_info(),
+        },
+        &[&[b"seat", key.as_ref(), &[bump]]],
+    ))?;
+    token::sync_native(CpiContext::new(
+        token_program.key(),
+        SyncNative {
+            account: native.to_account_info(),
+        },
+    ))?;
+    native.reload()?;
+    require!(
+        native.amount.checked_sub(before) == Some(bid.bankroll_lamports()?),
+        VaultError::Balance
+    );
+    Ok(())
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone)]
+pub struct Allocation {
+    pub index: u8,
+    pub weight: u16,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct PaperSeat {
+    pub owner: Pubkey,
+    pub bid: Pubkey,
+    pub season: Pubkey,
+    pub lot: u8,
+    pub bump: u8,
+    pub close: i64,
+    pub start: i64,
+    pub end: i64,
+    pub initial: u64,
+    pub catalog_hash: [u8; 32],
+    pub catalog_size: u8,
+    #[max_len(30)]
+    pub allocation: Vec<Allocation>,
+}
+
+#[derive(Accounts)]
+pub struct ActivatePaper<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    pub season: Box<Account<'info, Season>>,
+    #[account(mut,has_one=season,constraint=bid.settled && bid.bankroll>0 && !bid.vault_funded @ VaultError::Funding)]
+    pub bid: Box<Account<'info, Bid>>,
+    #[account(init,payer=payer,space=8+PaperSeat::INIT_SPACE,seeds=[b"seat",bid.key().as_ref()],bump)]
+    pub seat: Account<'info, PaperSeat>,
+    #[account(address=NATIVE_MINT)]
+    pub native_mint: Account<'info, Mint>,
+    #[account(init,payer=payer,seeds=[b"asset",seat.key().as_ref(),NATIVE_MINT.as_ref()],bump,token::mint=native_mint,token::authority=seat)]
+    pub native_vault: Account<'info, TokenAccount>,
+    pub auction_program: Program<'info, KomodoAuction>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PaperControl<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut,has_one=owner,seeds=[b"seat",seat.bid.as_ref()],bump=seat.bump)]
+    pub seat: Account<'info, PaperSeat>,
+}
+
+#[derive(Accounts)]
+pub struct ReleasePaper<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(mut,has_one=owner,seeds=[b"seat",seat.bid.as_ref()],bump=seat.bump,close=owner)]
+    pub seat: Account<'info, PaperSeat>,
+    #[account(mut,seeds=[b"asset",seat.key().as_ref(),NATIVE_MINT.as_ref()],bump,token::authority=seat,constraint=native_vault.mint==NATIVE_MINT)]
+    pub native_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
 // Jupiter v6 IDL. One 100% exact-in step. Quote the approved minimum
 // with zero further slippage, no platform fee and no surplus sharing.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
@@ -565,12 +723,13 @@ pub struct Seat {
     pub policy: Option<Policy>,
     #[max_len(30)]
     pub weights: Vec<u16>,
+    pub close: i64,
 }
 impl Seat {
     fn check_selection(&self) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         require!(
-            now >= self.start - SELECTION_SECONDS && now < self.start && !self.locked,
+            now >= self.close && now < self.start && !self.locked,
             VaultError::Window
         );
         Ok(())
@@ -612,7 +771,7 @@ pub struct Activate<'info> {
     pub payer: Signer<'info>,
     pub season: Box<Account<'info, Season>>,
     #[account(mut,has_one=season, constraint=bid.settled && bid.bankroll>0 && !bid.vault_funded @ VaultError::Funding)]
-    pub bid: Account<'info, Bid>,
+    pub bid: Box<Account<'info, Bid>>,
     #[account(init,payer=payer,space=8+Seat::INIT_SPACE,seeds=[b"seat",bid.key().as_ref()],bump)]
     pub seat: Box<Account<'info, Seat>>,
     #[account(address=NATIVE_MINT)]
@@ -622,7 +781,7 @@ pub struct Activate<'info> {
     #[account(init,payer=payer,seeds=[b"asset",seat.key().as_ref(),NATIVE_MINT.as_ref()],bump,token::mint=native_mint,token::authority=seat)]
     pub native_vault: Account<'info, TokenAccount>,
     #[account(init,payer=payer,seeds=[b"asset",seat.key().as_ref(),DEVNET_USDC.as_ref()],bump,token::mint=usdc_mint,token::authority=seat)]
-    pub usdc_vault: Account<'info, TokenAccount>,
+    pub usdc_vault: Box<Account<'info, TokenAccount>>,
     pub auction_program: Program<'info, KomodoAuction>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,

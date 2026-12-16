@@ -6,8 +6,8 @@ function check(ok, message) {
   if (!ok) throw new Invalid(message);
 }
 
-// Wallet Standard signs only a login challenge. The simulated chain still
-// uses a disposable signer per player. Never accept an address as proof.
+// Login only authenticates this session. A wallet season requires separate
+// signatures for owner instructions. Never accept an address as proof.
 class Identity {
   constructor() {
     this.challenges = new Map();
