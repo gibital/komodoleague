@@ -759,14 +759,17 @@ export function cameraFor(world, aspect) {
   const camera = new T.PerspectiveCamera(31, aspect, 0.08, 120);
   const portrait = aspect < 0.94;
   const angle = portrait ? PI / 2 : 0;
-  const elevation = portrait ? 0.9 : 0.71;
+  const elevation = portrait ? 0.77 : 0.71;
   const target = new T.Vector3(0, 0.35, 0);
   const direction = new T.Vector3(sin(angle) * cos(elevation), sin(elevation), cos(angle) * cos(elevation));
   // Frame the whole clutch below the treeline with open soil in front.
   // Portrait screens keep a little more room for tapping individual eggs.
-  const offset = 0.385;
+  // A shorter panorama leaves room to bring the portrait camera closer.
+  // Reuse this ratio for the backdrop, atmosphere and ground blend.
+  const skyRatio = portrait ? 0.73 : 1;
+  const offset = portrait ? 0.275 : 0.385;
   const halfWidth = portrait ? 0.9 : 0.82;
-  const halfHeight = portrait ? 0.475 : 0.455;
+  const halfHeight = portrait ? 0.62 : 0.455;
   const right = new T.Vector3(cos(angle), 0, -sin(angle));
   const up = new T.Vector3().crossVectors(direction, right);
   const slope = Math.tan((camera.fov * PI) / 360);
@@ -789,7 +792,7 @@ export function cameraFor(world, aspect) {
   camera.updateMatrixWorld(true);
   camera.projectionMatrix.elements[9] = offset;
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-  return { camera };
+  return { camera, skyRatio };
 }
 
 // Illuminate only the silhouette. Keep the original textures and geometry intact.

@@ -163,14 +163,16 @@ export async function mount({ eggs, seed, choose, failed, cpu }) {
       const width = Math.round(w * scale),
         height = Math.round(h * scale);
       skyWidth = w;
-      skyHeight = h;
+      const frame = cameraFor(world, width / height);
+      camera = frame.camera;
+      skyHeight = h * frame.skyRatio;
+      stage.style.setProperty('--sky-ratio', frame.skyRatio);
       sky.width = width;
-      sky.height = Math.round(height * 0.4);
+      sky.height = Math.round(height * frame.skyRatio * 0.4);
       if (cpu) {
         canvas.width = width;
         canvas.height = height;
       } else renderer.setSize(width, height, false);
-      camera = cameraFor(world, width / height).camera;
       light?.align(camera);
       highlight(world, camera, focus, choices);
       dirty = true;

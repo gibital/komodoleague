@@ -40,7 +40,7 @@
 }
 select option {
   background: #fffef8;
-  color: var(--ink);
+  color: #152e22;
   font:
     500 1rem Archivo,
     sans-serif;
@@ -574,16 +574,6 @@ select option {
 .margin-summary {
   font-size: 0.9rem;
   color: var(--muted);
-}
-#trade-body #from {
-  flex: 0 0 42%;
-}
-#trade-body #to {
-  width: 100%;
-  max-width: none;
-}
-#trade-body .field {
-  gap: 6px;
 }
 @media (max-width: 460px) {
   #trade-body.copy:not(.preparing #trade-body) {

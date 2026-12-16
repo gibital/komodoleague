@@ -41,7 +41,8 @@
 #nest-stage::before {
   content: '';
   position: absolute;
-  inset: 0 0 29%;
+  inset: 0 0 auto;
+  height: calc(71% * var(--sky-ratio, 1));
   pointer-events: none;
   background: url('/clearing/horizon.webp') 62% 15% / cover no-repeat;
   mask-image: linear-gradient(black 76%, transparent);
@@ -50,7 +51,7 @@
   position: absolute;
   inset: 0 0 auto;
   width: 100%;
-  height: 40%;
+  height: calc(40% * var(--sky-ratio, 1));
   pointer-events: none;
   mask-image: linear-gradient(black 82%, transparent);
 }
@@ -65,7 +66,7 @@
 }
 #nest-canvas {
   position: relative;
-  mask-image: linear-gradient(transparent 34%, black 40%);
+  mask-image: linear-gradient(transparent calc(34% * var(--sky-ratio, 1)), black calc(40% * var(--sky-ratio, 1)));
   width: 100%;
   height: 100%;
   display: block;
@@ -185,15 +186,6 @@
   margin: 12px 0 32px;
   color: var(--muted);
 }
-#nest-intro #nest-prize-note {
-  margin-bottom: 0;
-  font-size: 0.85rem;
-}
-#nest-prize {
-  display: block;
-  color: var(--lime);
-  font-size: 1.8rem;
-}
 .in-clearing .bid-cover {
   height: clamp(190px, 29dvh, 320px);
 }
@@ -229,7 +221,7 @@
     display: none;
   }
   #nest-stage {
-    height: clamp(420px, 62svh, 670px);
+    height: clamp(360px, min(137vw, 62svh), 670px);
   }
 
   #nest-controls {
@@ -266,6 +258,23 @@
   }
   .in-clearing .heading .tools {
     width: 100%;
+  }
+  /* Keep the front row above the fixed action on most portrait phones. */
+  body:has(#guide:not([hidden])) #catalogue.in-clearing {
+    padding-top: 0;
+  }
+  body:has(#guide:not([hidden])) .in-clearing .heading {
+    margin-bottom: 3px;
+  }
+  body:has(#guide:not([hidden])) .in-clearing .heading h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  body:has(#guide:not([hidden])) #nest-stage {
+    height: clamp(360px, min(137vw, 100svh - 327px), 670px);
   }
   #nest-stamp .label {
     display: none;

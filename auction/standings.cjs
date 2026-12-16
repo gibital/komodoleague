@@ -77,9 +77,12 @@ function standings(room, time) {
         perpAdjustment: String(trading.adjustment(bid, hour, room.pool.replay)),
       };
     }
+    const growthPath = stageProgress(path, LIMIT);
+    const growth = growthPath.at(-1) * 50;
     rows.push({
       id,
-      growth: stageProgress(path, LIMIT).at(-1) * 50,
+      growth,
+      growthDelta: growth - (growthPath.at(-2) ?? 0) * 50,
       initial,
       current,
       returnPpm: Number(((current - initial) * 1000000n) / initial),
@@ -91,10 +94,10 @@ function standings(room, time) {
     return delta === 0n ? a.id - b.id : delta > 0n ? 1 : -1;
   });
   let rank = 0;
-  const board = rows.map(({ id, value, growth, returnPpm, current, initial }, i) => {
+  const board = rows.map(({ id, value, growth, growthDelta, returnPpm, current, initial }, i) => {
     const prior = rows[i - 1];
     if (!prior || prior.current * initial !== prior.initial * current) rank = i + 1;
-    return { id, value, returnPpm, rank, growth };
+    return { id, value, returnPpm, rank, growth, growthDelta };
   });
   return { hour, historyStart: room.pool.replay?.start, rate: String(rate), board, vaults, tradingStart: room.tradingStart, vote: referendum.view(room),
     preparing: time < room.tradingStart && !room.podium, daySeconds: room.daySeconds };

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/coast/habitat.css" />
     <link rel="stylesheet" href="/season.css" />
     <link rel="stylesheet" href="/wallet.css" />
+    <link rel="stylesheet" href="/experience.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -50,12 +51,15 @@
       <div class="wrap"><div role="alert" id="error" hidden></div></div>
       <section id="wallet-claims" class="wrap" aria-label="Wallet receipts" hidden></section>
       <section id="guide" hidden><div class="wrap flex"><div><span class="label" id="guide-stage"></span><p id="guide-text"></p></div>
-        <button class="primary" id="guide-next"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M3 6h2.5c5 0 7 12 12 12H21m-3-3 3 3-3 3M3 18h2.5c2 0 3.5-1.8 5-4M14 9c1-1.7 2.2-3 3.5-3H21m-3-3 3 3-3 3"/></svg><span id="guide-action"></span></button></div></section>
+        <div class="guide-dock"><span id="guide-context" role="status"></span><button class="primary" id="guide-next" aria-describedby="guide-context"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M3 6h2.5c5 0 7 12 12 12H21m-3-3 3 3-3 3M3 18h2.5c2 0 3.5-1.8 5-4M14 9c1-1.7 2.2-3 3.5-3H21m-3-3 3 3-3 3"/></svg><span id="guide-action"></span></button></div></div></section>
+      <section id="season-info" aria-label="Season information">
+        <div class="wrap flex"><span id="season-progress"></span><details id="season-details"><summary>Season info · <span id="season-pool"></span></summary></details></div>
+      </section>
       <section id="podium" class="wrap" hidden aria-label="Season awards"></section>
+      <div id="season-result" class="wrap" role="status" hidden><span></span><button class="outline">View my rank ↓</button></div>
       <section id="league" hidden>
         <div class="league-head">
           <div class="wrap">
-            <div class="tag"><i></i> <span class="season-id">Season</span> &nbsp; / &nbsp; <span id="season-time"></span></div>
             <div class="flex">
               <h1 id="league-title" tabindex="-1">League <em>standings</em></h1>
               <button class="outline" id="league-nav" hidden></button>
@@ -76,13 +80,13 @@
             <p id="hatch-note"></p>
             <button id="vote-link" hidden>Leverage vote ↓</button>
             <button id="reveal" class="primary" hidden>Reveal vote now</button>
-            <button id="hatch" class="primary" hidden>Start trading now</button>
+            <button id="hatch" class="primary" hidden>Hatch all eggs</button>
           </section>
           <nav id="seats" aria-label="Your seats" hidden></nav>
           <section id="referendum" aria-label="Leverage referendum" hidden>
             <div id="vote-open">
               <div class="vote-title">
-                <span class="label">Leverage vote · <span id="vote-prefix">closes in </span><strong id="vote-clock"></strong></span>
+                <span class="label">Optional leverage vote · <span id="vote-prefix">closes in </span><strong id="vote-clock"></strong></span>
                 <h2 id="vote-egg"></h2>
                 <p id="vote-rules"></p>
               </div>
@@ -128,7 +132,7 @@
               <a id="vault-link" hidden>Trade</a>
             </nav>
             <div id="forward" hidden>
-              <span class="label">Fast forward</span>
+              <span class="label">Fast forward</span><span id="next-order"></span>
               <button data-hours="1">+1h</button><button data-hours="24">+1 day</button>
               <button data-hours="168">+7 days</button><button data-hours="720">Finish</button>
             </div>
@@ -154,6 +158,8 @@
           </section>
           <section id="creature" hidden aria-label="Live Komodo"></section>
           <div id="overview">
+            <div id="board-controls"><span id="my-rank" role="status"></span><button id="find-seat" hidden>My seat ↓</button>
+              <button id="rank-list" aria-controls="board">List</button><button id="rank-cards" aria-controls="board">Cards</button></div>
             <div id="board"></div>
             <details id="unclaimed" hidden>
               <summary></summary>
@@ -162,7 +168,7 @@
           </div>
           <div id="vault" hidden>
             <div class="vault-layout">
-              <div id="seat-card"></div>
+              <div id="vault-aside"><div id="seat-card"></div><div id="balances" hidden></div></div>
               <div id="trading-tools">
                 <section id="desk" hidden aria-label="Trading desk"></section>
                 <section id="trade-body" class="copy" aria-label="Manage this portfolio"></section>
@@ -221,7 +227,7 @@
             <div class="tools">
               <button id="change-view">3D clearing ↗</button>
               <button id="all" aria-pressed="true">All 30</button
-              ><button id="filter" aria-pressed="false">My bids</button>
+              ><button id="filter" aria-pressed="false">Bid on</button>
             </div>
           </div>
           <div id="ledger"></div>
@@ -256,9 +262,7 @@
               <span class="label">Season auction · Simulated SOL</span>
               <h3>Choose your egg</h3>
               <p>Each egg holds one seat in the trading league. Select a shell to see its markings and place a sealed bid.</p>
-              <span class="label">Tournament prize pool</span>
-              <strong id="nest-prize"></strong>
-              <p id="nest-prize-note"></p>
+              <p>Switch to the list to browse eggs by name or find those you’ve bid on.</p>
             </aside>
             <div id="grid"></div>
             <aside id="bid-panel" aria-labelledby="bid-title" hidden>

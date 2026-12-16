@@ -16,9 +16,9 @@ To use your own public address, choose **Connect wallet** before your first bid.
 
 Follow the guide at the top of the page. The clock pauses between moves.
 
-1. **Win an egg.** Pick any egg in the clearing or select **Surprise me** to preview a random one. You can shuffle again before bidding. Keep the suggested **50 SOL**. Select **Review bid** → **Seal 50.0 SOL bid**, then **Close bidding** → **Close and settle**. Settlement can take about a minute. If you bid less and lost, select **New auction**.
+1. **Win an egg.** Pick any egg in the clearing or select **Surprise me** to preview a random one. You can shuffle again before bidding. Keep the suggested **50 SOL**. Select **Review bid** → **Seal 50.0 SOL bid**, then **Close bidding** → **Close and settle**. Settlement can take about a minute. If you bid less and lost, select **Play again**.
 
-2. **Choose your coins.** Check your starting balance. **Save starter mix** allocates 50% to SOL, 30% to USDC and 20% to SKR. Try **9 coins** or **Full set** for a 30-coin mix if your balance allows it. Select an empty slot to pick a market, or a coin name to see its CoinGecko data. Select a filled slot to open **Allocation**. Use **Lock** to keep a percentage fixed across edits and presets. Keep two coins unlocked to rebalance, then select **Save portfolio**.
+2. **Choose your coins.** Check your starting balance. **Save starter mix** allocates 50% to SOL, 30% to USDC and 20% to SKR. Try **9 coins** or **Full set** for a 30-coin mix if your balance allows it. Select an empty slot to pick a market, or a coin name to see its CoinGecko data. Use **Detailed market table** to star coins for your watchlist. To open **Allocation**, select a filled slot or tap a coin in the list beneath the Halo on mobile. Use **Lock** to keep a percentage fixed across edits and presets. Keep two coins unlocked to rebalance, then select **Save portfolio**.
 
 3. **Vote and hatch.** Vote on the league’s leverage limit or abstain. Select **Reveal vote** → **Close voting and reveal**. Check your saved allocation one last time, then select the **Hatch** button with your Komodo’s name and confirm **Lock portfolios and hatch**. Your coin list is now fixed for 30 trading days.
 
@@ -26,7 +26,7 @@ Follow the guide at the top of the page. The clock pauses between moves.
 
 5. **Watch the race.** Select **Advance 7 days**. Check **Trade** → **Activity** for purchases and **My habitat** for growth. Advance another week, then open **3D clearing** to see all the competitors at Riverbend. Tap a Komodo to pin its rank, return and growth. Select **Zoom in** to follow it along the bank or **Names** to find another competitor. **Inspect in 3D** opens its habitat, current vault holdings and five most recent trades. Komodos roam on their own. Holdings and executed trades become visible at hatch. Trading rules stay private.
 
-6. **Settle the competition.** Select **Finish season** → **Finish simulation**. This runs every remaining hour, closes open perpetual positions and ends trading. On the podium, open **Inspect NFT & receipt** for each winner. Choose **Save portrait** to download the artwork.
+6. **Settle the competition.** Select **Finish season** → **Finish simulation**. This runs every remaining hour, closes open perpetual positions and ends trading. On the podium, open **View NFT portrait & receipt** for each winner. Choose **Save portrait** to download the artwork. Your result below the podium shows your best seat’s rank and return. Select **View my rank** to jump to it in the standings.
 
 [![The 3D clearing showing all 30 competitors and the selected Komodo’s rank, return and growth](docs/gameplay/clearing.jpg)](docs/gameplay/clearing.jpg)
 

@@ -37,7 +37,7 @@ export function awards(state, retry) {
     card.innerHTML=`<div class="recipient"><div class="label">${medal} · ${[70,25,5][row.rank-1]}% share</div>
       <h3>${row.name}</h3></div>
       <div class="winnings"><strong>${sol(row.lamports)}</strong><p class="winning-rate">${percent(row.returnPpm)} return</p></div>
-      <details><summary>${row.nft?'Inspect NFT & receipt':'Payout receipt'}</summary>
+      <details><summary>${row.nft?'View NFT portrait & receipt':'Payout receipt'}</summary>
       <div class="certificate"><span>Winning wallet</span><code>${row.bidder}</code>
       ${row.owner!==row.bidder?'<span>Practice recipient</span><code>'+row.owner+'</code>':''}
       <span>Prize transaction</span><code>${row.payout}</code></div></details>`;
@@ -66,7 +66,7 @@ export function awards(state, retry) {
   const stage=root.querySelector('.ceremony');
   const status=stage.querySelector('[role=status]');
   status.textContent='Calling the champions…';
-  import('/models/league.mjs?habitat=5&room='+room).then(({mountArena})=>{
+  import('/models/league.mjs?habitat=6&room='+room).then(({mountArena})=>{
     if (!stage.isConnected) return;
     scene=mountArena(stage,room,podium,(id,open)=>{
       if (!open) return;
@@ -95,5 +95,5 @@ export function trace(seat, league) {
       <circle cx="${x(values.length-1)}" cy="${y(values.at(-1))}" r="3" fill="#11291d"/>
     </svg><div><span class="label">Growth · ${entry.growth.toFixed(1)}%</span>
     <strong>${entry.growth<50?'Hatchling':entry.growth<100?'Juvenile':'Adult'}</strong></div>
-    <small>Age drives growth. Sustained gains speed it up and losses slow it down.</small>`;
+    <small>${league.hour && entry.growthDelta != null ? 'Last hour · ' + (entry.growthDelta > 0 ? '+' : '') + entry.growthDelta.toFixed(2) + ' growth points' : league.hour ? 'Season complete' : 'Growth begins with the first hourly mark.'}</small>`;
 }

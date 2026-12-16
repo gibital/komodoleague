@@ -139,12 +139,7 @@ body:has(#guide:not([hidden])) #preparation:has(#league-nav) > :is(div,p) { disp
 #filter-help { flex-basis: 100%; font-size: .76rem; line-height: 1.45; }
 .route-note { display: block; font-size: .78rem; color: var(--muted); margin: 8px 0; }
 #trade-body select { min-width: 0; max-width: 48%; }
-#trade-body :is(#copy-seat,#to) { max-width: 100%; }
-#trade-body #to { width: 100%; }
-#trade-body #copy-seat { font-size: .85rem; }
-#trade-body .winning-seat { max-height: 328px; overflow: auto; }
-#trade-body .winning-seat .row { flex-wrap: wrap; overflow-wrap: anywhere; gap: 4px 8px; }
-#trade-body .winning-seat .row strong { white-space: normal; }
+#trade-body #copy-seat { max-width: 100%; font-size: .85rem; }
 .market-tabs { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 10px; }
 .market-tabs button, #actions button {
   flex: none;

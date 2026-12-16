@@ -11,26 +11,19 @@ I walked through a new guided season from the clearing to the podium in Chromium
 - Replay dates, CoinGecko credit, USD research and the historical SOL/USDC rate distinguish replays from offline practice. Returns that round to zero no longer show a minus sign.
 - Riverbend finishes blending to a walk before moving the animal. In individual habitats the last fraction of a step slows with the feet and stops as the gait fades.
 
-## Remaining opportunities in priority order
+## Follow-up implementation
 
-| Priority | Where | Observation and suggested change |
-| --- | --- | --- |
-| High | Guided header on mobile | After a save or vote the next action can be more than a screen above the player. Move the same primary action into a sticky bottom bar on narrow screens. Keep it above the safe area and out of the way of numeric keyboards. |
-| High | Portfolio | The initial equal split differs from the 50/30/20 starter shortcut. Preview the target percentages on the shortcut so a one-click save never surprises the player. |
-| High | Allocation and vote | The editor, vote panel and guide occupy different scroll positions. Pin a compact saved or unsaved summary with the selected egg and confirmed cap near the primary action. Mark the vote as optional before reveal. |
-| High | Trading | The cream ticket breaks the dark scene and competes with the creature card. Use the Halo panel palette and reserve the brightest color for the active trade action. Put balances under the portrait on desktop to use the empty column below it. |
-| High | Trading and time | A player can skip a week before activating a rule. Show “No active rules” or the proposed next order and next check hour beside fast-forward. Keep manual play available. |
-| High | Spectator view | A sticky readout can cover the lower river when the page is partly scrolled. Reserve space for it below the frame. Keep the selected animal inside the unobscured area at every zoom. |
-| High | Final results | A long leaderboard follows the podium. Surface the player's rank, return and distance from third place beside the awards, with a jump to their card. Make the existence of the NFT portrait clear before expanding its receipt. |
-| Medium | Auction | “My bids” appears in the account bar and as a filter. Call the filter “Bid on” and keep “My bids” for receipts. The prize total appears twice on the empty clearing. Use the side panel for egg selection help and the full-width summary for prize details. |
-| Medium | Bidding | The sealed-bid panel and the guide both offer a path to settlement. Keep the contextual close action on mobile where the guide is far away. Suppress the duplicate when both are visible. |
-| Medium | Halo on small phones | Thirty slots constrain the ticker and hit area. Keep the ring as a selection map and offer full-size targets in a visible selected-coins list. Use a larger touch target for remove, undo and redo. |
-| Medium | Market data | Expanded columns are buried under filters and require sideways scrolling. Place a compact/detail switch by the table heading, keep coin and pick visible and label the 24h volume as global. Make the watchlist easier to discover. |
-| Medium | Perpetuals | Historical play offers a single SOL contract in a selector. Render it as a label when there is only one choice. Place the cap, liquidation condition and estimated costs beside the confirmation. |
-| Medium | Activity | The log uses rule numbers and hours. Add token quantities, execution price, day and an explanation for skipped orders. Separate fills from rule edits. |
-| Medium | Habitat | Growth and return appear in multiple panels. Keep one compact performance strip and turn the extra line into the last growth change. Show a preview during the initial model load. |
-| Medium | Standings | Thirty large cards make comparison slow on phones. Add a compact rank list and a shortcut to the connected player's seats. Keep the visual grid as a choice. |
-| Medium | Navigation | The reset strip moves above or below the league depending on the tab. Put restart in a stable season menu. Keep season day, replay date and the active egg in a consistent order. |
-| Lower | Labels and formatting | Standardize “Trade” and “Trading vault”, “Start trading” and “Hatch”, and “New auction” and “Play again” by action. Display compact coin amounts by default with exact quantities on demand. |
-| Lower | Secondary information | Rival counts, payout arithmetic, cap results and practice disclosures repeat below several views. Group the detailed breakdown in season information while keeping a short simulation label and prize amount visible. |
-| Lower | Accessibility and device checks | Check the ring's keyboard order, focus return after confirmation, screen reader names for locked coins and rank changes, and text zoom. Test Safari safe areas and minimum touch sizes on real devices. |
+- **Season and auction.** The season strip keeps the clock, historical date and active egg together. Season info holds restart, practice details, payout math, rival counts and the final vote result. During bidding, Bid on filters the catalogue and My bids opens receipts. One guided action closes bidding.
+- **Guided steps.** On phones the next action sits above the bottom safe area. Text entry hides it. The adjacent summary shows the actual starter weights, selected egg, edit state and optional vote or confirmed leverage cap. The guide returns focus after reveal. Hatching takes the player to their habitat.
+- **Halo and markets.** Arrow keys traverse the inner ring clockwise and then the outer ring. Home and End jump to the first and last enabled slots. Selected coins have larger targets under the ring on phones. Watchlist and table detail sit above the markets. Coin and Pick stay in view while scrolling. Historical volume is explicitly global.
+- **Trading.** Balances appear below the portrait on desktop and after trade controls on mobile. Expand Exact quantities to see full precision. Fast forward shows the next scheduled rule check or manual mode. The single replay contract appears as text. The perpetual preview estimates round-trip and hourly costs. Activity separates the five recent fills from strategy and position events. Spot fills include both quantities and the effective exchange rate.
+- **Spectating.** The clearing readout sits below the frame. The habitat uses a stage portrait during loading. Growth change is the difference between the last two hourly observations, including after a week-long jump.
+- **Standings and awards.** Compact list mode is the phone default. Players can switch to cards, jump to owned seats and see their best result beside the podium. Bronze comparisons use the third eligible wallet. An NFT portrait link appears on each minted award.
+
+## Verification
+
+The follow-up walkthrough covered the same 42 page measurements and a fresh auction through the podium. The checks included the keyboard path through Halo, editing from the selected coin list, starring and filtering a coin, the first scheduled order, effective fill rates and the jump from the podium to the player's card. A separate Chromium touch simulation at 390 × 810 exercised the guided actions from bidding to activating a rule and advancing one week. The standings also fit at 125% root text size.
+
+## Validation still needed
+
+Check the on-screen keyboard, safe-area handling and text scaling in Safari on a physical iPhone. Test VoiceOver navigation and announcements for rank changes, allocation locks and confirmation dialogs. Test a real wallet connection separately from the simulated walkthrough.

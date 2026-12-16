@@ -85,6 +85,7 @@ test('replayed vault opens across denominations and yields identical results on 
   room.offset = room.tradingStart - room.start;
   const initial = handle('state');
   assert.equal(initial.league.rate, '80000000');
+  assert.equal(initial.league.board[0].growthDelta, 0);
   assert.ok(BigInt(initial.mine[0].holdings.BONK) > 0n);
   const path = mkdtempSync(join(tmpdir(),'league-history-'));
   const store = rehearsalStore(path,Room,clock);
@@ -95,6 +96,8 @@ test('replayed vault opens across denominations and yields identical results on 
     const path = room.observations.get(0);
     assert.equal(final.rate, '137600000');
     assert.equal(path.length, 721);
+    const growth = require('../mobile/src/stageProgress.ts').stageProgress(path, 720);
+    assert.equal(final.board[0].growthDelta, growth.at(-1) * 50 - growth.at(-2) * 50);
     assert.deepEqual(final.vaults[0].trades.slice(0,3).map(t=>t.hour),[72,48,24]);
     store.reload(room.id);
     room = store.rooms.get(room.id);

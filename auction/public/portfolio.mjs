@@ -37,6 +37,23 @@ function createHalo(draft, capacity, colors, choose) {
     board.append(button);
     return button;
   });
+  board.setAttribute('aria-description', 'Use arrow keys to move clockwise or counterclockwise, then Enter to edit a slot.');
+  const focusSlot = button => {
+    for (const slot of buttons) slot.tabIndex = slot === button ? 0 : -1;
+  };
+  board.onfocusin = event => {
+    if (buttons.includes(event.target)) focusSlot(event.target);
+  };
+  board.onkeydown = event => {
+    const enabled = buttons.filter(b => !b.disabled);
+    const i = enabled.indexOf(event.target);
+    if (i < 0) return;
+    const index = { ArrowRight:i+1, ArrowDown:i+1, ArrowLeft:i-1, ArrowUp:i-1, Home:0, End:enabled.length-1 }[event.key];
+    if (index === undefined) return;
+    event.preventDefault();
+    enabled[(index + enabled.length) % enabled.length].focus();
+  };
+  focusSlot(buttons[0]);
   return () => {
     const slots = draft.slots;
     for (const [i, s] of slots.entries()) {
@@ -72,6 +89,18 @@ function createHalo(draft, capacity, colors, choose) {
         button.disabled ? 'Coin limit reached' : 'Choose a coin for slot ' + (i + 1);
       button.setAttribute('aria-label', button.title);
     });
+    if (!buttons.some(b => !b.disabled && b.tabIndex === 0)) focusSlot(buttons.find(b => !b.disabled));
+    const list = $('selected-coins');
+    const signature = JSON.stringify(buttons.map(b => b.title));
+    if (list.dataset.signature !== signature) {
+      list.dataset.signature = signature;
+      list.replaceChildren(...buttons.filter(b => b.dataset.symbol).map(b => {
+        const chip = item('button', b.dataset.symbol + ' ' + b.querySelector('small').textContent);
+        chip.setAttribute('aria-label', b.title);
+        chip.onclick = () => b.click();
+        return chip;
+      }));
+    }
     let end = 0;
     const segments = [...draft.inputs].map(([s, weight]) => {
       const start = end;
@@ -111,7 +140,7 @@ export function showPortfolio(state, seat, save, refreshGuide) {
   host.innerHTML = `
     <section id="halo-scene" aria-label="Egg inventory">
       <div class="halo-caption"><span class="label" id="portfolio-title" tabindex="-1"></span><h2>Choose your <em>coins</em></h2></div>
-      <div id="halo-board">
+      <div id="halo-board" role="group" aria-label="Coin slots">
         <svg id="halo-engraving" viewBox="0 0 600 600" aria-hidden="true">
           <circle cx="300" cy="300" r="140"/><circle cx="300" cy="300" r="182"/>
           <circle cx="300" cy="300" r="222" stroke-dasharray="1 5"/>
@@ -127,6 +156,7 @@ export function showPortfolio(state, seat, save, refreshGuide) {
           <button data-size="30">Full set</button>
         </div>
       </div>
+      <div id="selected-coins" role="group" aria-label="Edit selected coins"></div>
       <small id="mix-note" role="status"></small>
       <details id="profile"><summary class="profile"></summary><p id="profile-note"></p></details>
     </section>
@@ -144,11 +174,15 @@ export function showPortfolio(state, seat, save, refreshGuide) {
             </svg>
             <input type="search" id="coin-search" aria-label="Search coins" placeholder="Search by coin, ticker or mint">
           </label>
-          <button id="show-filters" title="Filters and market columns" aria-label="Filters and market columns" aria-expanded="false" aria-controls="market-filters">
+          <button id="show-filters" title="Filter markets" aria-label="Filter markets" aria-expanded="false" aria-controls="market-filters">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M2 7h4m5 0h11M2 17h11m5 0h4"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
             </svg><span id="filter-count"></span>
           </button>
+        </div>
+        <div class="market-views">
+          <button id="watchlist" aria-pressed="false" aria-controls="candidates">★ Watchlist</button>
+          <button id="more-columns" aria-pressed="false" aria-controls="candidates">Detailed market table</button>
         </div>
         <div id="market-filters" hidden>
           <div id="market-tabs" class="market-tabs"></div>
@@ -161,7 +195,6 @@ export function showPortfolio(state, seat, save, refreshGuide) {
               <label><input id="vol-max" type="number" inputmode="decimal" min="0" step="any" aria-label="Maximum hourly volatility in percent" placeholder="Max">%</label>
             </div>
           </div>
-          <button id="more-columns" aria-pressed="false" aria-controls="candidates">Detailed market table</button>
           <button id="clear-filters" class="inline">Reset</button>
           <small id="filter-help"></small>
         </div>
@@ -329,6 +362,7 @@ export function showPortfolio(state, seat, save, refreshGuide) {
     for (const button of mixes) {
       const count = Number(button.dataset.size);
       const mix = makeMix(count);
+      if (count === 3) button.dataset.preview = mix?.map(([symbol,weight]) => symbol + ' ' + weight/100 + '%').join(' · ') ?? '';
       button.setAttribute('aria-disabled', String(!mix));
       button.setAttribute('aria-pressed', String(!!mix && mix.length === targets.length &&
         mix.every(([s, w]) => draft.inputs.get(s) === w)));

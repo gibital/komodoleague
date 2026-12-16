@@ -149,7 +149,7 @@ input:focus-visible {
 #rules { color: #c2d1c4; margin-right: 10px; }
 #mine, #wallet { min-height: 44px; padding: 9px 16px; font-size: .91rem; }
 #mine { border-color: #93b89a50; }
-#wallet:not(.connected), body:has(#bid-panel:not([hidden])) #guide-next {
+#wallet:not(.connected), body:has(#bid-panel:not([hidden])):not(:has(#bid-success)) #guide-next {
   background: linear-gradient(155deg, #234435, #183227);
   color: #f3eedc;
   border: 1px solid #aac1a94d;
@@ -725,18 +725,6 @@ input {
   padding: 12px;
   border-radius: 10px;
   color: var(--pine);
-}
-#from {
-  min-height: 44px;
-  border: 0;
-  border-radius: 8px;
-  background: #eef2e7;
-  font: inherit;
-  padding: 0 8px;
-  color: var(--pine);
-}
-#quantity {
-  padding: 0 8px;
 }
 @media (max-width: 500px) {
   .copy .row {

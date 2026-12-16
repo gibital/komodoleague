@@ -1,3 +1,5 @@
+import { bindPair, pairButtons, units } from './trade-pair.mjs';
+
 const $ = (id) => document.getElementById(id);
 const money = (raw) =>
   (Number(raw) / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) +
@@ -11,21 +13,35 @@ const triggers = {
   above: 'Above moving average',
   below: 'Below moving average',
 };
+const triggerIcons = {
+  schedule:'M12 7v5l4 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+  rise:'M3 17l6-6 4 4 8-9m-6 0h6v6',
+  fall:'M3 7l6 6 4-4 8 9m-6 0h6v-6',
+  above:'M3 18h18M4 13l5-5 4 3 7-7',
+  below:'M3 6h18M4 11l5 5 4-3 7 7',
+};
+const triggerOptions = Object.entries(triggers).map(([id, label]) => `
+  <label class="trigger-choice">
+    <input type="radio" name="trigger" value="${id}" ${id === 'schedule' ? 'checked' : ''}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true"><path d="${triggerIcons[id]}"/></svg>
+    ${label}
+  </label>`).join('');
 let seatKey,
   active = 'spot',
-  current;
+  current, currentSeat;
 export function desk(seat, league, send, getQuote, guided = false) {
   const root = $('desk');
   root.hidden = !seat?.desk;
   if (root.hidden) {
     root.replaceChildren();
-    seatKey = current = undefined;
+    seatKey = current = currentSeat = undefined;
     return;
   }
   const d = seat.desk,
     cap = league.vote?.cap;
   const contracts = (seat.perpMarkets ?? ['SOL']).filter(s=>!guided||s==='SOL');
   current = d;
+  currentSeat = seat;
   const key = JSON.stringify([
     seat.vault,
     contracts,
@@ -47,25 +63,24 @@ export function desk(seat, league, send, getQuote, guided = false) {
         <button data-tab="perps">Perpetuals</button><button data-tab="log">Activity</button>
       </nav>
       <div class="desk-panel" data-pane="rules">
-        <span class="label">Automated spot swaps</span>
-        <h3>Trading rules</h3>
+        <div class="rule-heading"><h3>Strategies</h3><span id="rule-count"></span></div>
         <div id="rules-list"></div>
         <form id="rule-form" ${!seat.canTrade ? 'hidden' : ''}>
+          <span class="ticket-caption">Quick start</span>
           <div class="recipes"><button type="button" data-recipe="schedule">Build SOL daily</button>
             <button type="button" data-recipe="fall">Buy a dip</button><button type="button" data-recipe="rise">Trim a rally</button></div>
-          <div class="desk-grid">
-            <label>Spend<select id="rule-side"></select></label>
-            <label>Receive<select id="rule-to"></select></label>
-            <label class="wide">Trigger<select id="trigger"></select></label>
+          ${pairButtons('rule-side','rule-to')}
+          <fieldset id="trigger"><legend>Trigger</legend><div>${triggerOptions}</div></fieldset>
+          <div class="desk-grid rule-terms">
             ${field('Change (%)', 'threshold', 0.01, 100, 2, 0.01)}
             ${field('Lookback (hours)', 'lookback', 1, 168, 24)}
-            ${field('Spendable balance (%)', 'fraction', 1, 100, 10)}
-            ${field('Check every (hours)', 'interval', 1, 719, 6)}
+            ${field('Balance (%)', 'fraction', 1, 100, 10)}
+            ${field('Check every (h)', 'interval', 1, 719, 6)}
             ${field('Maximum fills', 'runs', 1, 120, 4)}
           </div>
-          <p id="rule-preview"></p>
+          <p id="rule-preview" role="status"></p>
           <button class="submit">Activate rule</button>
-          <small>Up to six rules per vault. Each checks in creation order and uses the remaining spendable balance. Rules stop before hour 720. Failed swaps are skipped.</small>
+          <details class="trade-help"><summary>How rules execute</summary><small>Up to six rules run in creation order, each using the remaining spendable balance. Checks stop before hour 720. Failed swaps are skipped.</small></details>
         </form>
       </div>
       <div class="desk-panel" data-pane="perps">
@@ -84,8 +99,7 @@ export function desk(seat, league, send, getQuote, guided = false) {
           <button class="submit" id="exit-perp">Close simulated position</button></div>`
             : seat.canTrade && cap && contracts.length
               ? `<form id="perp-form">
-          <label for="contract">Market and price source</label>
-          <select id="contract"></select>
+          <div id="contract" role="group" aria-label="Market and price source"></div>
           <div class="directions"><button type="button" data-side="long" aria-pressed="true">↗ Long</button><button type="button" data-side="short" aria-pressed="false">↘ Short</button></div>
           <div class="desk-grid">
             ${field('Margin (USDC)', 'margin', 1, 999999999, Math.max(1, Math.floor(Number(d.free) / 5000000)), 0.000001)}
@@ -105,39 +119,36 @@ export function desk(seat, league, send, getQuote, guided = false) {
         <small>One position per seat. The vote caps leverage at ${cap || '—'}×. Exits use net return on margin at each hourly mark. Zero disables a stop or target. A gap can cost the full margin. The season closes remaining positions.</small>
         <small id="perp-method"></small>
       </div>
-      <div class="desk-panel" data-pane="log"><span class="label">Latest 20 events</span><h3>Strategy &amp; perpetual activity</h3><ol id="trade-log"></ol></div>
+      <div class="desk-panel" data-pane="log"><h3>Recent trades</h3><ol id="fills-log"></ol><h3>Strategy &amp; perpetual events</h3><ol id="trade-log"></ol></div>
       <p id="desk-status" role="status"></p>`;
     const submit = (body) => send({ id: seat.id, revision: current.revision, ...body });
     const value = (id) => $(id).valueAsNumber;
-    const sources = Object.keys(seat.holdings);
-    function change() {
-      const side = $('rule-side').value;
-      $('rule-to').replaceChildren(
-        ...(seat.pairs?.[side] ?? sources.filter((s) => s !== side)).map((s) => new Option(s, s)),
-      );
-      rulePreview();
-    }
+    const interval = $('interval');
+    interval.value = Math.max(1, Math.min(719 - league.hour, interval.valueAsNumber));
+    const triggerGroup = $('rule-form').elements.namedItem('trigger');
     function rulePreview() {
-      const schedule = $('trigger').value === 'schedule';
+      const trigger = triggerGroup.value;
+      const schedule = trigger === 'schedule';
       $('threshold').parentElement.hidden = $('lookback').parentElement.hidden = schedule;
       $('threshold').disabled = $('lookback').disabled = schedule;
-      const symbol = $('rule-side').value === 'USDC' ? $('rule-to').value : $('rule-side').value;
-      const text = schedule
-        ? ''
-        : ` Watch ${symbol} for a deviation of at least ${value('threshold')}% from ${['above', 'below'].includes($('trigger').value) ? 'its average over the prior ' + value('lookback') + ' hours' : 'its mark ' + value('lookback') + ' hours ago'}.`;
-      $('rule-preview').textContent =
-        `Swap ${value('fraction')}% of free ${$('rule-side').value} for ${$('rule-to').value} every ${value('interval')}h${schedule ? '' : ' if triggered'}.${text}`;
+      const side = $('rule-side').value, to = $('rule-to').value;
+      const symbol = side === 'USDC' ? to : side;
+      const interval = value('interval'), lookback = value('lookback');
+      if ([...$('rule-form').querySelectorAll('input[type=number]:enabled')].some(input => !input.validity.valid)) {
+        $('rule-preview').textContent = 'Complete the highlighted fields to preview your rule.';
+        return;
+      }
+      const comparison = ['above', 'below'].includes(trigger) ? 'its ' + lookback + 'h moving average' : 'its price ' + lookback + 'h ago';
+      const direction = ['rise', 'above'].includes(trigger) ? 'above' : 'below';
+      const condition = schedule ? '' : ' if ' + symbol + ' is at least ' + value('threshold') + '% ' + direction + ' ' + comparison;
+      $('rule-preview').textContent = `Every ${interval}h, swap ${value('fraction')}% of available ${side} for ${to}${condition}. Stop after ${value('runs')} fill${value('runs') === 1 ? '' : 's'}.`;
     }
-    for (const [id, label] of Object.entries(triggers)) $('trigger').add(new Option(label, id));
-    for (const symbol of sources) $('rule-side').add(new Option(symbol, symbol));
-    $('rule-side').value = 'USDC';
-    change();
+    const setPair = bindPair('rule-side','rule-to', () => currentSeat, 'USDC', rulePreview);
     for(const option of root.querySelectorAll('[data-recipe]'))option.onclick=()=>{
       const trigger=option.dataset.recipe;
-      $('rule-side').value=trigger==='rise'?'SOL':'USDC';
-      change();
-      $('rule-to').value=trigger==='rise'?'USDC':'SOL';
-      $('trigger').value=trigger;
+      if (trigger === 'rise') setPair('SOL','USDC');
+      else setPair('USDC','SOL');
+      triggerGroup.value = trigger;
       $('fraction').value=10;
       $('threshold').value=2;
       $('interval').value=Math.min(trigger==='schedule'?24:6,Number($('interval').max));
@@ -145,11 +156,10 @@ export function desk(seat, league, send, getQuote, guided = false) {
       $('lookback').value=24;
       rulePreview();
     };
-    $('rule-side').onchange = change;
-    $('rule-form').oninput = rulePreview;
+    $('rule-form').oninput = event => { if (!event.target.closest('.token-sheet')) rulePreview(); };
     $('rule-form').onsubmit = (e) => {
       e.preventDefault();
-      const trigger = $('trigger').value;
+      const trigger = triggerGroup.value;
       submit({
         command: 'add',
         side: $('rule-side').value,
@@ -181,9 +191,23 @@ export function desk(seat, league, send, getQuote, guided = false) {
         open = $('open-perp'),
         detail = $('perp-offer'),
         refresh = $('requote');
-      if (!guided) for (const market of contracts) contract.add(new Option(market + ' / USDC · Jupiter', market));
-      if (contracts.includes('SOL')) contract.add(new Option(league.historyStart ? 'SOL / USDC · Historical replay' : 'SOL / USDC · Offline practice', 'offline'));
-      const local = () => contract.value === 'offline';
+      const markets = guided ? [] : contracts.map(m => [m, m + ' / USDC · Jupiter']);
+      if (contracts.includes('SOL')) markets.push(['offline', league.historyStart ? 'SOL / USDC · Historical replay' : 'SOL / USDC · Offline practice']);
+      let market = markets[0][0];
+      if (markets.length === 1) contract.textContent = markets[0][1];
+      else for (const [id, label] of markets) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.setAttribute('aria-pressed', String(id === market));
+        button.onclick = () => {
+          market = id;
+          for (const b of contract.children) b.setAttribute('aria-pressed', String(b === button));
+          preview();
+        };
+        contract.append(button);
+      }
+      const local = () => market === 'offline';
       const preview = () => {
         const size = value('margin') * value('leverage');
         $('multiplier').textContent = value('leverage') + '×';
@@ -194,7 +218,7 @@ export function desk(seat, league, send, getQuote, guided = false) {
         $('perp-price').parentElement.hidden = !local();
         $('perp-preview').textContent = Number.isFinite(size)
           ? local()
-            ? `Exposure ${size.toFixed(2)} USDC.`
+            ? `Exposure ${size.toFixed(2)} USDC · ${cap}× cap. Estimated fees ${(size*.0012).toFixed(4)} USDC round trip + ${(size*.0001).toFixed(4)} USDC per hour. Liquidation at 90% margin loss.`
             : `Target size ${size.toFixed(2)} USDC. Preview sends these order terms to Jupiter with a disposable public address.`
           : 'Enter your margin.';
         open.textContent = local() ? 'Open simulated ' + side : 'Preview Jupiter ' + side;
@@ -217,7 +241,7 @@ export function desk(seat, league, send, getQuote, guided = false) {
         const order = {
           command: 'open',
           side,
-          market: local() ? 'SOL' : contract.value,
+          market: local() ? 'SOL' : market,
           leverage: value('leverage'),
           collateral: String(Math.round(value('margin') * 1e6)),
           stop: value('stop'),
@@ -281,6 +305,8 @@ export function desk(seat, league, send, getQuote, guided = false) {
   tabs();
   $('rule-form').hidden = !seat.canTrade || league.hour >= 719;
   $('interval').max = String(Math.max(1, 719 - league.hour));
+  $('interval').dispatchEvent(new Event('input', {bubbles:true}));
+  $('rule-form').querySelector('.submit').disabled = d.rules.length >= 6;
   if ($('margin')) {
     $('margin').max = String(Number(d.free) / 1e6);
     const low = BigInt(d.free) < 1000000n;
@@ -307,11 +333,28 @@ export function desk(seat, league, send, getQuote, guided = false) {
       return row;
     }),
   );
-  if (!d.rules.length) $('rules-list').textContent = 'No active rules.';
+  $('rule-count').textContent = d.rules.length + ' / 6 active';
+  const when = hour => 'Day ' + Math.min(30, 1 + Math.floor(hour / 24)) + ' · H' + hour;
+  const format = value => value.toLocaleString('en-US', { maximumSignificantDigits: 7 });
+  const fills = league.vaults[seat.id].trades;
+  $('fills-log').replaceChildren(...fills.map(t => {
+    const li = document.createElement('li');
+    const stamp = t.opening ? 'Hatch' : when(t.hour);
+    if (t.from) {
+      const spent = units(t.amount, t.from), received = units(t.received, t.to);
+      li.textContent = stamp + ' · ' + format(spent) + ' ' + t.from + ' → ' + format(received) + ' ' + t.to +
+        ' · ' + format(received / spent) + ' ' + t.to + ' per ' + t.from;
+    } else {
+      li.textContent = stamp + ' · ' + t.action + ' ' + t.market + ' ' + t.side + ' · ' +
+        (t.action === 'Opened' ? t.leverage + '×' : money(t.net));
+    }
+    return li;
+  }));
+  if (!fills.length) $('fills-log').textContent = 'No trades yet.';
   $('trade-log').replaceChildren(
     ...d.history.map(({ hour, text }) => {
       const li = document.createElement('li');
-      li.textContent = 'H' + hour + ' · ' + text;
+      li.textContent = when(hour) + ' · ' + text;
       return li;
     }),
   );

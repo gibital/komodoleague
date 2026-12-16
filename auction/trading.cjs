@@ -241,7 +241,10 @@ function settleHour(room, bid, hour) {
       rule.runs--;
       record(bid, hour, 'Rule ' + rule.id + ' · ' + rule.percent + '% ' + rule.side + ' → ' + rule.to);
     } catch {
-      record(bid, hour, 'Rule ' + rule.id + ' skipped · insufficient funds or no route');
+      const reason = free <= 0n ? 'No spendable ' + rule.side
+        : !amount ? 'Order rounds to zero ' + rule.side
+        : 'Could not quote or execute ' + rule.side + ' → ' + rule.to + ' at this size';
+      record(bid, hour, 'Rule ' + rule.id + ' skipped · ' + reason);
     }
   }
   if (bid.rules?.length) bid.rules = bid.rules.filter((r) => r.runs && r.next < 720);

@@ -41,7 +41,7 @@ const families = {
 export const habitats = new Map(
   Object.entries(sites).map(([name, site]) => {
     const family = families[site.family];
-    const track = siteTrack(site.effect === 'ford' ? fordTrack : family.track, site);
+    const track = { ...siteTrack(site.effect === 'ford' ? fordTrack : family.track, site), name };
     const sources = [...family.sources];
     if (site.vista) sources.push(site.vista);
     if (site.surface) sources.push(site.surface, site.surface + '-normal');

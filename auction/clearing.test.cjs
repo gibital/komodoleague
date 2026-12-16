@@ -35,15 +35,18 @@ test('every egg remains visible and selectable through the foreground foliage', 
   for (const seed of ['first', 'second', 'third']) {
     const world = buildWorld(eggs, seed, { eggs: eggs.map(() => null), understory: null, soil: null });
     const objects = world.scene.children.filter((m) => m.isMesh);
-    for (const aspect of [0.55, 0.94, 1, 1.6, 2.4]) {
-      const { camera } = cameraFor(world, aspect);
+    const phone = cameraFor(world, 390 / 483);
+    const xs = world.shells.map(shell => shell.position.clone().project(phone.camera).x);
+    assert.ok((Math.max(...xs) - Math.min(...xs)) / 2 > 0.45, 'Clutch too narrow on a phone');
+    for (const aspect of [0.55, 0.73, 0.78, 0.88, 0.94, 1, 1.6, 2.4]) {
+      const { camera, skyRatio } = cameraFor(world, aspect);
       for (const shell of world.shells) {
         const p = shell.position.clone().project(camera);
         assert.ok(Math.abs(p.x) < (aspect < 0.94 ? 0.9 : 0.82) && Math.abs(p.y) < 0.92);
         const tip = shell.position
           .clone()
           .addScaledVector(camera.up.clone().applyQuaternion(camera.quaternion), shell.userData.egg.ry);
-        assert.ok((1 - tip.project(camera).y) / 2 >= 0.45, shell.name + ' enters the backdrop blend');
+        assert.ok((1 - tip.project(camera).y) / 2 >= 0.45 * skyRatio, shell.name + ' enters the backdrop blend');
         ray.setFromCamera(p, camera);
         assert.equal(ray.intersectObjects(objects, false)[0]?.object.name, shell.name);
       }
@@ -98,11 +101,11 @@ test('portrait and landscape keep the vent in frame and cast shadows away from t
     [1080, 710],
     [1200, 700],
   ]) {
-    const { x, y, scale } = skyFrame(w, h);
+    const { camera, skyRatio } = cameraFor(world, w / h);
+    const { x, y, scale } = skyFrame(w, h * skyRatio);
     const ventX = x + 1259 * scale,
       ventY = y + 66 * scale;
-    assert.ok(ventX > 0 && ventX < w && ventY > 0 && ventY < h * 0.4);
-    const { camera } = cameraFor(world, w / h);
+    assert.ok(ventX > 0 && ventX < w && ventY > 0 && ventY < h * skyRatio * 0.4);
     light.align(camera);
     const { position } = world.sun;
     const top = new Vector3(0, 1, 0);

@@ -190,7 +190,13 @@ export function markets(catalog, draft, toggle, blocked, colors) {
       'We require at most 1% impact each way and at most 2% round-trip loss. Saved portfolios are tested in a local vault. Live execution is unverified.'));
     $('market-filters').append(more);
   } else info.textContent = 'Offline practice list · Simulated trading prices.';
+  $('watchlist').onclick = () => {
+    draft.filter = draft.filter === '★ Watchlist' ? 'All' : '★ Watchlist';
+    if (draft.filter !== 'All' && !$('candidates').classList.contains('expanded')) $('more-columns').click();
+    browse(true);
+  };
   for (const name of Object.keys(filters)) {
+    if (name === '★ Watchlist') continue;
     const button = item('button', name);
     button.onclick = () => {
       draft.filter = name;
@@ -224,11 +230,12 @@ export function markets(catalog, draft, toggle, blocked, colors) {
   if (trend) header.append(item('th','7d trend'));
   header.append(item('th','Pick'));
   function browse(reset = false) {
+    $('watchlist').setAttribute('aria-pressed', String(draft.filter === '★ Watchlist'));
     for (const b of $('market-tabs').children) b.setAttribute('aria-pressed',String(b.textContent === draft.filter));
     for (const th of header.querySelectorAll('[data-field]')) {
       const field = th.dataset.field;
       const active = draft.sort === field;
-      th.firstChild.textContent = columns[field] + (active ? (draft.direction > 0 ? ' ↑' : ' ↓') : '');
+      th.firstChild.textContent = (field === 'volume' && catalog.historical ? 'Global vol. 24h' : columns[field]) + (active ? (draft.direction > 0 ? ' ↑' : ' ↓') : '');
       th.setAttribute('aria-sort', !active ? 'none' : draft.direction > 0 ? 'ascending' : 'descending');
     }
     const range = bounds(draft.low,draft.high);
@@ -304,6 +311,9 @@ export function markets(catalog, draft, toggle, blocked, colors) {
     }
     $('market-body').replaceChildren(rows);
     $('empty-markets').hidden = !!matches.length;
+    $('empty-markets').textContent = draft.filter === '★ Watchlist' && !watch.size
+      ? 'Your watchlist is empty. Turn off Watchlist and star coins in the detailed table.'
+      : 'No matches. Adjust your filters or search.';
     table.scrollTop = scroll;
   }
   browse();

@@ -20,7 +20,52 @@ const canterStride = 0.88;
 const canterCadence = (0.85 * runStride * runCadence) / canterStride;
 const cadence = (fast, canter) => mix(0.92, mix(runCadence, canterCadence, canter), fast);
 
-export function behaviour({ route }) {
+// Plan one outing at a time in animation seconds. Temperament persists across
+// visits, while the timing and choice of breaks vary independently of frame rate.
+function roamPlan(name, random, cue) {
+  let hash = 2166136261;
+  for (const letter of name) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619);
+  const energy = (hash >>> 0) / 2 ** 32;
+  const steps = [];
+  let end = 0, leap = true;
+  function add(action, seconds, event, delay = 0) {
+    steps.push({ action, end: end + seconds, event, at: end + delay });
+    end += seconds;
+  }
+  add('Idle', 2.7 + random() * 0.6);
+  add('Walk', 2.6 + random() * 3, 'Scent', 1.25);
+  function outing() {
+    // Every other canter includes a leap. Leave room for the gait to settle
+    // before the hind-foot push and for the forefeet to catch the landing.
+    const interval = 16 + 3 * (1 - energy) + random() * 10;
+    const start = end;
+    add('Canter', 3.7 + random() * 1.1, leap ? 'Jump' : null, 1.1 + random() * 0.5);
+    leap = !leap;
+    if (random() < 0.12 + 0.24 * energy) add('Run', 1.5 + random());
+    const pause = random();
+    const rest = pause < 0.42 - 0.2 * energy ? 'Lie down' : pause < 0.64 ? 'Crouch' : 'Idle';
+    const seconds = (rest === 'Lie down' ? 3.4 : 1.3) + random() * 1.5;
+    const walk = interval - (end - start) - seconds;
+    const coolDown = walk * (0.37 + random() * 0.12);
+    add('Walk', coolDown, random() < 0.55 ? 'Scent' : null, coolDown * 0.5);
+    add(rest, seconds);
+    add('Walk', walk - coolDown, 'Scent', (walk - coolDown) * (0.35 + random() * 0.2));
+  }
+  return (elapsed) => {
+    while (elapsed >= steps[0].end) {
+      steps.shift();
+      if (!steps.length) outing();
+    }
+    const step = steps[0];
+    if (step.event && elapsed >= step.at) {
+      cue(step.event);
+      step.event = null;
+    }
+    return step.action;
+  };
+}
+
+export function behaviour({ route, name = '' }, random = Math.random) {
   let time = 0,
     active = 'Roam',
     previous = 'Roam',
@@ -38,6 +83,7 @@ export function behaviour({ route }) {
     apex = 0,
     push = 0,
     tongue = 0;
+  let roam = roamPlan(name, random, choose);
   function choose(action) {
     if (!commands.includes(action)) throw Error('Unknown action');
     if (action === 'Scent') {
@@ -48,30 +94,17 @@ export function behaviour({ route }) {
       if (!jump) jump = 0.0001;
       return;
     }
-    if (action === 'Pause') previous = active;
-    if (active !== action && active !== 'Pause' && action !== 'Pause') since = time;
+    if (action === 'Pause' && active !== 'Pause') previous = active;
+    if (action === 'Roam' && (active === 'Pause' ? previous : active) !== 'Roam') {
+      since = time;
+      roam = roamPlan(name, random, choose);
+    }
     active = action;
   }
   function tick(dt, scale) {
     if (active === 'Pause') dt = 0;
     time += dt;
-    const t = (time - since) % 31;
-    const action =
-      active === 'Roam'
-        ? t < 4
-          ? 'Idle'
-          : t < 12
-            ? 'Walk'
-            : t < 15
-              ? 'Crouch'
-              : t < 18
-                ? 'Run'
-                : t < 24
-                  ? 'Walk'
-                  : t < 29
-                    ? 'Lie down'
-                    : 'Idle'
-        : active;
+    const action = active === 'Roam' ? roam(time - since) : active;
     const running = action === 'Run' || action === 'Canter';
     const moving = action === 'Walk' || running;
 
@@ -153,7 +186,7 @@ export function behaviour({ route }) {
     );
     tongue = Math.max(0, tongue - dt);
     const flick = (t) => smooth(0, 0.24, t) * (1 - smooth(0.57, 0.85, t)) * (0.91 + 0.09 * sin(28 * t));
-    const scent = Math.max(flick(0.88 - tongue), flick((time + 4.8) % 7.35) * (1 - rest) * (1 - fast));
+    const scent = flick(0.88 - tongue);
     const state = {
       ...route(travel),
       time,

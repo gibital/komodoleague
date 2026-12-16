@@ -26,6 +26,47 @@ function advance(controller, age, count, dt = 1 / 60) {
   return state;
 }
 
+test('automatic Roam canters, leaps and explores at every age in every habitat', () => {
+  let seed = 87, runs = 0, canters = 0;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (const [name, { track }] of habitats) {
+    assert.equal(track.name, name);
+    for (const age of [0, 50, 100, maxPercent]) {
+      const brain = behaviour(track, random);
+      const scale = growthAt(age).scale;
+      const dt = age === 0 ? 0.08 : 1 / 30;
+      let lastCanter = 0, lastJump = 0, sniffed = false;
+      let cantering = false, running = false, jumping = false;
+      for (let i = 0; i * dt < 130; i++) {
+        const pose = brain.tick(dt, scale);
+        const { time, fast, canter, jumpHeight } = pose;
+        const inCanter = fast > 0.9 && canter > 0.9;
+        const inRun = fast > 0.9 && canter < 0.1;
+        if (inCanter && !cantering) {
+          const gap = time - lastCanter;
+          assert.ok(lastCanter ? gap >= 15 && gap <= 30 : time <= 10, name);
+          lastCanter = time;
+          canters++;
+        }
+        if (inRun && !running) runs++;
+        if (jumpHeight > 0 && !jumping) {
+          const gap = time - lastJump;
+          assert.ok(lastJump ? gap >= 30 && gap <= 60 : time <= 11, name);
+          assert.ok(inCanter);
+          lastJump = time;
+        }
+        sniffed ||= pose.scent > 0.7;
+        jumping = jumpHeight > 0;
+        cantering = inCanter;
+        running = inRun;
+      }
+      assert.ok(sniffed && lastCanter >= 100 && lastJump >= 70, name);
+      assert.equal(brain.active, 'Roam');
+    }
+  }
+  assert.ok(runs > 0 && runs < canters / 2);
+});
+
 test('settling into idle stops ground travel as the walk fades', () => {
   const brain = behaviour(coast);
   brain.choose('Walk');
