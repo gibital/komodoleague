@@ -21,6 +21,8 @@ function project(mesh, camera, width, height, vertices) {
   const view = new Matrix4().multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
     .multiply(mesh.bindMatrixInverse);
   const focal = camera.projectionMatrix.elements[5] * height / 2;
+  const cx = (1-camera.projectionMatrix.elements[8])*width/2;
+  const cy = (1+camera.projectionMatrix.elements[9])*height/2;
   const point = new Vector3(), n = new Vector3();
   for (let i=0, k=0; i<normal.count; i++,k+=stride) {
     // Apply morph targets once, then skin positions and normals together
@@ -43,8 +45,8 @@ function project(mesh, camera, width, height, vertices) {
     }
     point.applyMatrix4(view);
     const reciprocal = -1 / point.z;
-    vertices[k] = width/2 + point.x * focal * reciprocal;
-    vertices[k+1] = height/2 - point.y * focal * reciprocal;
+    vertices[k] = cx + point.x * focal * reciprocal;
+    vertices[k+1] = cy - point.y * focal * reciprocal;
     vertices[k+2] = reciprocal;
     vertices[k+3] = uv.getX(i)*reciprocal;
     vertices[k+4] = uv.getY(i)*reciprocal;

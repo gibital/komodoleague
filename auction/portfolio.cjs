@@ -1,5 +1,6 @@
 const seats = require('./seats.cjs');
 const market = require('./market.cjs');
+const { metadataOnly } = require('./token-policy.cjs');
 const { core } = require('./coins.cjs');
 const { check } = require('./identity.cjs');
 const { split, limits } = require('./public/weights.mjs');
@@ -39,11 +40,13 @@ function configure(room, bid, entries) {
   const previous = bid.symbols ?? ['SOL', 'USDC'];
   const symbols = previous.filter(symbol => weights.has(symbol));
   for (const symbol of previous)
-    if (!weights.has(symbol)) submit(seats.remove(owner, seat, market.mintFor(symbol)));
+    if (!weights.has(symbol)) submit(seats.remove(owner, seat, market.mintFor(symbol),market.tokenProgram(pool.vm,market.mintFor(symbol))));
   for (const symbol of weights.keys()) {
     if (symbols.includes(symbol)) continue;
-    const mint = market.register(pool.vm, symbol);
-    submit(seats.select(owner, seat, mint));
+    const coin = room.catalog.coins.find(c => c.symbol === symbol);
+    check(!coin?.token2022 || metadataOnly(coin.extensions), 'Unsupported Token-2022 extensions.');
+    const mint = market.register(pool.vm, symbol, coin?.token2022);
+    submit(seats.select(owner, seat, mint,market.tokenProgram(pool.vm,mint)));
     symbols.push(symbol);
   }
   const targets = symbols.map(s => weights.get(s));
@@ -101,7 +104,8 @@ function openSeat(room, bid, symbols, verify = false) {
     swap(from, input, target);
   }
   if (verify) {
-    const { positions } = vault(room, bid);
+    const { seat, positions } = vault(room, bid);
+    market.verifyRelease(room.pool, bid, seat, positions, room.chainTime(room.end));
     for (let i = symbols.length - 1; i > 0; i--) {
       const from = symbols[i];
       swap(from, positions[i].units, base.get(from));
@@ -119,7 +123,7 @@ function save(room, bid, entries) {
           openSeat(room, bid, symbols, true);
         });
       } catch {
-        check(false, 'The practice vault could not buy and sell this allocation. Your previous plan is unchanged.');
+        check(false, 'The practice vault could not buy and sell this allocation or verify withdrawal. Your previous plan is unchanged.');
       }
     }
     return symbols;

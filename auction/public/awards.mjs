@@ -1,0 +1,91 @@
+const $ = id => document.getElementById(id);
+const sol = n => (n / 1e9).toLocaleString('en-US',{maximumFractionDigits:9}) + ' SOL';
+const percent = n => (n>0?'+':'')+(n/10000).toFixed(2)+'%';
+let current, scene;
+export function awards(state, retry) {
+  const root = $('podium'), {podium,awardNotice,room} = state;
+  const key = podium ? room+':'+!!podium[0].nft : awardNotice;
+  if (key === current) return;
+  scene?.dispose();
+  scene = undefined;
+  current = key;
+  root.replaceChildren();
+  root.hidden = !key;
+  if (!key) return;
+  if (!podium) { root.textContent = awardNotice; return; }
+  root.innerHTML = `<div class="ceremony">
+    <div class="victory"><span class="label">Season ${room.slice(0,6).toUpperCase()} &nbsp; / &nbsp; Hour 720</span>
+    <h2>League <em>champions</em></h2>
+    <p>${sol(podium.reduce((n,r)=>n+r.lamports,0))} paid in simulation · ${podium[0].nft?'3 Core NFTs minted':'Mint pending'}</p></div>
+    <canvas class="arena-sky" aria-hidden="true"></canvas>
+    <div class="arena-field"><canvas aria-hidden="true"></canvas><div class="arena-targets"></div></div>
+    <span class="arena-mode"></span><div role="status"></div>
+  </div><div class="medals"></div>
+  <p class="award-policy">Each wallet qualifies once with its best return. Lower egg numbers break exact ties.
+    Prizes and Metaplex Core NFTs live in this season’s Solana simulation (LiteSVM). They have no cash value.</p>`;
+  const cards=root.querySelector('.medals');
+  for (const row of podium) {
+    const card = document.createElement('article');
+    card.className='medal place-'+row.rank;
+    card.innerHTML=`<div class="label">${['Gold','Silver','Bronze'][row.rank-1]} · ${[70,25,5][row.rank-1]}% share</div>
+      <h3>${row.name}</h3><p class="winning-rate">${percent(row.returnPpm)} return</p>
+      <strong>${sol(row.lamports)}</strong>
+      <details><summary>${row.nft?'Inspect NFT & receipt':'Payout receipt'}</summary>
+      <div class="certificate"><span>Winning wallet</span><code>${row.bidder}</code>
+      ${row.owner!==row.bidder?'<span>Practice recipient</span><code>'+row.owner+'</code>':''}
+      <span>Prize transaction</span><code>${row.payout}</code></div></details>`;
+    const details=card.querySelector('details');
+    details.id='medal-'+row.id;
+    if (row.nft) {
+      const photo=row.nft.uri.replace('.json','.png');
+      details.querySelector('.certificate').insertAdjacentHTML('afterbegin',`
+        <a href="${photo}" target="_blank" rel="noopener"><img loading="lazy" width="900" height="900" alt="${row.name} at hour 720"></a>
+        <div class="tools"><a download="${row.name}-${room.slice(0,6)}.png" href="${photo}">Save portrait ↓</a>
+        <a href="${row.nft.uri}" target="_blank" rel="noopener">Metadata ↗</a></div>
+        <span>Core asset · Verified locally</span><code>${row.nft.address}</code>
+        <span>Mint transaction</span><code>${row.nft.signature}</code>`);
+      const image=details.querySelector('img');
+      image.onerror=()=>{image.alt='Portrait unavailable. Open the link to retry.';};
+      details.ontoggle=()=>{if(details.open && !image.src)image.src=photo;};
+    }
+    cards.append(card);
+  }
+  if(awardNotice) {
+    const btn=document.createElement('button');
+    btn.textContent='Retry minting';
+    btn.onclick=retry;
+    cards.after(awardNotice,btn);
+  }
+  const stage=root.querySelector('.ceremony');
+  const status=stage.querySelector('[role=status]');
+  status.textContent='Calling the champions…';
+  import('/models/league.mjs?room='+room).then(({mountArena})=>{
+    if (!stage.isConnected) return;
+    scene=mountArena(stage,room,podium,(id,open)=>{
+      if (!open) return;
+      const details=$('medal-'+id);
+      details.open=true;
+      details.scrollIntoView({block:'center',behavior:'smooth'});
+    },true);
+    scene.update(podium);
+  }).catch(()=>{status.textContent='3D podium unavailable. All receipts are below.';});
+}
+
+export function trace(seat, league) {
+  const root=$('performance');
+  root.hidden=!seat?.performance?.length || league.preparing;
+  if(root.hidden)return;
+  const values=seat.performance, entry=league.board.find(r=>r.id===seat.id);
+  const min=Math.min(0,...values), max=Math.max(0,...values);
+  const y=v=>48-44*(v-min)/(max-min||1);
+  const x=i=>1+298*Math.min(i*24,league.hour)/Math.max(1,league.hour);
+  const points=values.map((v,i)=>x(i)+','+y(v)).join(' ');
+  root.innerHTML=`<div><span class="label">Portfolio · #${entry.rank}</span><strong>${percent(entry.returnPpm)}</strong></div>
+    <svg viewBox="0 0 300 52" role="img" aria-label="Return since hatch, daily through hour ${league.hour}">
+      <path d="M0 ${y(0)}h300" stroke="#a4b99f" stroke-dasharray="3 4"/>
+      <polyline points="${points}" fill="none" stroke="${entry.returnPpm<0?'#ae5837':'#257045'}" stroke-width="2.5"/>
+      <circle cx="${x(values.length-1)}" cy="${y(values.at(-1))}" r="3" fill="#11291d"/>
+    </svg><div><span class="label">Growth · ${entry.growth.toFixed(1)}%</span>
+    <strong>${entry.growth<50?'Hatchling':entry.growth<100?'Juvenile':'Adult'}</strong></div>
+    <small>Age drives growth. Sustained gains speed it up and losses slow it down.</small>`;
+}

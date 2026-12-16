@@ -1,3 +1,6 @@
+import { awards, trace } from './awards.mjs';
+import { guide } from './guide.mjs';
+import { desk } from './desk.mjs';
 import { showPortfolio, clearDrafts } from './portfolio.mjs';
 import { renderVote } from './referendum.mjs';
 import { wallets } from './wallet.mjs';
@@ -58,6 +61,11 @@ function accept(data) {
     unsubscribe?.();
     unsubscribe = undefined;
     activeRoom = undefined;
+    if (state && state.room !== data.room) {
+      watchLeague(false);
+      showModel(null);
+      desk(null);
+    }
     tradeKey = null;
   }
   if (state && (changed || signedOut || state.room !== data.room || state.owner !== data.owner)) {
@@ -73,7 +81,13 @@ function accept(data) {
     modal.close();
     $('panel').replaceChildren();
   }
+  const finishing = data.podium && !state?.podium;
   state = data;
+  if (finishing) {
+    modal.close();
+    history.replaceState(null,'','#standings');
+    window.scrollTo(0,0);
+  }
   baseTime = Date.now();
 
   if (data.phase === 'closed' && changed) {
@@ -99,8 +113,9 @@ async function run(task) {
 }
 function start(room, bots = true, authResult, ref) {
   return run(async () => {
-    const data = await request(room ? 'join' : 'create', { room, bots, ref });
+    const data = await request(room ? 'join' : 'create', { room, bots, ref, guided: location.pathname === '/demo' });
     accept(data);
+    if (data.guided && data.canPractice && !data.identity) accept(await request('practice'));
     filter = false;
     history.replaceState(null, '', (clearing && !data.results ? '/clearing' : '/') + '?season=' + data.room + (room && data.league ? location.hash : ''));
     modal.close();
@@ -124,6 +139,10 @@ function start(room, bots = true, authResult, ref) {
 const refresh = () => state && run(async () => accept(await request('state')));
 function tick() {
   if (!state) return;
+  if (state.guided) {
+    for(const id of ['timer','nest-clock','hatch-clock','vote-clock'])$(id).textContent='Paused';
+    return;
+  }
   if (state.phase === 'closed') {
     $('timer').textContent = 'Settled';
     if (state.league?.preparing) {
@@ -240,7 +259,7 @@ function renderPool() {
   if (bots) $('poolNote').textContent += ' Includes simulated rivals.';
 }
 function inviteLink(bid, egg) {
-  if (!bid?.invite) return;
+  if (!bid?.invite || state.guided) return;
   const box = document.createElement('div');
   box.className = 'referral';
   const title = document.createElement('strong');
@@ -274,7 +293,7 @@ function inviteLink(bid, egg) {
 }
 function renderX(container) {
   container.replaceChildren();
-  if (!state.mine.length || state.results) {
+  if (state.guided || !state.mine.length || state.results) {
     container.hidden = true;
     return;
   }
@@ -440,9 +459,11 @@ function showModel(entry, vault) {
     panel.querySelector('canvas').setAttribute('aria-label', name + ' · Drag or use arrow keys to orbit the camera');
     const back = panel.querySelector('.back-to-board');
     back.hidden = vault;
+    if (location.hash === '#arena') back.textContent = 'Back to clearing ↑';
     back.onclick = () => {
       showModel(null);
-      $('board').querySelector('[data-id="' + id + '"]')?.focus();
+      if(location.hash==='#arena')$('inspect').focus();
+      else $('board').querySelector('[data-id="' + id + '"]')?.focus();
     };
     host.hidden = false;
     host.replaceChildren(panel);
@@ -458,14 +479,93 @@ function showModel(entry, vault) {
     'Rank ' + rank + '  ·  ' + (returnPpm > 0 ? '+' : '') + (returnPpm / 10000).toFixed(2) + '%';
 }
 
+let arena, arenaRoom, watched, pinned;
+function watchLeague(enabled) {
+  $('spectators').hidden = !enabled;
+  if (!enabled) {
+    $('arena').onpointerleave = null;
+    $('inspect').onclick = null;
+    arena?.dispose();
+    arena = arenaRoom = watched = pinned = undefined;
+    return;
+  }
+  function inspect(id, pin=false) {
+    if (pin) pinned = pinned === id ? undefined : id;
+    watched = id;
+    const row = state.league.board.find(b => b.id === watched);
+    if (!row) return;
+    $('arena-name').textContent = '#' + row.rank + ' · ' + state.eggs[watched].name + (watched === pinned ? ' · Pinned' : '');
+    $('arena-performance').textContent = (row.returnPpm>0?'+':'') + (row.returnPpm/10000).toFixed(2) +
+      '% · ' + usdc(row.value) + ' · ' + row.growth.toFixed(1)+'% growth';
+    $('inspect').onclick = () => {
+      showModel(row,false);
+      $('creature').scrollIntoView({block:'center'});
+    };
+    arena?.update(state.league.board, watched);
+  }
+  if (!arenaRoom) {
+    const session = arenaRoom = { room:state.room };
+    const host=$('arena');
+    host.querySelector('[role=status]').textContent='Preparing the clearing…';
+    host.onpointerleave = () => { if (pinned != null) inspect(pinned); };
+    const canvas=host.querySelector('.arena-field canvas');
+    canvas.replaceWith(canvas.cloneNode(false));
+    import('/models/league.mjs?room='+state.room).then(({mountArena})=>{
+      if(arenaRoom!==session)return;
+      const entries=state.league.board.map(row=>({...row,name:state.eggs[row.id].name}));
+      arena=mountArena(host,state.room,entries,inspect);
+      inspect(watched ?? entries[0].id);
+    }).catch(error=>{
+      if(arenaRoom===session)host.querySelector('[role=status]').textContent='3D clearing unavailable. '+error.message;
+    });
+  }
+  inspect(watched ?? state.league.board[0].id);
+}
+function fastForward(hours) {
+  return run(async()=>{
+    const finish=$('finish-season');
+    if (finish && modal.open) {
+      finish.disabled=true;
+      finish.textContent='Settling portfolios and issuing awards…';
+    }
+    const data=await request('forward',{hours});
+    accept(data);
+    tradeKey=null;
+    modal.close();
+  });
+}
+for(const button of $('forward').querySelectorAll('button'))button.onclick=()=>{
+  const hours=Number(button.dataset.hours);
+  if(state.league.hour+hours<720)return fastForward(hours);
+  display('Finish this season?', '<p>Run all remaining hourly rules and settle any open perpetuals. You cannot resume trading after the final mark.</p><button class="submit" id="finish-season">Finish simulation</button>');
+  $('finish-season').onclick=()=>fastForward(hours);
+};
 function renderLeague() {
   const { hour, rate, board, preparing } = state.league;
   const owned = seats();
+  const canView = !preparing && state.models && board.length>0;
+  const viewing = canView && location.hash === '#arena';
+  const personal = canView && owned.find(b=>location.hash==='#habitat-'+b.id);
   const requested = owned.find((b) => location.hash === '#vault-' + b.id);
-  const seat = requested ?? (location.hash === '#standings' ? null : owned[0]);
-  const hash = seat ? '#vault-' + seat.id : '#standings';
+  const seat = personal || requested || (location.hash === '#standings' || viewing ? null : owned[0]);
+  const hash = viewing ? '#arena' : personal ? '#habitat-'+personal.id : seat ? '#vault-' + seat.id : '#standings';
+  const target = seat ?? owned[0];
+  $('league-tools').hidden=preparing||!board.length;
+  $('watch').hidden=!canView;
+  $('forward').hidden=!state.canForward;
+  $('habitat-link').hidden=!target||!canView;
+  $('vault-link').hidden=!target;
+  if(target){
+    $('habitat-link').href='#habitat-'+target.id;
+    $('vault-link').href='#vault-'+target.id;
+  }
+  for(const link of $('scene-nav').children)link.setAttribute('aria-current',link.hash===hash?'page':'false');
+  $('league').classList.toggle('personal',!!personal);
+  const changedView = $('league').dataset.view!==hash;
+  $('league').dataset.view=hash;
+  watchLeague(viewing);
   if (location.hash !== hash) history.replaceState(null, '', hash);
-  const changed = activeRoom !== state.room || visibleSeat !== seat?.id ||
+  const changed = changedView || activeRoom !== state.room || visibleSeat !== seat?.id ||
     $('preparation').hidden === preparing;
   $('preparation').hidden = !preparing;
   $('league').classList.toggle('preparing', preparing);
@@ -481,6 +581,7 @@ function renderLeague() {
     (state.league.daySeconds === 60 ? 'That’s three minutes here. ' : '') +
     (state.market ? 'All saved portfolios lock together for 30 trading days. Untouched seats start equally split across SOL, USDC and SKR.' :
       'This rehearsal lacks market fixtures. Selection and swaps are unavailable. All seats stay in SOL.');
+  if(state.guided)$('hatch-note').textContent='The demo clock waits for you. Only saved allocations carry over at hatch.';
   if (!preparing && changed) modal.close();
   if (activeRoom !== state.room) {
     $('board').replaceChildren();
@@ -500,8 +601,8 @@ function renderLeague() {
   }
   activeRoom = state.room;
   visibleSeat = seat?.id;
-  $('overview').hidden = !!seat;
-  $('vault').hidden = !seat;
+  $('overview').hidden = !!seat || viewing;
+  $('vault').hidden = !seat || !!personal;
   $('practice').hidden = !!state.identity || !state.canPractice;
   $('season-time').textContent =
     'Simulation · ' +
@@ -509,11 +610,11 @@ function renderLeague() {
   if (changed) {
     $('league-title').innerHTML = preparing
       ? (seat ? 'Choose <em>coins</em>' : 'Winning <em>eggs</em>')
-      : (seat ? 'Trading <em>vault</em>' : 'League <em>standings</em>');
+      : viewing ? 'Spectator <em>clearing</em>' : personal ? 'My <em>habitat</em>' :
+          (seat ? 'Trading <em>vault</em>' : 'League <em>standings</em>');
     document.title = $('league-title').textContent + ' · Komodo League';
-    $('league-nav').hidden = !owned.length;
-    $('league-nav').textContent = preparing ? (seat ? '← Winning eggs' : 'Choose coins →') :
-      seat ? '← Standings' : 'My vault →';
+    $('league-nav').hidden = !owned.length || !preparing;
+    $('league-nav').textContent = seat ? '← Winning eggs' : 'Choose coins →';
     $('league-nav').onclick = () => navigate(seat ? undefined : owned[0]?.id);
     $('seats').hidden = !seat || owned.length < 2;
     $('seats').replaceChildren(
@@ -521,7 +622,7 @@ function renderLeague() {
         const button = document.createElement('button');
         button.textContent = state.eggs[b.id].name;
         button.setAttribute('aria-pressed', String(seat?.id === b.id));
-        button.onclick = () => navigate(b.id);
+        button.onclick = () => personal ? location.hash='#habitat-'+b.id : navigate(b.id);
         return button;
       }),
     );
@@ -549,15 +650,26 @@ function renderLeague() {
       ? preparing ? board.length + ' seats awarded' : board.length + (board.length === 1 ? ' Komodo' : ' Komodos') + ' · Ranked by return'
       : 'No eggs received bids. Select New auction to try again.';
   $('benchmark').textContent = '1 SOL = ' + usdc(rate) + ' · Simulated';
-  const focus = seat?.id ?? (selected?.vault ? undefined : selected?.id);
+  const focus = seat?.id ?? (selected?.vault || changedView ? undefined : selected?.id);
+  trace(seat, state.league);
   showModel(preparing ? null : board.find((row) => row.id === focus), !!seat);
-  if (seat) {
+  desk(preparing || personal ? null : seat,state.league,body=>run(async()=>{
+    try {
+      const data=await request('trade',body);
+      accept(data);
+      render();
+      if($('desk-status'))$('desk-status').textContent='Saved · '+data.mine.find(b=>b.id===body.id).desk.history[0].text;
+    }catch(error){
+      if($('desk-status'))$('desk-status').textContent=error.message;
+    }
+  }), body=>request('perp-quote',body), state.guided);
+  if (seat && !personal) {
     portrait(
       $('seat-card'),
       board.find((row) => row.id === seat.id),
       false,
     );
-    const key = JSON.stringify([state.room, seat.id, seat.holdings, seat.canTrade, preparing, seat.revision]);
+    const key = JSON.stringify([state.room, seat.id, seat.holdings, seat.desk?.spot, seat.desk?.revision, seat.canTrade, preparing, seat.revision]);
     if (key !== tradeKey) {
       tradeKey = key;
       if (preparing) showPortfolio(state, seat, body => run(async () => {
@@ -569,9 +681,13 @@ function renderLeague() {
           $('plan-status').textContent = error.message;
         }
       }));
-      else tradePanel(state.eggs[seat.id]);
+      else {
+        tradePanel(state.eggs[seat.id]);
+        $('spot-ticket').hidden=!!seat.desk && !$('desk').querySelector('[data-tab="spot"][aria-pressed="true"]');
+      }
     }
     if (!preparing) {
+      if ($('live-net')) $('live-net').textContent = usdc(seat.desk.position.net);
       for (const el of $('trade-body').querySelectorAll('[data-position]')) {
         const symbol = el.dataset.position;
         const scale = symbol === 'SOL' ? 1000000000n : symbol === 'USDC' ? 1000000n : 10000000n;
@@ -582,6 +698,7 @@ function renderLeague() {
     tradeKey = null;
     $('trade-body').replaceChildren();
     $('seat-card').replaceChildren();
+    if(viewing || personal)return;
     const grid = $('board');
     const cards = new Map([...grid.children].map((card) => [Number(card.dataset.id), card]));
     board.forEach((entry, index) => {
@@ -609,12 +726,15 @@ function render() {
     state.phase,
     state.solo,
     state.canSkipDay,
+    state.canForward,
+    state.models,
     state.xHandle,
     state.xEnabled,
     state.identity,
     state.linked,
     state.canPractice,
     state.league,
+    state.podium, state.awardNotice,
     location.hash,
     filter,
   ]);
@@ -622,25 +742,7 @@ function render() {
   revision = key;
   const { phase, mine, results, solo } = state;
   if ($('social')) renderX($('social'));
-  $('podium').hidden = !state.podium;
-  if (state.podium) {
-    const heading = document.createElement('h2');
-    heading.textContent = 'Prize payouts';
-    const note = document.createElement('p');
-    note.textContent = 'Simulated standings after 30 days. ' + (state.exampleNote ?? '');
-    const rows = state.podium.map(({ rank, owner, lamports }) => {
-      const line = document.createElement('div');
-      line.className = 'row';
-      const label = document.createElement('span');
-      label.textContent = '#' + rank + '  ·  ' + owner.slice(0, 5) + '…' + owner.slice(-5);
-      label.title = owner;
-      const amount = document.createElement('strong');
-      amount.textContent = sol(lamports / 100000000);
-      line.append(label, amount);
-      return line;
-    });
-    $('podium').replaceChildren(heading, note, ...rows);
-  }
+  awards(state,()=>run(async()=>accept(await request('retry-trophies'))));
   $('wallet').hidden = false;
   $('wallet').textContent = state.identity
     ? 'Disconnect · ' + short(state.identity.address)
@@ -655,7 +757,7 @@ function render() {
   // Keep the restart controls above a long standings table after settlement.
   if (results && $('league').previousElementSibling !== $('sandbox')) $('league').before($('sandbox'));
   for (const node of document.querySelectorAll('.season-id')) node.textContent = 'Season ' + state.room.slice(0,6).toUpperCase();
-  $('mode').textContent =
+  $('mode').textContent = state.guided ? 'Practice wallet · Simulated SOL · Time paused between moves' :
     'Simulated SOL · ' +
     (state.bots ? 'Includes simulated rivals' : 'Players only') +
     ' · ' +
@@ -665,7 +767,7 @@ function render() {
     closed: 'Auction closed',
   }[phase];
   $('next-day').hidden = !state.canSkipDay;
-  $('advance').hidden = !solo || !!results;
+  $('advance').hidden = !solo || !!results || (state.guided && !mine.length);
   $('rivals').hidden = !state.rivalStats;
   if (state.rivalStats) {
     const { wallets, referred, positions, raises } = state.rivalStats;
@@ -694,6 +796,7 @@ function render() {
     $('grid').replaceChildren();
     message('notice');
     renderLeague();
+    guide(state, selectEgg, fastForward);
     return;
   }
   document.title = 'The first clutch · Komodo League';
@@ -703,6 +806,7 @@ function render() {
   $('mine').textContent = 'My bids · ' + mine.length;
   $('title').textContent = filter ? 'My bids' : clearing ? 'The first clutch' : 'All eggs';
   if (clearing && $('clearing').hidden) setClearing(true);
+  guide(state, selectEgg, fastForward);
   $('all').setAttribute('aria-pressed', String(!filter));
   $('filter').setAttribute('aria-pressed', String(filter));
   let info = mine.length ? 'Bid sealed. Your bids settle automatically when bidding closes.' : '';
@@ -775,6 +879,7 @@ function tokenAmount(value, symbol) {
 function tradePanel(egg) {
   const seat = state.mine.find((b) => b.id === egg.id);
   const symbols = Object.keys(seat.holdings);
+  const spendable = symbol => symbol==='USDC' && seat.desk ? seat.desk.spot : seat.holdings[symbol];
   const detail = seat.canTrade
     ? '<p>Your selected coins are locked for the season. Jupiter trades against simulated Orca pools.</p>' +
       (seat.pairs ? '<p>Only screened pairs appear here. To switch between two other coins, trade through SOL or USDC.</p>' : '') +
@@ -787,8 +892,11 @@ function tradePanel(egg) {
     '<div class="winning-seat">' +
     symbols.map(s => row(tokenAmount(seat.holdings[s], s), '<span data-position="' + s + '"></span>')).join('') +
     '</div>' +
+    (seat.desk ? '<div class="margin-summary">' + row('Realized perpetual P&amp;L',usdc(seat.desk.realized)) +
+      (seat.desk.position ? row('Reserved margin',usdc(seat.desk.position.margin)) +
+      row('Open P&amp;L','<span id="live-net"></span>') : '') + '</div>' : '') +
     '<p id="fill" role="status"></p>' +
-    detail +
+    '<div id="spot-ticket">' + (seat.desk ? '<small>Available for spot · '+tokenAmount(seat.desk.spot,'USDC')+'</small>' : '') + detail + '</div>' +
     '<details><summary>Seat details</summary><p>A temporary local signer executes trades for your winning wallet. Withdrawals unlock after 30 simulated days.</p><code id="seat-address"></code></details>' +
     '<button class="inline" id="receipt">View auction receipt ↗</button>';
   $('receipt').onclick = () => showLot(egg.id);
@@ -816,7 +924,7 @@ function tradePanel(egg) {
   side.onchange();
   input.oninput = reset;
   $('max').onclick = () => {
-    input.value = tokenAmount(seat.holdings[side.value], side.value).split(' ')[0];
+    input.value = tokenAmount(spendable(side.value), side.value).split(' ')[0];
     reset();
   };
   button.onclick = () =>
@@ -827,7 +935,7 @@ function tradePanel(egg) {
         match && (match[2] || '').length <= digits
           ? BigInt(match[1] + (match[2] || '').padEnd(digits, '0'))
           : 0n;
-      if (!amount || amount > BigInt(seat.holdings[side.value])) {
+      if (!amount || amount > BigInt(spendable(side.value))) {
         reset();
         estimate.textContent = 'Enter a positive amount within this seat’s balance.';
         return;
@@ -1080,6 +1188,14 @@ function renderBidForm(egg, bid) {
       '<button class="submit" id="review-bid">Review ' + (old ? 'raise' : 'bid') + '</button>' +
       '<p class="bid-note">Simulated SOL · ' + (fee ? 'The 0.1 SOL fee applies even if you lose.' : 'Losing bids are refunded.') +
       '</p></form>');
+  if (state.guided && sealed) {
+    const close=document.createElement('button');
+    close.textContent='Close bidding and see results';
+    close.className='submit';
+    close.onclick=()=>$('advance').click();
+    $('bid-success').after(close);
+    $('bid-success').scrollIntoView({block:'center'});
+  }
   inviteLink(bid, egg);
   if (sealed && state.mine.length === 1) {
     const invite = document.createElement('div');
@@ -1094,7 +1210,7 @@ function renderBidForm(egg, bid) {
   }
   if (limit < min) return;
   const field = $('amount');
-  field.value = bidDrafts.get(id) ?? (min / 10).toFixed(1);
+  field.value = bidDrafts.get(id) ?? (state.guided && !old && limit>=500 ? '50.0' : (min / 10).toFixed(1));
   function validate() {
     const ticks = parseTicks(field.value, limit);
     const ok = ticks !== null && ticks >= min;
@@ -1179,7 +1295,7 @@ $('rules').onclick = () =>
       (state?.splitHostFee ? row('Host and prize pool', '3.05 SOL each') : '') +
       row('Trading balance', '3.9 SOL') +
       '<p><strong>Choose your coins.</strong> All winners have three days after bidding closes to save a portfolio per egg. That’s three minutes here. New seasons allow up to 30 coins per egg, including SOL and USDC. At hatch, each list locks for the full 30 trading days.</p>' +
-      '<p><strong>Vote on leverage.</strong> Each winning egg can vote for 2×, 5×, 10×, 25× or 50× in the first two days of selection. The lower median sets the cap. No votes means 10×. Votes can change until the reveal. This rehearsal only executes spot trades.</p>' +
+      '<p><strong>Vote on leverage.</strong> Each winning egg can vote for 2×, 5×, 10×, 25× or 50× in the first two days of selection. The lower median sets the cap. No votes means 10×. Votes can change until the reveal. This cap applies to simulated perpetuals. Automated rules use spot trades.</p>' +
       '<p>To try a shared auction on this Mac, open this page’s full URL in another browser profile. Shared auctions follow the timer.</p>',
   );
 $('reveal').onclick = () => {
@@ -1193,11 +1309,21 @@ $('reveal').onclick = () => {
   });
 };
 $('hatch').onclick = () => {
+  if (state.guided && $('builder')?.dataset.dirty === 'true') {
+    $('plan-status').textContent='Save or reset your changes before hatching.';
+    $('plan-status').scrollIntoView({block:'center'});
+    return;
+  }
   display('Hatch all eggs?', '<p>Skip the remaining preparation time for this solo rehearsal. Only saved allocations will be used. Coin selection cannot change once trading begins.</p>' +
     '<button id="confirm-hatch" class="submit">Lock portfolios and hatch</button>');
   $('confirm-hatch').onclick = () => run(async () => {
     $('confirm-hatch').disabled = true;
     accept(await request('hatch'));
+    if(state.guided && seats().length) {
+      history.replaceState(null,'','#habitat-'+seats()[0].id);
+      $('creature').classList.add('hatching');
+      setTimeout(()=>$('creature').classList.remove('hatching'),2000);
+    }
     modal.close();
     window.scrollTo(0, 0);
   });
@@ -1229,19 +1355,20 @@ $('advance').onclick = () => {
       button.disabled = true;
       button.textContent = 'Verifying bids and settling…';
       accept(await request('advance'));
+      if(state.guided && state.canPractice) accept(await request('practice'));
       modal.close();
     });
   $('panel').querySelector('.copy').append(button);
 };
 setInterval(tick, 1000);
 setInterval(() => {
-  if (!document.hidden && (!state?.results || state.identity || state.league?.hour < 720)) refresh();
+  if (!document.hidden && !state?.guided && (!state?.results || state.identity || state.league?.hour < 720)) refresh();
 }, 3000);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });
 const params = new URLSearchParams(location.search);
-let clearing = location.pathname === '/clearing';
+let clearing = ['/demo','/clearing'].includes(location.pathname);
 let nest, loadVersion=0;
 const catalogueParent = $('catalogue').parentNode;
 const sceneWrap = document.createElement('div');
@@ -1301,6 +1428,7 @@ function setClearing(enabled) {
     catalogueParent.querySelector('footer').before($('catalogue'));
   }
   if(!state.results) {
+    if (state.guided) $('new').href='/demo';
     history.replaceState(null,'',(enabled?'/clearing':'/')+'?season='+state.room);
     $('title').textContent=filter?'My bids':enabled?'The first clutch':'All eggs';
     placeBidPanel();

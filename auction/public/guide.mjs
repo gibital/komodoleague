@@ -1,0 +1,49 @@
+const $ = id => document.getElementById(id);
+const scroll = el => el.scrollIntoView({block:'center',behavior:'smooth'});
+const click = id => () => $(id).click();
+export function guide(state, pick, jump) {
+  const bar=$('guide'), next=$('guide-next');
+  bar.hidden=!state.guided;
+  $('demo').hidden=!!state.guided;
+  $('empty').hidden=!!state.guided;
+  if (!state.guided) return;
+  $('new').href='/demo';
+  $('wallet').hidden=true;
+  $('next-day').hidden=true;
+  const stage=(n,label,text,action,fn)=>{
+    $('guide-stage').textContent='Guided season   /   '+n+' of 6   ·   '+label;
+    $('guide-text').textContent=text;
+    next.textContent=action;
+    next.onclick=fn;
+  };
+  const {league,mine}=state;
+  const won=mine.find(r=>r.outcome==='won');
+  const seat=mine.find(r=>r.vault && r.holdings);
+  if (!league) {
+    if (!mine.length) return stage(1,'Blind auction','Pick any egg. The suggested 50 simulated SOL is enough to win against this field. No wallet needed.','Pick Pumice',()=>pick(0));
+    return stage(1,'Bid sealed','Your bid is locked. Settle all 30 auctions to see who won.','Close bidding',click('advance'));
+  }
+  if (league.hour===720) return stage(6,'Season complete','See the prize transfers and open each champion’s NFT below.','Play again',()=>location.assign('/demo'));
+  if (!state.solo) return stage(2,'Spectator','You’re viewing another player’s season.','Play your own',()=>location.assign('/demo'));
+  if (!won) return stage(2,'Spectator','Your bids were outbid. Try the suggested bid to play a seat.','New auction',()=>location.assign('/demo'));
+  if (!seat) return stage(2,'Seat won','You won '+state.eggs[won.id].name+'. Open your practice wallet to manage the portfolio.', 'Open seat',click('practice'));
+  const name=state.eggs[seat.id].name;
+  if (league.preparing) {
+    if (!$('builder')) return stage(2,'Portfolio','Choose the coins you can trade this season.','Choose coins',()=>location.hash='vault-'+seat.id);
+    if(!seat.revision && league.vote?.key) return stage(2,'Portfolio','Customize your allocation or save a starter mix of 50% SOL, 30% USDC and 20% SKR.','Save starter mix',click('starter-mix'));
+    if (league.vote?.key) return stage(3,'Leverage vote','Vote below or abstain. Reveal the league cap when you’re ready.','Reveal vote',click('reveal'));
+    return stage(3,'Hatching','The league cap is '+league.vote.cap+'×. Hatching locks the saved coins for 30 days.','Hatch '+name,click('hatch'));
+  }
+  if (!league.hour && !seat.desk?.revision) {
+    return stage(4,'Trading strategy',name+' has hatched. Try an automated rule or trade manually. Time advances only when you choose.', 'Choose strategy',()=>{
+      if (!$('rule-form')) location.hash='vault-'+seat.id;
+      requestAnimationFrame(()=>{
+        const button=document.querySelector('[data-tab="rules"]');
+        button?.click();
+        if(button)scroll($('desk'));
+      });
+    });
+  }
+  if (league.hour<336) return stage(5,'Evolution','Watch '+name+' grow in My habitat. Each week runs 168 hours of simulated prices and trades.','Advance 7 days',()=>jump(168));
+  return stage(5,'League race','Compare returns in the 3D clearing or finish the season to settle the prizes.','Finish season',()=>document.querySelector('[data-hours="720"]').click());
+}

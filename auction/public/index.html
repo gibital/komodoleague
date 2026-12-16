@@ -9,7 +9,9 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/markets.css" />
     <link rel="stylesheet" href="/clearing.css" />
+    <link rel="stylesheet" href="/league.css" />
     <link rel="stylesheet" href="/coast/habitat.css" />
+    <link rel="stylesheet" href="/season.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -32,6 +34,9 @@
     </header>
     <main id="top">
       <div class="wrap"><div role="alert" id="error" hidden></div></div>
+      <section id="guide" hidden><div class="wrap flex"><div><span class="label" id="guide-stage"></span><p id="guide-text"></p></div>
+        <button class="primary" id="guide-next"></button></div></section>
+      <section id="podium" class="wrap" hidden aria-label="Season awards"></section>
       <section id="league" hidden>
         <div class="league-head">
           <div class="wrap">
@@ -68,7 +73,7 @@
               <div class="ballot">
                 <div id="choices" role="group" aria-label="Maximum leverage"></div>
                 <p id="vote-status" role="status"></p>
-                <small>Spot trading only in this rehearsal. The local operator can read ballots.</small>
+                <small>The cap applies to simulated perpetuals.</small>
               </div>
             </div>
             <div id="vote-result" role="status" hidden>
@@ -99,6 +104,31 @@
               </svg>
             </div>
           </section>
+          <div class="league-tools" id="league-tools" hidden>
+            <nav id="scene-nav" aria-label="League views">
+              <a href="#standings">Standings</a>
+              <a href="#arena" id="watch">3D clearing</a>
+              <a id="habitat-link" hidden>My habitat</a>
+              <a id="vault-link" hidden>Trade</a>
+            </nav>
+            <div id="forward" hidden>
+              <span class="label">Fast forward</span>
+              <button data-hours="1">+1h</button><button data-hours="24">+1 day</button>
+              <button data-hours="168">+7 days</button><button data-hours="720">Finish</button>
+            </div>
+          </div>
+          <section id="performance" hidden aria-label="Your performance"></section>
+          <section id="spectators" hidden aria-label="Spectator clearing">
+            <div id="arena">
+              <canvas class="arena-sky" aria-hidden="true"></canvas>
+              <span class="arena-mode"></span>
+              <div class="arena-field"><canvas aria-hidden="true"></canvas><div class="arena-targets"></div></div>
+              <div role="status"></div>
+            </div>
+            <div class="arena-readout" aria-live="polite" aria-atomic="true"><strong id="arena-name"></strong><span id="arena-performance"></span>
+              <button id="inspect" class="primary">Inspect in 3D ↗</button>
+            </div>
+          </section>
           <section id="creature" hidden aria-label="Live Komodo"></section>
           <div id="overview">
             <div id="board"></div>
@@ -110,7 +140,10 @@
           <div id="vault" hidden>
             <div class="vault-layout">
               <div id="seat-card"></div>
-              <section id="trade-body" class="copy" aria-label="Manage this portfolio"></section>
+              <div id="trading-tools">
+                <section id="desk" hidden aria-label="Trading desk"></section>
+                <section id="trade-body" class="copy" aria-label="Manage this portfolio"></section>
+              </div>
             </div>
           </div>
           <p class="league-note">
@@ -161,6 +194,7 @@
           <div class="tools">
             <button id="next-day" hidden>Next day</button
             ><button id="advance" hidden>Close bidding</button>
+            <a href="/demo" id="demo">Guided demo</a>
             <a id="new" href="/">New auction</a>
             <a id="empty" href="/?players=only">Players only</a>
           </div>
@@ -169,7 +203,7 @@
       <div class="wrap">
         <div id="notice" role="status" hidden></div>
         <section id="rivals" hidden aria-label="Simulated rival activity"></section>
-        <section id="podium" hidden aria-label="Simulated prize payouts"></section>
+
         <div id="social" hidden></div>
         <section id="catalogue">
           <div class="flex heading">
@@ -243,6 +277,7 @@
       <article data-live>
         <div class="rig-stage">
           <canvas tabindex="0"></canvas>
+          <canvas class="habitat-sky" aria-hidden="true"></canvas>
           <p class="rig-status" role="status">Loading the 3D model…</p>
           <div class="rig-camera" hidden>
             <button data-zoom="0.8" aria-label="Zoom out">−</button>

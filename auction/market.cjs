@@ -5,19 +5,29 @@ const local = require('node:module').createRequire(
   require('node:path').join(__dirname, '../tests/vault/package.json'),
 );
 const { PublicKey } = local('@solana/web3.js');
-const { TOKEN_PROGRAM_ID, AccountLayout, MintLayout } = local('@solana/spl-token');
+const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, AccountLayout, MintLayout, getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } = local('@solana/spl-token');
 const seats = require('./seats.cjs');
 const { JUPITER, ORCA, USDC, NATIVE_MINT } = seats;
 const { mark, scale } = require('./prices.cjs');
 const mintFor = (symbol) => symbol === 'SOL' ? NATIVE_MINT : symbol === 'USDC' ? USDC :
   new PublicKey(createHash('sha256').update('Komodo practice mint ' + symbol).digest());
-function register(vm, symbol) {
+function tokenProgram(vm,mint) {
+  const address = vm.getAccount(mint.toString()).programAddress;
+  if (address === TOKEN_2022_PROGRAM_ID.toString()) return TOKEN_2022_PROGRAM_ID;
+  if (address === TOKEN_PROGRAM_ID.toString()) return TOKEN_PROGRAM_ID;
+  throw Error('Unknown token program');
+}
+function register(vm, symbol, extended = false) {
   const mint = mintFor(symbol);
-  if (vm.getAccount(mint.toString()).exists) return mint;
+  const program = extended ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
+  if (vm.getAccount(mint.toString()).exists) {
+    if(!tokenProgram(vm,mint).equals(program))throw Error('Conflicting practice mint');
+    return mint;
+  }
   const data = Buffer.alloc(MintLayout.span);
   MintLayout.encode({ mintAuthorityOption: 0, mintAuthority: PublicKey.default, supply: 0n,
     decimals: 7, isInitialized: true, freezeAuthorityOption: 0, freezeAuthority: PublicKey.default }, data);
-  vm.setAccount({ address: mint.toString(), programAddress: TOKEN_PROGRAM_ID.toString(),
+  vm.setAccount({ address: mint.toString(), programAddress: program.toString(),
     lamports: vm.minimumBalanceForRentExemption(BigInt(data.length)), executable: false,
     space: BigInt(data.length), data });
   return mint;
@@ -51,7 +61,7 @@ function makePool(name, sol, dollars, fee) {
 // At equal opening prices the small pool wins on fees for small trades.
 // The larger pool provides lower impact on size.
 const routes = [makePool('Lagoon', 100n, 15000n, 5n), makePool('Ocean', 10000n, 1500000n, 30n)];
-function seed(vm, route) {
+function seed(vm, route, forward) {
   const {
     pool,
     extra: [authority, sol, usd, lp, fees],
@@ -68,13 +78,13 @@ function seed(vm, route) {
       data,
     });
   }
-  function reserve(address, mint, amount) {
+  function reserve(address, mint, amount, owner = authority) {
     const native = mint.equals(NATIVE_MINT);
     const data = Buffer.alloc(AccountLayout.span);
     AccountLayout.encode(
       {
         mint,
-        owner: authority,
+        owner,
         amount,
         delegateOption: 0,
         delegate: PublicKey.default,
@@ -87,8 +97,9 @@ function seed(vm, route) {
       },
       data,
     );
-    put(address, data, TOKEN_PROGRAM_ID, native ? amount : 0n);
+    put(address, data, route.token2022 ? tokenProgram(vm,mint) : TOKEN_PROGRAM_ID, native ? amount : 0n);
   }
+  if(route.token2022)return require('./whirlpool.cjs').whirlpool(route,forward,put,reserve);
   reserve(sol, route.input, route.inUnits ?? route.sol * 1000000000n);
   reserve(usd, route.output, route.outUnits ?? route.dollars * 1000000n);
   reserve(fees, lp, 0n);
@@ -119,6 +130,8 @@ function seed(vm, route) {
 function installMarket(vm, dir) {
   vm.addProgram(JUPITER.toString(), load(dir, 'jupiter_v6.so'));
   vm.addProgram(ORCA.toString(), load(dir, 'orca_v2.so'));
+  if (require('node:fs').existsSync(require('node:path').join(dir,'whirlpool.so')))
+    vm.addProgram(seats.WHIRLPOOL.toString(), load(dir,'whirlpool.so'));
   for (const route of routes) seed(vm, route);
 }
 // One direct market per selected pair. Openings get the same liquidity
@@ -132,10 +145,12 @@ function practiceRoute(pool, side, to, hour, opening) {
   route.inUnits = liquidity * scale(left) / mark(hour, left);
   route.outUnits = liquidity * scale(right) / mark(hour, right);
   pool.priceHours ??= new Map();
+  route.token2022 = [route.input,route.output].some(m=>tokenProgram(pool.vm,m).equals(TOKEN_2022_PROGRAM_ID));
   if (opening || pool.priceHours.get(route.label) !== hour) {
-    seed(pool.vm, route);
+    const mixed = seed(pool.vm, route,side===left);
     if (!opening) pool.priceHours.set(route.label, hour);
-  }
+    if (mixed) return mixed;
+  }else if(route.token2022) return require('./whirlpool.cjs').whirlpool(route,side===left);
   return route;
 }
 function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', hour, opening = false) {
@@ -151,7 +166,7 @@ function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', ho
   for (const route of paths) {
     const [auth, sol, usd, lp, fees] = route.extra;
     const path = route.input.equals(input) ? route :
-      { ...route, input, output, extra: [auth, usd, sol, lp, fees] };
+      route.token2022 ? {...route,input,output} : { ...route, input, output, extra: [auth, usd, sol, lp, fees] };
     const instruction = (minimum) => seats.swap(bid.player.publicKey, seat.seat, path, amount, minimum);
     let post;
     try {
@@ -163,8 +178,8 @@ function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', ho
     const received = Buffer.from(post.data).readBigUInt64LE(64) - before;
     // Price impact (including fees) is measured against this pool's pre-swap
     // reserve ratio, independently of slippage after preview.
-    const reserveIn = pool.data(path.extra[1]).readBigUInt64LE(64);
-    const reserveOut = pool.data(path.extra[2]).readBigUInt64LE(64);
+    const reserveIn = pool.data(path.extra[path.token2022 ? (path.aToB?0:1) : 1]).readBigUInt64LE(64);
+    const reserveOut = pool.data(path.extra[path.token2022 ? (path.aToB?1:0) : 2]).readBigUInt64LE(64);
     if (!reserveIn || !reserveOut || received * reserveIn * 100n < amount * reserveOut * 98n) continue;
     const minimum = received - received / 100n;
     if (received > 0n && (!best || received > best.received))
@@ -173,4 +188,26 @@ function quote(pool, bid, side, amount, to = side === 'SOL' ? 'USDC' : 'SOL', ho
   if (!best) throw Error('No executable route');
   return best;
 }
-module.exports = { mintFor, register, defaultDirectory, installMarket, routes, practiceRoute, quote };
+// Use a disposable fork of the funded seat to exercise a real owner withdrawal.
+// This must leave the original balances and season clock untouched for the sell test.
+function verifyRelease(pool, bid, seat, positions, end) {
+  const extended = positions.filter(p => tokenProgram(pool.vm, p.mint).equals(TOKEN_2022_PROGRAM_ID));
+  if (!extended.length) return;
+  pool.preview(() => {
+    pool.time(end);
+    const owner = bid.player.publicKey;
+    for (const {mint, units} of extended) {
+      const program = TOKEN_2022_PROGRAM_ID;
+      const dest = getAssociatedTokenAddressSync(mint, owner, false, program);
+      const balance = () => pool.vm.getAccount(String(dest)).exists
+        ? AccountLayout.decode(pool.data(dest)).amount : 0n;
+      const before = balance();
+      pool.send(bid.player, [
+        createAssociatedTokenAccountIdempotentInstruction(owner, dest, owner, mint, program),
+        seats.release(owner, seat, mint, dest, program),
+      ]);
+      if (!units || balance() !== before + units) throw Error('Unexpected release amount');
+    }
+  });
+}
+module.exports = { verifyRelease, tokenProgram, mintFor, register, defaultDirectory, installMarket, routes, practiceRoute, quote };

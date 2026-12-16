@@ -72,3 +72,22 @@ test('publish only complete, matching two-way routes by mint, never fall back on
   assert.throws(() => eligible(data,{asOf:'old',entries}), /Mismatched/);
   assert.throws(() => eligible(data,{asOf,entries:{...entries,mintSKR:null}}), /default/);
 });
+
+test('Token-2022 needs safe metadata and two direct Whirlpool routes', () => {
+  const { eligible } = require('./coins.cjs');
+  const venue = String(require('./seats.cjs').WHIRLPOOL);
+  const asOf = '2026-12-14T10:00:00Z';
+  const coins = [...core, 'SAFE', 'HOOK', 'FEE', 'UNKNOWN', 'ONEWAY'].map(symbol => ({ symbol, mint:symbol }));
+  const entries = Object.fromEntries(coins.map(({symbol}) => [symbol, {
+    base: symbol === 'USDC' ? 'SOL' : 'USDC', checkedAt:asOf,
+    buyPool:'p', sellPool:'q', buyVenue:venue, sellVenue:venue,
+    token2022: !core.includes(symbol), extensions:['MetadataPointer', 'TokenMetadata'],
+  }]));
+  entries.HOOK.extensions = ['TransferHook'];
+  entries.FEE.extensions = ['TransferFeeConfig'];
+  delete entries.UNKNOWN.extensions;
+  entries.ONEWAY.sellVenue = 'other';
+  const passed = eligible({asOf,coins,screening:{}},{asOf,entries}).coins;
+  assert.deepEqual(passed.map(c => c.symbol), [...core, 'SAFE']);
+  assert.equal(passed.at(-1).token2022, true);
+});

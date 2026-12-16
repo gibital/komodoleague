@@ -1,4 +1,13 @@
-# Komodo
+# Komodo League
+
+[Play the guided season](https://komodo-league-production.up.railway.app/demo) · [Run the web app locally](auction/README.md)
+
+Bid on one of 30 eggs, choose a portfolio and watch your Komodo grow over 720 simulated trading hours. Try Pumice with the suggested 50 SOL bid, save the starter mix, reveal the leverage vote and hatch. Activate a strategy, advance two weeks, then finish the season to inspect all three payouts and NFT receipts. No wallet or funds are required.
+
+The demo uses a CoinGecko market snapshot for coin selection and simulated prices for the accelerated season. The Anchor programs and Metaplex Core run in LiteSVM. All balances, awards and collectibles are temporary. The public demo is deployed from a staged package via the Railway CLI.
+
+## Earlier mobile prototype
+
 
 Work in progress for the CoinGecko Long Tail hackathon. The prototype uses CoinGecko mainnet market data for discovery and paper tournaments. Trades and balances are simulated; the devnet vault is not yet connected to the app. No real assets are used.
 

@@ -4,7 +4,7 @@ const local = require('node:module').createRequire(
   require('node:path').join(__dirname, '../tests/vault/package.json'),
 );
 const { Keypair, PublicKey } = local('@solana/web3.js');
-const { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } = local('@solana/spl-token');
+const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } = local('@solana/spl-token');
 const { buildSwap } = require('./jupiter.cjs');
 const { Pool } = require('./chain.cjs');
 const { routes, quote, defaultDirectory, installMarket } = require('./market.cjs');
@@ -92,6 +92,7 @@ test('Swap v2 /build direct route maps the source ATA to the seat and never forw
 test('direct Whirlpool layouts preserve direction, mint order and tick accounts', async () => {
   for (const v2 of [false, true])
     for (const kind of [17, 47])
+      for (const token2022 of kind === 47 ? [false, true] : [false])
       for (const aToB of [true, false]) {
         const { request, body, transport } = sample(random(), random(), v2);
         const ix = body.swapInstruction;
@@ -105,6 +106,11 @@ test('direct Whirlpool layouts preserve direction, mint order and tick accounts'
         const pool = random();
         body.routePlan[0].swapInfo.ammKey = pool.toString();
         const prefix = ix.accounts.slice(0, v2 ? 10 : 9);
+        const outProgram = token2022 ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
+        if (token2022) {
+          request.outputProgram = outProgram;
+          prefix[6].pubkey = String(outProgram);
+        }
         const src = getAssociatedTokenAddressSync(input, request.seat, true);
         const dst = seats.asset(request.seat, output);
         const [left, right, mintA, mintB] = aToB ? [src, dst, input, output] : [dst, src, output, input];
@@ -112,8 +118,8 @@ test('direct Whirlpool layouts preserve direction, mint order and tick accounts'
         const memo = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
         const tail = [
           seats.WHIRLPOOL,
-          TOKEN_PROGRAM_ID,
-          ...(kind === 47 ? [TOKEN_PROGRAM_ID, memo] : []),
+          aToB ? TOKEN_PROGRAM_ID : outProgram,
+          ...(kind === 47 ? [aToB ? outProgram : TOKEN_PROGRAM_ID, memo] : []),
           request.seat,
           pool,
           ...(kind === 47 ? [mintA, mintB] : []),
@@ -134,11 +140,13 @@ test('direct Whirlpool layouts preserve direction, mint order and tick accounts'
         const expected = seats.swap(
           request.signer,
           request.seat,
-          { input, output, kind, v2, aToB, venue: seats.WHIRLPOOL, pool, extra },
+          { input, output, kind, v2, token2022, aToB, venue: seats.WHIRLPOOL, pool, extra },
           request.amount,
           q.minimum,
         );
         assert.deepEqual(q.instruction, expected);
+        if (token2022)
+          await assert.rejects(buildSwap({...request, outputProgram: TOKEN_PROGRAM_ID}, {transport}), /Unsupported Jupiter route/);
         ix.accounts[prefix.length + (kind === 47 ? 8 : 4)].pubkey = String(random());
         await assert.rejects(buildSwap(request, { transport }), /Unsupported Jupiter route/);
       }

@@ -1,0 +1,23 @@
+FROM rust:1-bookworm AS prover
+WORKDIR /proof
+COPY auction/prover/Cargo.* ./
+COPY auction/prover/src ./src
+RUN cargo build --release --locked
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production PORT=8080
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY auction/package*.json ./auction/
+COPY tests/vault/package*.json ./tests/vault/
+COPY tools/winner-render/package*.json ./tools/winner-render/
+RUN npm ci --prefix auction --ignore-scripts --no-audit --no-fund && \
+    npm ci --prefix tests/vault --include=dev --ignore-scripts --no-audit --no-fund && \
+    npm ci --prefix tools/winner-render --ignore-scripts --no-audit --no-fund && \
+    npm install --prefix mobile --no-save --ignore-scripts --no-audit --no-fund three@0.166.1
+COPY --from=prover /proof/target/release/komodo-proof ./auction/prover/target/release/komodo-proof
+COPY . .
+RUN mkdir -p artifacts/auction-rooms && chown node:node artifacts/auction-rooms
+USER node
+EXPOSE 8080
+CMD ["node","auction/server.cjs"]

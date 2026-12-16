@@ -4,7 +4,7 @@ const local = require('node:module').createRequire(
   require('node:path').join(__dirname, '../tests/vault/package.json'),
 );
 const { PublicKey } = local('@solana/web3.js');
-const { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } = local('@solana/spl-token');
+const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } = local('@solana/spl-token');
 const seats = require('./seats.cjs');
 const { JUPITER, EVENT, ORCA, WHIRLPOOL } = seats;
 const routeTag = Buffer.from([229, 23, 203, 151, 122, 227, 173, 42]);
@@ -18,7 +18,9 @@ function units(s) {
   check(typeof s === 'string' && /^[1-9][0-9]{0,19}$/.test(s) && BigInt(s) <= max);
   return BigInt(s);
 }
-function decode(build, { seat, input, output, amount }) {
+function decode(build, { seat, input, output, amount, inputProgram = TOKEN_PROGRAM_ID, outputProgram = TOKEN_PROGRAM_ID }) {
+  const token2022 = [inputProgram, outputProgram].some(p => p.equals(TOKEN_2022_PROGRAM_ID));
+  check([inputProgram, outputProgram].every(p => p.equals(TOKEN_PROGRAM_ID) || p.equals(TOKEN_2022_PROGRAM_ID)));
   const ix = build.swapInstruction;
   check(
     ix?.programId === JUPITER.toString() &&
@@ -35,7 +37,7 @@ function decode(build, { seat, input, output, amount }) {
   check(bytes.length >= 35 && bytes.readUInt32LE(start) === 1);
   let at = start + 4;
   const kind = bytes[at++];
-  check([3, 17, 47].includes(kind));
+  check([3, 17, 47].includes(kind) && (!token2022 || kind === 47));
   const direction = kind === 3 ? 0 : bytes[at++];
   check(direction === 0 || direction === 1);
   const aToB = Boolean(direction);
@@ -88,16 +90,16 @@ function decode(build, { seat, input, output, amount }) {
     return new PublicKey(a.pubkey);
   });
   check(ix.accounts[v2 ? 0 : 1]?.isSigner);
-  const source = getAssociatedTokenAddressSync(input, seat, true);
+  const source = getAssociatedTokenAddressSync(input, seat, true, inputProgram);
   const destination = seats.asset(seat, output);
-  const destATA = getAssociatedTokenAddressSync(output, seat, true);
+  const destATA = getAssociatedTokenAddressSync(output, seat, true, outputProgram);
   const dest = keys[v2 ? 2 : 3],
     optional = keys[v2 ? 7 : 4];
   check(dest.equals(destination) || (dest.equals(destATA) && optional.equals(destination)));
   check(optional.equals(JUPITER) || optional.equals(destination));
   const prefix = v2
-    ? [seat, source, dest, input, output, TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, optional, EVENT, JUPITER]
-    : [TOKEN_PROGRAM_ID, seat, source, dest, optional, output, JUPITER, EVENT, JUPITER];
+    ? [seat, source, dest, input, output, inputProgram, outputProgram, optional, EVENT, JUPITER]
+    : [TOKEN_PROGRAM_ID, seat, source, dest, optional, output, token2022 ? TOKEN_2022_PROGRAM_ID : JUPITER, EVENT, JUPITER];
   check(prefix.every((k, i) => k.equals(keys[i])));
   const accounts = keys.slice(prefix.length);
   const pool = new PublicKey(info.ammKey);
@@ -114,8 +116,8 @@ function decode(build, { seat, input, output, amount }) {
         ? [venue, TOKEN_PROGRAM_ID, seat, pool, left, null, right, null, null, null, null, null]
         : [
             venue,
-            TOKEN_PROGRAM_ID,
-            TOKEN_PROGRAM_ID,
+            aToB ? inputProgram : outputProgram,
+            aToB ? outputProgram : inputProgram,
             memo,
             seat,
             pool,
@@ -142,7 +144,7 @@ function decode(build, { seat, input, output, amount }) {
   );
   if (kind === 47) extra.push(memo);
   return {
-    route: { input, output, pool, venue, extra, kind, v2, aToB },
+    route: { input, output, pool, venue, extra, kind, v2, aToB, token2022 },
     received,
     minimum: minimum > received - received / 100n ? minimum : received - received / 100n,
   };

@@ -32,7 +32,7 @@ async function loadRigs(name, current, room) {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.material.normalScale.setScalar(.78);
     mesh.material.metalness = 0;
-    mesh.material.map.anisotropy = 4;
+    if (mesh.material.map) mesh.material.map.anisotropy = 4;
     const mixer = new T.AnimationMixer(scene);
     const actions = animations.map(clip => mixer.clipAction(clip));
     rigs.push({scene,mesh,mixer,actions,animations});

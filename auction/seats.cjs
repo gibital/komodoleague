@@ -3,7 +3,7 @@ const { createHash } = require('node:crypto');
 const { join } = require('node:path');
 const local = require('node:module').createRequire(join(__dirname, '../tests/vault/package.json'));
 const { PublicKey, SystemProgram, TransactionInstruction } = local('@solana/web3.js');
-const { TOKEN_PROGRAM_ID, NATIVE_MINT, AccountLayout } = local('@solana/spl-token');
+const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, NATIVE_MINT, AccountLayout } = local('@solana/spl-token');
 const { vaultProgramFile } = require('../tests/vault/program-file.cjs');
 const fixture = require('../tests/vault/fixtures/devnet-mints.json');
 const VAULT = new PublicKey('8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS');
@@ -126,12 +126,12 @@ function verify(pool, bid, player, id, expected) {
   }
   return state;
 }
-function select(owner, seat, mint) {
+function select(owner, seat, mint, program = TOKEN_PROGRAM_ID) {
   return ix('select_asset', [meta(owner, true, true), meta(seat, true), meta(mint),
-    meta(asset(seat, mint), true), meta(TOKEN_PROGRAM_ID), meta(SystemProgram.programId)]);
+    meta(asset(seat, mint), true), meta(program), meta(SystemProgram.programId)]);
 }
-function remove(owner, seat, mint) {
-  return ix('remove_asset', select(owner, seat, mint).keys);
+function remove(owner, seat, mint, program) {
+  return ix('remove_asset', select(owner, seat, mint, program).keys);
 }
 function weights(owner, seat, values) {
   const buf = Buffer.alloc(4 + values.length * 2);
@@ -139,13 +139,13 @@ function weights(owner, seat, values) {
   values.forEach((n, i) => buf.writeUInt16LE(n, 4 + i * 2));
   return ix('set_weights', [meta(owner, false, true), meta(seat, true)], buf);
 }
-function release(owner, seat, mint, destination) {
+function release(owner, seat, mint, destination, program = TOKEN_PROGRAM_ID) {
   return ix('release', [
     meta(owner, true, true),
     meta(seat),
     meta(mint),
     meta(asset(seat, mint), true),
-    meta(TOKEN_PROGRAM_ID),
+    meta(program),
     destination ? meta(destination, true) : meta(VAULT),
   ]);
 }
@@ -170,6 +170,7 @@ function swap(signer, seat, route, amount, minimum, generation = 0n) {
       meta(pool, kind !== 3),
       meta(TOKEN_PROGRAM_ID),
       ...extra.map((k, i) => meta(k, kind === 3 ? i > 0 : i < 5 || (kind === 47 && i === 5))),
+      ...(route.token2022 ? [meta(TOKEN_2022_PROGRAM_ID)] : []),
     ],
     u64(amount),
     u64(minimum),

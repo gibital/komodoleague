@@ -2,6 +2,7 @@
 // Freeze one list per room so new listings never change an existing season.
 const { readFileSync, writeFileSync, mkdirSync, renameSync } = require('node:fs');
 const { join } = require('node:path');
+const { metadataOnly } = require('./token-policy.cjs');
 const { address } = require('@solana/kit');
 const file = join(__dirname, '../artifacts/auction-coins.json');
 const { seatLimit } = require('./public/weights.mjs');
@@ -17,7 +18,13 @@ function eligible(data, report) {
     if (!r || r.reason || !['SOL','USDC'].includes(r.base) || r.base === c.symbol ||
         !r.buyPool || !r.sellPool || !r.buyVenue || !r.sellVenue ||
         !(Date.parse(r.checkedAt) >= Date.parse(data.asOf))) continue;
-    coins.push({...c, route: {base: r.base, checkedAt: r.checkedAt}});
+    if (c.token2022 && !r.token2022) continue;
+    if (r.token2022) {
+      const whirlpool = String(require('./seats.cjs').WHIRLPOOL);
+      if (!metadataOnly(r.extensions) || core.includes(c.symbol) ||
+          r.buyVenue !== whirlpool || r.sellVenue !== whirlpool) continue;
+    }
+    coins.push({...c, ...(r.token2022 ? {token2022:true, extensions:r.extensions} : {}), route: {base: r.base, checkedAt: r.checkedAt}});
   }
   if (!core.every((symbol, i) => coins[i]?.symbol === symbol))
     throw Error('Missing two-way route for a default asset. Keeping previous snapshot.');
@@ -33,7 +40,7 @@ function catalog() {
   try {
     const data = JSON.parse(readFileSync(published, 'utf8'));
     if (!data.routes || !core.every((s,i) => data.coins[i]?.symbol === s) ||
-        !data.coins.every(c => c.route?.base && c.route?.checkedAt)) throw Error('Invalid season snapshot');
+        !data.coins.every(c => c.route?.base && c.route?.checkedAt && (!c.token2022 || metadataOnly(c.extensions)))) throw Error('Invalid season snapshot');
     return data;
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;

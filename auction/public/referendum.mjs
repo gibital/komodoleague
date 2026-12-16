@@ -30,8 +30,8 @@ export function renderVote(state, seat, submit) {
       ? count + ' of ' + state.league.board.length + ' eggs voted · Lower median'
       : 'No votes cast · Default cap';
     $('vote-ending').textContent = state.league.preparing
-      ? 'You can still adjust your coins until hatch. This rehearsal uses spot trading only.'
-      : 'Spot trading only in this rehearsal.';
+      ? 'You can still adjust your coins until hatch. This cap applies to simulated perpetuals.'
+      : 'Maximum leverage for simulated perpetuals.';
     return;
   }
   $('vote-rules').textContent = rules;

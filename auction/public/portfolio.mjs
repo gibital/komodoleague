@@ -19,15 +19,17 @@ export function showPortfolio(state, seat, save) {
   const { minimum, maximum } = limits(seat.initial, state.catalog.limit);
   const budget = Number(BigInt(seat.initial) * opening / unit) / 1e6;
   const saved = seat.allocations;
+  const savedMarkets = seat.perpMarkets ?? ['SOL'];
   const prior = drafts.get(seat.vault);
   const draft = prior?.revision === seat.revision ? prior : {
-    revision: seat.revision, inputs: new Map(saved), locks: new Set(), undo: [], redo: [],
+    revision: seat.revision, perpMarkets: savedMarkets, inputs: new Map(saved), locks: new Set(), undo: [], redo: [],
     dollars: false, stable: 'Any', low: '', high: '', filter: 'All', search: '', sort: asOf ? 'cap' : 'name', direction: asOf ? -1 : 1,
   };
   drafts.set(seat.vault, draft);
   host.innerHTML = `
     <section id="market-browser">
       <div class="flex plan-header"><h3>Explore markets</h3><small id="matches" aria-live="polite"></small></div>
+      ${state.guided ? '<button class="inline" id="starter-mix">Save starter mix · 50% SOL / 30% USDC / 20% SKR</button>' : ''}
       <div class="picker-tools">
         <label class="market-search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -75,6 +77,11 @@ export function showPortfolio(state, seat, save) {
         </div>
         <div id="weights"></div>
         <p id="summary"></p>
+        <div class="perp-picks">
+          <strong>${state.guided ? "Simulated perpetual" : "Jupiter Perps"}</strong>
+          <div class="market-tabs" role="group" aria-label="Perpetual markets" id="perp-markets"></div>
+          <small>Choose markets for this seat before hatch. No opening allocation. Positions use free USDC.</small>
+        </div>
         <details id="profile"><summary class="profile"></summary><p id="profile-note"></p></details>
         <div class="flex plan-header"><select id="copy-seat" aria-label="Copy saved portfolio"><option value="">Copy saved portfolio…</option></select>
           <button id="revert" class="inline" hidden>Reset</button></div>
@@ -92,7 +99,7 @@ export function showPortfolio(state, seat, save) {
     update();
   };
   const entries = () => [...draft.inputs];
-  const snapshot = () => ({ inputs: new Map(draft.inputs), locks: new Set(draft.locks) });
+  const snapshot = () => ({ perpMarkets: draft.perpMarkets, inputs: new Map(draft.inputs), locks: new Set(draft.locks) });
   function checkpoint() {
     draft.undo.push(snapshot());
     if (draft.undo.length > 60) draft.undo.shift();
@@ -108,18 +115,33 @@ export function showPortfolio(state, seat, save) {
   $('undo').onclick = () => restore(draft.undo,draft.redo);
   $('redo').onclick = () => restore(draft.redo,draft.undo);
   $('currency').onclick = () => { draft.dollars = !draft.dollars; rows(); };
-  function apply(next, reset = false) {
+  const marketsAvailable = state.guided ? ['SOL'] : ['SOL','BTC','ETH'];
+  for (const symbol of marketsAvailable) {
+    const button=item('button',symbol);
+    button.onclick=()=>{
+      checkpoint();
+      draft.perpMarkets=marketsAvailable.filter(m=>m===symbol?!draft.perpMarkets.includes(m):draft.perpMarkets.includes(m));
+      update();
+    };
+    $('perp-markets').append(button);
+  }
+  function apply(next, reset = false, contracts) {
     if (!next) {
       $('plan-status').textContent = 'Unpin a weight to make room for this change.';
       return;
     }
     checkpoint();
     draft.inputs = new Map(next);
+    if(contracts) draft.perpMarkets=contracts;
     if (reset) draft.locks.clear();
     rows();
     browse();
   }
-  $('revert').onclick = () => apply(saved,true);
+  if ($('starter-mix')) $('starter-mix').onclick = () => {
+    apply([['SOL',5000],['USDC',3000],['SKR',2000]],true);
+    if (!$('save-plan').disabled) $('save-plan').click();
+  };
+  $('revert').onclick = () => apply(saved,true,savedMarkets);
   $('equal').onclick = () => apply(distribute(entries().map(([s,w]) => [s,draft.locks.has(s) ? w : 1]),minimum,draft.locks));
   $('cap-weight').onclick = () => apply(distribute(entries().map(([s,w]) =>
     [s,draft.locks.has(s) ? w : bySymbol.get(s).cap]),minimum,draft.locks));
@@ -135,14 +157,15 @@ export function showPortfolio(state, seat, save) {
       $('plan-status').textContent = 'That list exceeds this seat’s coin limit.';
       return;
     }
-    apply(distribute(other.allocations, minimum),true);
+    apply(distribute(other.allocations, minimum),true,other.perpMarkets ?? ['SOL']);
   };
   const fields = new Map();
   const inputValue = w => draft.dollars ? (budget * w / 10000).toFixed(2) : percent(w);
   function update() {
     const targets = entries();
     const total = targets.reduce((n,[,w]) => n + w,0);
-    const dirty = JSON.stringify(targets) !== JSON.stringify(saved);
+    for (const button of $('perp-markets').children)button.setAttribute('aria-pressed',String(draft.perpMarkets.includes(button.textContent)));
+    const dirty = JSON.stringify(targets) !== JSON.stringify(saved) || draft.perpMarkets.join()!==savedMarkets.join();
     const invalid = targets.some(([,w]) => !Number.isInteger(w) || w < minimum);
     const mix = host.querySelector('.mix');
     mix.replaceChildren();
@@ -188,6 +211,7 @@ export function showPortfolio(state, seat, save) {
     $('plan-status').textContent = invalid || total !== 10000 ? 'Check allocations.' :
       dirty ? 'Unsaved changes. Save before hatching.' :
       seat.revision ? 'Saved. You can edit until hatching.' : 'Default split. Edit to customize this egg.';
+    $('builder').dataset.dirty=String(dirty);
     $('save-plan').disabled = !dirty || invalid || total !== 10000;
     $('revert').hidden = !dirty && !draft.locks.size;
     $('undo').disabled = !draft.undo.length;
@@ -195,7 +219,7 @@ export function showPortfolio(state, seat, save) {
     $('currency').textContent = draft.dollars ? 'Use %' : 'Use $';
     $('cap-weight').disabled = targets.some(([s])=>!(bySymbol.get(s).cap > 0));
   }
-  $('save-plan').onclick = () => save({ id: seat.id, revision: seat.revision, allocations: entries() });
+  $('save-plan').onclick = () => save({ id: seat.id, revision: seat.revision, allocations: entries(), perpMarkets:draft.perpMarkets });
   function blocked(s) {
     if (required.includes(s)) return s + ' is required';
     if (draft.locks.has(s)) return 'Unpin ' + s + ' first';

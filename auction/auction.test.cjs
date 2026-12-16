@@ -203,6 +203,7 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   for (const file of [
     '/portraits/pumice-adult.webp?room=' + A.room,
     '/models/pumice.js?room=' + A.room,
+    '/models/pumice.glb?room=' + A.room,
     '/models/league.mjs?room=' + A.room,
     '/review/',
     '/review/catalog.js',
@@ -222,6 +223,8 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
     '/clearing/understory.webp',
     '/clearing/soil.webp',
     '/style.css',
+    '/league.css',
+    '/desk.mjs',
     '/app.js',
     '/seal.mjs',
     '/egg-profiles.mjs',
@@ -282,6 +285,10 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   assert.equal((await fetch(origin + '/portraits/pumice-hatchling.webp?room=' + A.room)).status, 404);
   t0 += 60;
   if ((await a('state')).models) {
+    const herd = await fetch(origin + '/models/pumice.glb?room=' + A.room);
+    assert.equal(herd.headers.get('content-type'), 'model/gltf-binary');
+    assert.equal(Buffer.from(await herd.arrayBuffer()).subarray(0,4).toString(), 'glTF');
+    assert.equal((await fetch(origin + '/models/mosaic.glb?room=' + A.room)).status, 404);
     for (const file of ['league.mjs', 'pumice.js']) {
       const response = await fetch(origin + '/models/' + file + '?room=' + A.room);
       assert.equal(response.status, 200);

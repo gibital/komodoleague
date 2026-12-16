@@ -1,3 +1,4 @@
+const trading = require('./trading.cjs');
 const seats = require('./seats.cjs');
 const referendum = require('./referendum.cjs');
 const { mark, scale } = require('./prices.cjs');
@@ -8,7 +9,7 @@ const LIMIT = 720;
 function valueAt(bid, state, hour) {
   const symbols = bid.symbols ?? ['SOL', 'USDC'];
   return state.positions.reduce((sum, p, i) =>
-    sum + p.units * mark(hour, symbols[i]) * (UNIT / scale(symbols[i])), 0n);
+    sum + p.units * mark(hour, symbols[i]) * (UNIT / scale(symbols[i])), trading.adjustment(bid, hour) * UNIT);
 }
 function seasonHour(room, time) {
   return room.podium
@@ -34,7 +35,26 @@ function beforeSwap(room, bid, time) {
   observe(room, bid.id, seasonHour(room, time), state);
 }
 
+// Walk hours first, then seats in award order. A jump and ordinary polling
+// therefore hit the same pool reserves, triggers and hourly growth marks.
+function advanceTrades(room, time) {
+  const hour = seasonHour(room, time);
+  const active = [...room.winners.values()].filter(b => b.position || b.rules?.length);
+  if (!active.length) return;
+  for (let h = room.tradeHour + 1; h <= hour; h++) {
+    room.pool.time(room.chainTime(room.tradingStart + h * room.daySeconds / 24));
+    for (const bid of active) {
+      if (!bid.position && !bid.rules?.length) continue;
+      trading.settleHour(room, bid, h);
+      const state = seats.inspect(room.pool, room.pool.address(bid.player, bid.id));
+      observe(room, bid.id, h, state);
+    }
+    room.tradeHour = h;
+  }
+}
+
 function standings(room, time) {
+  if (room.finalLeague) return room.finalLeague;
   const hour = seasonHour(room, time);
   const rate = mark(hour);
   const rows = [];
@@ -66,4 +86,4 @@ function standings(room, time) {
     preparing: time < room.tradingStart && !room.podium, daySeconds: room.daySeconds };
 }
 
-module.exports = { standings, beforeSwap, mark, seasonHour };
+module.exports = { advanceTrades, standings, beforeSwap, mark, seasonHour };

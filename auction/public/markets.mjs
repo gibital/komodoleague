@@ -255,6 +255,7 @@ export function markets(catalog, draft, toggle, blocked) {
       const name = item('button',c.symbol,'market-name');
       name.append(item('small',c.name));
       name.title = 'Inspect ' + c.name;
+      if (c.token2022) name.insertBefore(item('span','Token-2022','stable-tag'),name.firstElementChild);
       if (isStable(c)) name.insertBefore(item('span','Stable','stable-tag'),name.firstElementChild);
       name.onclick = () => research(c);
       cell(name);

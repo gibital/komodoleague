@@ -8,6 +8,7 @@ const local = require('node:module').createRequire(join(__dirname, '../tests/vau
 const { PublicKey } = local('@solana/web3.js');
 const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, unpackMint, getExtensionTypes, ExtensionType } = local('@solana/spl-token');
 const seats = require('./seats.cjs');
+const {metadataOnly} = require('./token-policy.cjs');
 const { buildSwap } = require('./jupiter.cjs');
 const file = join(__dirname, '../artifacts/auction-coins.json');
 const dest = join(__dirname, '../artifacts/auction-routes.json');
@@ -79,21 +80,23 @@ async function scan() {
   const seed = randomBytes(32);
   const {seat} = seats.addresses({toBuffer:()=>seed});
   const config = { transport:pacedFetch(), apiKey:process.env.JUPITER_API_KEY, maxAccounts:14, impactLimit:0.01 };
+  const program = coin => data.get(coin.mint).classic ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID;
   const build = (a,b,amount) => buildSwap({seat,signer:seat,input:new PublicKey(a.mint),
-    output:new PublicKey(b.mint),amount},config);
+    output:new PublicKey(b.mint),inputProgram:program(a),outputProgram:program(b),amount},config);
   let entries = {}, started = Date.now();
   try {
     const prior = JSON.parse(readFileSync(dest+'.pending','utf8'));
-    if (prior.asOf === asOf && Date.now() - prior.started < 3600000) {
+    if (prior.version === 2 && prior.asOf === asOf && Date.now() - prior.started < 3600000) {
       entries = prior.entries;
       started = prior.started;
     }
   } catch (err) { if (err.code !== 'ENOENT') throw err; }
   for (const c of coins) {
     const metadata = data.get(c.mint);
-    if (!metadata?.classic) entries[c.mint] = {reason:metadata ? 'Token-2022' : 'Unknown mint', extensions:metadata?.extensions};
+    if (!metadata || (!metadata.classic && !metadataOnly(metadata.extensions)))
+      entries[c.mint] = {reason:metadata ? 'Unsupported Token-2022 extension' : 'Unknown mint', extensions:metadata?.extensions};
   }
-  const report = {asOf,started,entries};
+  const report = {asOf,started,entries,version:2};
   function checkpoint() {
     writeFileSync(dest+'.tmp', JSON.stringify(report));
     renameSync(dest+'.tmp',dest+'.pending');
@@ -111,7 +114,9 @@ async function scan() {
       if (base.mint === c.mint) continue;
       const amount = base === native ? BigInt(Math.round(1e12 / native.price)) : 1000000000n;
       try {
-        entries[c.mint] = await roundTrip(base,c,amount,build);
+        const route = await roundTrip(base,c,amount,build);
+        const metadata = data.get(c.mint);
+        entries[c.mint] = metadata.classic ? route : {...route,token2022:true,extensions:metadata.extensions};
         break;
       } catch (err) {
         if (!expected.has(err.message)) {

@@ -702,26 +702,6 @@ input {
     font-size: 0.86rem;
   }
 }
-#podium {
-  margin-top: 24px;
-  padding: 24px;
-  background: #e8eddf;
-  border-radius: 14px;
-}
-#podium h2 {
-  font-size: 38px;
-}
-#podium p {
-  max-width: 70ch;
-  color: var(--muted);
-}
-#podium .row {
-  padding: 10px 0;
-  border-top: 1px solid var(--rule);
-  font-variant-numeric: tabular-nums;
-  flex-wrap: wrap;
-  gap: 5px;
-}
 .sandbox .tools {
   flex-wrap: wrap;
   column-gap: 18px;

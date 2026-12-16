@@ -7,16 +7,22 @@ import { randomBytes } from 'node:crypto';
 const rpc = createSolanaRpc('https://api.devnet.solana.com');
 if ((await rpc.getGenesisHash().send()) !== 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG')
   throw Error('Devnet required');
-const { context, value } = await rpc
-  .getAccountInfo(address(String(seats.JUPITER)), {
-    commitment: 'confirmed',
-    encoding: 'base64',
-    dataSlice: { offset: 0, length: 0 },
-  })
-  .send();
-const executable =
-  value?.executable === true && value.owner === 'BPFLoaderUpgradeab1e11111111111111111111111';
-console.log('Devnet slot', String(context.slot), '· Jupiter v6 executable under loader v3', executable);
+const programs = [
+  ['Jupiter v6', String(seats.JUPITER)],
+  ['Jupiter Perps', 'PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu'],
+  ['Orca Whirlpool', String(seats.WHIRLPOOL)],
+];
+const { context, value } = await rpc.getMultipleAccounts(programs.map(([,id]) => address(id)), {
+  commitment: 'confirmed',
+  encoding: 'base64',
+  dataSlice: { offset: 0, length: 0 },
+}).send();
+const available = value.map((account, i) => {
+  const ready = account?.executable === true && account.owner === 'BPFLoaderUpgradeab1e11111111111111111111111';
+  console.log('Devnet slot', String(context.slot), '·', programs[i][0], 'executable under loader v3', ready);
+  return ready;
+});
+const [executable] = available;
 const seed = randomBytes(32);
 const { seat } = seats.addresses({ toBuffer: () => seed });
 let supported = false;
@@ -34,4 +40,4 @@ console.log(
     ? 'Candidate only. Verify the route and simulate on devnet before use.'
     : 'Public execution unavailable. Use the local rehearsal.',
 );
-if (!executable || !supported) process.exitCode = 1;
+if (!available.every(Boolean) || !supported) process.exitCode = 1;

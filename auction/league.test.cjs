@@ -267,3 +267,30 @@ test('rebalancing drafts keeps custom proportions and respects the floor without
     [['SOL', 4933], ['USDC', 2467], ['SKR', 100], ['JUP', 2500]]);
   assert.deepEqual(rebalance(portfolio.slice(0,2), 100), [['SOL', 6667], ['USDC', 3333]]);
 });
+
+test('save rehearses Token-2022 withdrawal before committing a portfolio', {
+  skip: !require('node:fs').existsSync(require('node:path').join(__dirname,'../artifacts/jupiter/whirlpool.so'))
+}, () => {
+  let now = 1800000000;
+  const room = new Room({clock:()=>now, bots:false});
+  const handle = (action,body) => room.handle('a', action, body);
+  const coin = {symbol:'TEST22', token2022:true, extensions:[], route:{base:'USDC'}};
+  room.catalog.coins = [...room.catalog.coins, coin];
+  handle('join');
+  bid(room,'a',0,35);
+  now = room.close;
+  const before = handle('practice').mine[0];
+  const plan = {id:0,revision:0,allocations:[['SOL',4000],['USDC',3000],['TEST22',3000]]};
+  const market = require('./market.cjs');
+  const release = market.verifyRelease;
+  try {
+    market.verifyRelease = () => {throw Error('blocked withdrawal')};
+    assert.throws(() => handle('portfolio',plan), /withdrawal/);
+    assert.deepEqual(handle('state').mine[0].allocations,before.allocations);
+  } finally {
+    market.verifyRelease = release;
+  }
+  assert.deepEqual(handle('portfolio',plan).mine[0].allocations,plan.allocations);
+  now=room.tradingStart;
+  assert.equal(handle('state').mine[0].canTrade,true);
+});

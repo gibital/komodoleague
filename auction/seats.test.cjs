@@ -273,3 +273,58 @@ test('a seat accepts 30 coins including both required mints and rejects a 31st',
   assert.deepEqual(state(0).weights, values);
   assert.equal(state(0).positions.length, 30);
 });
+
+test('metadata-only Token-2022 selection, Whirlpool buys and sells, and owner release', {
+  skip: !directory || !require('node:fs').existsSync(require('node:path').join(directory,'whirlpool.so'))
+},()=>{
+  const {TOKEN_2022_PROGRAM_ID:program,ExtensionType}=local('@solana/spl-token');
+  const market=require('./market.cjs');
+  const {p,owner,rival,state,wins}=fixture();
+  installMarket(p.vm,directory);
+  const {seat,start,end}=state(0);
+  const symbol='TEST22';
+  const mint=market.register(p.vm,symbol,true);
+  const asset=seats.asset(seat,mint);
+  const select=()=>p.send(owner,[seats.select(owner.publicKey,seat,mint,program)]);
+  const extension=(id,len)=>{
+    const data=Buffer.alloc(170+len);p.data(mint).copy(data,0,0,82);
+    data[165]=1;data.writeUInt16LE(id,166);data.writeUInt16LE(len,168);
+    p.vm.setAccount({address:String(mint),programAddress:String(program),data,space:BigInt(data.length),
+      lamports:p.vm.minimumBalanceForRentExemption(BigInt(data.length)),executable:false});
+  };
+  for(const [id,len] of [[ExtensionType.TransferFeeConfig,108],[ExtensionType.PermanentDelegate,32],[ExtensionType.TransferHook,64],[500,1]]){
+    extension(id,len);
+    assert.throws(select);
+    assert.equal(p.vm.getAccount(String(asset)).exists,false);
+  }
+  extension(ExtensionType.MetadataPointer,64);
+  assert.throws(()=>p.send(owner,[seats.select(owner.publicKey,seat,mint,TOKEN_PROGRAM_ID)]));
+  select();
+  assert.equal(p.vm.getAccount(String(asset)).programAddress,String(program));
+  p.send(owner,[seats.remove(owner.publicKey,seat,mint,program)]);
+  select();
+  p.send(owner,[seats.weights(owner.publicKey,seat,[5000,2500,2500])]);
+  p.time(start);
+  const buy=market.quote(p,wins[0],'SOL',100000000n,symbol,0);
+  assert.ok(buy.instruction.keys.at(-1).pubkey.equals(program));
+  assert.throws(()=>p.send(owner,[{...buy.instruction,keys:buy.instruction.keys.slice(0,-1)}]));
+  p.send(owner,[buy.instruction]);
+  assert.equal(state(0).positions[2].units,buy.received);
+  const sell=market.quote(p,wins[0],symbol,buy.received/2n,'SOL',0);
+  p.send(owner,[sell.instruction]);
+  const remaining=state(0).positions[2].units;
+  assert.equal(remaining,buy.received-buy.received/2n);
+  const dest=Keypair.generate().publicKey;
+  const init=who=>{
+    const data=Buffer.from(p.data(asset));who.publicKey.toBuffer().copy(data,32);data.writeBigUInt64LE(0n,64);
+    p.vm.setAccount({address:String(dest),programAddress:String(program),data,space:165n,
+      lamports:p.vm.minimumBalanceForRentExemption(165n),executable:false});
+  };
+  const release=()=>p.send(owner,[seats.release(owner.publicKey,seat,mint,dest,program)]);
+  init(owner);assert.throws(release);
+  p.time(end);
+  init(rival);assert.throws(release);
+  init(owner);release();
+  assert.equal(AccountLayout.decode(p.data(dest)).amount,remaining);
+  assert.equal(p.vm.getAccount(String(asset)).exists,false);
+});

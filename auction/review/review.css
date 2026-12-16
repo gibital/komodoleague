@@ -532,3 +532,15 @@ body:has(dialog[open]) {
   border-color: var(--paper);
   color: var(--ink);
 }
+
+/* Keep the native menu and keyboard behavior across the art and rig controls. */
+.buttons select, .rig .rig-playback select {
+  appearance: none;
+  padding-right: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-size: 6px 6px;
+  background-position: right 18px center, right 12px center;
+  background-repeat: no-repeat;
+}
+.rig select { color-scheme: dark; }

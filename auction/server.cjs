@@ -3,6 +3,7 @@ const { readFileSync, readdirSync, existsSync, createReadStream } = require('nod
 const { join, extname } = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
 const { createX, callback } = require('./x.cjs');
+const trophies = require('./trophies.cjs');
 const { Pool } = require('./chain.cjs');
 const { dailyPrize } = require('./mpc/index.cjs');
 const market = require('./market.cjs');
@@ -24,7 +25,9 @@ const eggs = order.map((num, id) => {
   return { id, name: name[0].toUpperCase() + name.slice(1), image: '/art/' + file };
 });
 const { Identity, Invalid, check } = require('./identity.cjs');
-const { standings, beforeSwap, seasonHour, mark } = require('./standings.cjs');
+const trading = require('./trading.cjs');
+const perps = require('./perps.cjs');
+const { advanceTrades, standings, beforeSwap, seasonHour, mark } = require('./standings.cjs');
 const { catalog: coinCatalog } = require('./coins.cjs');
 const portfolio = require('./portfolio.cjs');
 const referendum = require('./referendum.cjs');
@@ -40,12 +43,14 @@ const funded = 25000; // Disposable practice balance, in tenths. No per-bid coll
 class Room {
   constructor({
     bots = true,
+    guided = false,
     seconds = 900,
     clock = now,
     draw,
     marketDir = market.defaultDirectory(),
   } = {}) {
     this.id = token();
+    this.guided = guided;
     this.bots = bots;
     this.clock = clock;
     this.start = clock();
@@ -59,6 +64,8 @@ class Room {
     this.pool = new Pool(this.chainTime(this.close), this.chainTime(this.close) + 3600, this.start);
     this.market = Boolean(marketDir);
     if (this.market) market.installMarket(this.pool.vm, marketDir);
+    if (this.market && !this.pool.vm.getAccount(String(seats.WHIRLPOOL)).executable)
+      this.catalog.coins = this.catalog.coins.filter(coin => !coin.token2022);
     this.identity = new Identity();
     this.winners = new Map();
     this.observations = new Map();
@@ -73,17 +80,40 @@ class Room {
     return this.start + Math.floor(((t - this.start) * DAY) / this.daySeconds);
   }
   progress(time) {
-    if (this.podium) return;
+    if (this.finalLeague) return;
     referendum.finalize(this, time);
     if (!this.started && time >= this.tradingStart) {
       this.pool.time(this.chainTime(this.tradingStart));
       portfolio.openPositions(this);
       this.started = true;
     }
+    if (this.started) advanceTrades(this, time);
     this.pool.time(this.chainTime(time));
+    if (time >= this.end && !this.podium) {
+      const league = standings(this, time);
+      const ranked = trophies.qualifiers(this, league.board);
+      if (ranked.length >= 3) {
+        this.award(ranked, this.chainTime(time));
+        this.issueTrophies();
+      } else {
+        this.awardNotice = 'Three distinct winning wallets are required. No prizes or NFTs were issued.';
+      }
+      this.finalLeague = league;
+    }
+  }
+  issueTrophies() {
+    if (!this.podium || this.podium.some(row => row.nft)) throw Error('Invalid trophy request');
+    try {
+      this.podium = trophies.mintPodium(this);
+      delete this.awardNotice;
+    } catch (error) {
+      console.error('Local trophy mint failed:', error.message);
+      this.awardNotice = 'Prizes paid. Local NFT minting failed. Install the verified Core fixture and retry.';
+    }
   }
   sync() {
-    const time = this.clock() + this.offset;
+    // The guided tour moves only on explicit actions. Wallet sessions still use wall time.
+    const time = (this.guided ? this.start : this.clock()) + this.offset;
     if (this.results) {
       this.progress(time);
       return time;
@@ -192,16 +222,24 @@ class Room {
       throw Error('Invalid final standings');
     this.pool.time(chainTime);
     const top = standings.slice(0, 3);
-    this.pool.payout(top.map((row) => row.owner));
-    Object.assign(this.economics, this.pool.economics());
-    this.podium = top.map(({ rank, owner }, i) => ({
-      rank,
-      owner,
-      lamports: this.economics.prizeUnits * [17500000, 6250000, 1250000][i],
-    }));
+    const paid = this.pool.atomic(() => {
+      const before = top.map(row => this.pool.vm.getBalance(row.owner));
+      const payout = this.pool.payout(top.map(row => row.owner));
+      const economics = this.pool.economics();
+      if (!economics.paid) throw Error('Unconfirmed prize transfer');
+      const podium = top.map((row, i) => {
+        const lamports = Number(this.pool.vm.getBalance(row.owner) - before[i]);
+        if (lamports !== economics.prizeUnits * [17500000,6250000,1250000][i])
+          throw Error('Incorrect prize transfer');
+        return { ...row, lamports, payout, name: eggs[row.id]?.name, bidder: this.results[row.id]?.winner };
+      });
+      return { economics, podium };
+    });
+    Object.assign(this.economics, paid.economics);
+    this.podium = paid.podium;
     return this.podium;
   }
-  handle(session, action, body = {}, origin = 'http://localhost') {
+  handle(session, action, body = {}, origin = 'http://localhost', quoteTransport) {
     let time = this.sync();
     const now = this.clock();
     const auth = this.identity;
@@ -257,6 +295,8 @@ class Room {
       rivalStats: this.rivalStats,
       economics: this.economics,
       podium: this.podium,
+      guided: this.guided,
+      awardNotice: this.awardNotice,
       exampleNote: this.exampleNote,
       phase: 'closed',
       identity,
@@ -279,14 +319,25 @@ class Room {
     }
     const player = this.players.get(user);
     let preview;
-    if (action === 'hatch' || action === 'reveal') {
+    if (action === 'retry-trophies') {
+      check(this.awardNotice && this.podium && !this.podium.some(r => r.nft), 'No trophies pending.');
+      this.issueTrophies();
+    } else if (action === 'hatch' || action === 'reveal') {
       check(this.results && !this.started && this.players.size === 1 && this.players.has(user)
         && time < this.tradingStart, 'Only solo rehearsals can skip preparation.');
       const voting = this.poll && !this.poll.result;
       check(action === 'reveal' ? voting : !voting, 'Check the leverage vote before hatching.');
       this.offset += (voting ? this.poll.deadline : this.tradingStart) - time;
       time = this.sync();
-    } else if (['vote', 'portfolio', 'quote', 'swap'].includes(action)) {
+    } else if (action === 'forward') {
+      check(this.results && this.started && !this.podium && this.players.size === 1 &&
+        this.players.has(user) && this.daySeconds === 60 && time < this.end, 'Only solo demos can skip trading time.');
+      check([1, 24, 168, 720].includes(body.hours), 'Choose an available time jump.');
+      const target = Math.min(720, seasonHour(this,time) + body.hours);
+      this.offset += this.tradingStart + Math.ceil(target*this.daySeconds/24) - time;
+      for (const p of this.players.values()) delete p.order;
+      time = this.sync();
+    } else if (['vote', 'portfolio', 'quote', 'swap', 'trade', 'perp-quote'].includes(action)) {
       const bid = this.orders.get(user + ':' + body.id);
       check(
         (action === 'vote' || this.market) &&
@@ -306,8 +357,22 @@ class Room {
       } else if (action === 'portfolio') {
         check(!this.started && time < this.tradingStart, 'Coin selection has closed.');
         check(body.revision === (bid.revision ?? 0), 'Portfolio changed. Refresh before saving.');
+        const markets=perps.validateMarkets(body.perpMarkets ?? perps.allowed(bid));
         bid.symbols = portfolio.save(this, bid, body.allocations);
+        bid.perpMarkets=markets;
         bid.revision = (bid.revision ?? 0) + 1;
+      } else if (action === 'trade' || action === 'perp-quote') {
+        check(this.started && this.catalog && time >= this.tradingStart, 'Trading starts after coin selection.');
+        if (action === 'perp-quote') {
+          return trading.quotePerp(this, bid, body, connected.nonce, quoteTransport).then(result => {
+            check(auth.current(session, this.clock())?.nonce === connected.nonce, 'Reconnect your wallet.');
+            return result;
+          });
+        }
+        beforeSwap(this,bid,time);
+        const hour = seasonHour(this,time);
+        trading.control(this,bid,hour,body,connected.nonce);
+        this.tradeHour = hour;
       } else if (action === 'quote') {
         check(this.started && time >= this.tradingStart, 'Trading starts after coin selection.');
         const { side, amount, to = side === 'SOL' ? 'USDC' : 'SOL' } = body;
@@ -323,6 +388,10 @@ class Room {
             /^[1-9][0-9]{0,18}$/.test(amount),
           'Enter a positive amount.',
         );
+        if (side === 'USDC') {
+          const vault = seats.inspect(this.pool, this.pool.address(player, bid.id));
+          check(BigInt(amount) <= trading.available(bid, vault.positions[1].units), 'USDC reserved for perpetuals cannot be spent.');
+        }
         let order;
         try {
           order = market.quote(this.pool, bid, side, BigInt(amount), to,
@@ -357,6 +426,10 @@ class Room {
             order.until > time,
           'Preview the trade again.',
         );
+        if (order.side === 'USDC') {
+          const vault = seats.inspect(this.pool, this.pool.address(player, bid.id));
+          check(BigInt(order.amount) <= trading.available(bid, vault.positions[1].units), 'USDC reserved for perpetuals cannot be spent.');
+        }
         player.order = null;
         beforeSwap(this, bid, time);
         try {
@@ -413,6 +486,7 @@ class Room {
         player.latest = digest;
       }
     } else check(['join', 'state'].includes(action), 'Unknown request.');
+    const league = this.results ? standings(this, time) : undefined;
     const mine = [];
     for (const { id } of eggs) {
       const bid = this.orders.get(user + ':' + id);
@@ -441,8 +515,16 @@ class Room {
           receipt.allocations = symbols.map((s, i) => [s, vault.weights[i]]);
           receipt.initial = String(vault.initial);
           receipt.revision = bid.revision ?? 0;
+          receipt.perpMarkets = perps.allowed(bid);
           if (this.poll && !this.poll.result) receipt.vote = referendum.receipt(this, id);
+          if (this.started) {
+            const path = this.observations.get(id);
+            receipt.performance = path?.filter((value,i) => i % 24 === 0 || i === path.length - 1);
+          }
           receipt.canTrade = this.market && this.started && !this.podium && time >= this.tradingStart && time < this.end;
+          if (this.started && this.market && this.catalog) {
+            receipt.desk = trading.view(bid,seasonHour(this,time),vault.positions[1].units);
+          }
           if (this.started) receipt.pairs = portfolio.pairs(this, symbols);
           if (this.started) receipt.prices = Object.fromEntries(symbols.map(s => [s, String(mark(seasonHour(this, time), s))]));
         }
@@ -461,6 +543,8 @@ class Room {
       rivalStats: this.rivalStats,
       economics: this.economics,
       podium: this.podium,
+      guided: this.guided,
+      awardNotice: this.awardNotice,
       reader: this.pool.reader.reader,
       parties: this.pool.parties?.map((p) => p.public),
       latest: player.latest,
@@ -469,10 +553,12 @@ class Room {
       identity,
       canPractice: canPractice(),
       linked: Boolean(player.linked),
-      league: this.results ? standings(this, time) : undefined,
+      league,
       preview,
       time,
       close: this.close,
+      canForward: Boolean(this.started && this.results && !this.podium && this.players.size === 1 &&
+        this.daySeconds === 60 && time < this.end),
       canSkipDay: Boolean(
         this.rivals &&
           this.players.size === 1 &&
@@ -502,10 +588,29 @@ const types = {
 };
 function createServer(options = {}) {
   const clock = options.clock ?? now;
+  const domain = options.domain;
+  const artCache = new Map();
+  let renderQueue = Promise.resolve();
+  function portrait(row) {
+    if (!artCache.has(row.nft.address)) {
+      const result = renderQueue.then(() => new Promise((resolve, reject) => {
+        require('node:child_process').execFile(process.execPath,
+          [join(__dirname, '../tools/mesh-lab/trophy.mjs'), row.name.toLowerCase(), String(row.growth), String(row.rank)],
+          { encoding: 'buffer', timeout: 45000, maxBuffer: 5*1024*1024 }, (error, png) => {
+            if (error) reject(error);
+            else resolve(png);
+          });
+      }));
+      renderQueue = result.catch(() => artCache.delete(row.nft.address));
+      artCache.set(row.nft.address, result);
+      if (artCache.size > 24) artCache.delete(artCache.keys().next().value);
+    }
+    return artCache.get(row.nft.address);
+  }
   const store = options.directory && rehearsalStore(options.directory, Room, clock);
   const rooms = store?.rooms ?? new Map();
   const builds = join(__dirname, 'review/build');
-  const models = new Map(eggs.map(({name,id}) => ['/models/' + name.toLowerCase() + '.js', id]));
+  const models = new Map(eggs.flatMap(({name,id}) => ['.js','.glb'].map(ext=>['/models/'+name.toLowerCase()+ext,id])));
   const ready = existsSync(join(builds, 'league.mjs'));
   const x = createX(options.x);
   const dir = join(__dirname, 'public');
@@ -527,14 +632,19 @@ function createServer(options = {}) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     try {
+      if (req.method === 'GET' && req.url === '/health') return send(200, { ready });
       const host = req.headers.host;
       check(
-        host === '127.0.0.1:' + req.socket.localPort || host === 'localhost:' + req.socket.localPort,
+        domain ? host === domain : host === '127.0.0.1:' + req.socket.localPort || host === 'localhost:' + req.socket.localPort,
         'Use the local address.',
       );
-      const origin = 'http://' + host;
+      const origin = (domain ? 'https://' : 'http://') + host;
       const session = req.headers.cookie?.match(/(?:^|; )kl=([a-f0-9]{32})(?:;|$)/)?.[1];
       if (req.method === 'GET') {
+        if (domain && req.url === '/') {
+          res.writeHead(302, {Location:'/demo'});
+          return res.end();
+        }
         if (req.url.startsWith(callback + '?')) {
           const target = await x.finish(new URL(req.url, origin).searchParams, session, origin, rooms);
           if (!target)
@@ -547,13 +657,22 @@ function createServer(options = {}) {
           return res.end();
         }
         const pathname = req.url.split('?', 1)[0];
-        const file = pathname === '/' || pathname === '/clearing' ? '/index.html' : pathname;
+        const trophy = /^\/awards\/([a-f0-9]{32})\/([123])\.(json|png)$/.exec(pathname);
+        if (trophy) {
+          const row = rooms.get(trophy[1])?.podium?.[Number(trophy[2])-1];
+          if (!row?.nft) return send(404, {error:'Award unavailable'});
+          if (trophy[3] === 'json') return send(200, trophies.metadata(trophy[1], row));
+          const png = await portrait(row);
+          res.writeHead(200, {'Content-Type':'image/png','Cache-Control':'private, max-age=3600'});
+          return res.end(png);
+        }
+        const file = ['/', '/demo', '/clearing'].includes(pathname) ? '/index.html' : pathname;
         if (models.has(file) || file === '/models/league.mjs') {
           const room = rooms.get(new URL(req.url, origin).searchParams.get('room'));
           const path = join(builds, file.slice('/models/'.length));
           if (!room?.started || !room.results || (models.has(file) && !room.winners.has(models.get(file))) ||
               !existsSync(path)) return send(404, { error: 'Unavailable' });
-          res.writeHead(200, { 'Content-Type': 'text/javascript' });
+          res.writeHead(200, { 'Cache-Control':'private, max-age=3600', 'Content-Type': file.endsWith('.glb') ? 'model/gltf-binary' : 'text/javascript' });
           const stream = createReadStream(path);
           res.on('close', () => stream.destroy());
           return stream.on('error', () => res.destroy()).pipe(res);
@@ -578,7 +697,7 @@ function createServer(options = {}) {
       }
       check(
         req.method === 'POST' &&
-          req.headers.origin === 'http://' + host &&
+          req.headers.origin === origin &&
           req.headers['content-type'] === 'application/json',
         'Local requests only.',
       );
@@ -590,21 +709,31 @@ function createServer(options = {}) {
       const body = JSON.parse(raw);
       check(body && typeof body === 'object', 'Invalid request.');
       const user = session || token();
-      res.setHeader('Set-Cookie', 'kl=' + user + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400');
+      res.setHeader('Set-Cookie', 'kl=' + user + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400' + (domain ? '; Secure' : ''));
       let action = req.url.slice(1),
         room = rooms.get(body.room);
       const creating = action === 'create';
       if (creating) {
         for (const [id, existing] of rooms)
-          if (existing.end - existing.offset < clock() - 3600) {
+          if (existing.guided ? existing.start < clock() - 7200 : existing.end - existing.offset < clock() - 3600) {
             if (store) store.remove(id);
             else rooms.delete(id);
           }
         check(rooms.size < 32, 'All local season slots are in use. Try again when older rehearsals expire.');
-        room = new Room({ ...options, bots: body.bots !== false });
+        const guided = Boolean(domain) || body.guided === true;
+        let seed = 1456;
+        const draw = n => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) % n;
+        room = new Room({ ...options, guided, bots: guided || body.bots !== false, ...(guided && { draw }) });
         action = 'join';
       }
       if (!room) return send(404, { error: 'This local auction has expired. Start a new auction.' });
+      if (room.guided && !creating && !room.players.has(user) && !room.results)
+        throw new Invalid('This guided season is private. Start your own guided demo.');
+      if (domain) {
+        check(['join','state','advance','bid','practice','disconnect','portfolio','vote','reveal','hatch','trade',
+          'quote','swap','forward','retry-trophies'].includes(action), 'Only practice actions are available here.');
+        if (action === 'bid') check(room.orders.size < 5, 'Use a new demo to bid again.');
+      }
       const disconnectX = action === 'x-disconnect';
       if (action === 'x-connect' || disconnectX) {
         const player = room.players.get(user);
@@ -626,16 +755,20 @@ function createServer(options = {}) {
       }
       // Save mutations and clock-driven auction changes, not every poll.
       const cursor = room.rivals?.cursor, checked = room.checked, closed = !!room.results, started = room.started;
-      const priorPoll = room.poll;
+      const priorPoll = room.poll, priorHour = room.tradeHour, priorFinal = room.finalLeague;
       let result;
       try {
-        result = room.handle(user, action, body, origin);
+        result = room.handle(user, action, body, origin, options.quoteTransport);
+        if(action==='perp-quote'){
+          if(priorFinal !== room.finalLeague || priorHour!==room.tradeHour)store?.save(room);
+          return send(200,await result);
+        }
       } catch (error) {
         // A late vote can be the first request to trigger the reveal.
-        if (priorPoll !== room.poll && room.poll?.result) store?.save(room);
+        if (priorFinal !== room.finalLeague || priorHour !== room.tradeHour || (priorPoll !== room.poll && room.poll?.result)) store?.save(room);
         throw error;
       }
-      if (disconnectX || !['state', 'quote', 'challenge', 'practice'].includes(action) ||
+      if (priorFinal !== room.finalLeague || priorHour !== room.tradeHour || disconnectX || !['state', 'quote', 'challenge', 'practice'].includes(action) ||
           priorPoll !== room.poll || cursor !== room.rivals?.cursor || checked !== room.checked || closed !== !!room.results || started !== room.started)
         store?.save(room);
       if (creating) rooms.set(room.id, room);
@@ -653,9 +786,10 @@ function createServer(options = {}) {
   });
 }
 if (require.main === module) {
-  const port = 4207;
-  createServer({ directory: join(__dirname, '../artifacts/auction-rooms') }).listen(port, '127.0.0.1', () =>
-    console.log('Komodo League · http://127.0.0.1:' + port),
-  );
+  const domain = process.env.KOMODO_DEMO_DOMAIN || process.env.RAILWAY_PUBLIC_DOMAIN;
+  if (domain && !/^[a-z0-9.-]+$/.test(domain)) throw Error('Invalid demo domain');
+  const port = domain ? 8080 : 4207;
+  createServer({ domain, directory: join(__dirname, '../artifacts/auction-rooms') })
+    .listen(port, domain ? '0.0.0.0' : '127.0.0.1', () => console.log('Komodo League · ' + (domain || '127.0.0.1:4207')));
 }
 module.exports = { createServer, Room };

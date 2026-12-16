@@ -70,7 +70,7 @@ export function animal(mesh, id) {
   };
 }
 
-export function mountArena(host, room, entries, inspect) {
+export function mountArena(host, room, entries, inspect, podium = false) {
   const stage = host.querySelector('.arena-field');
   const canvas = stage.querySelector('canvas');
   const status = host.querySelector('[role=status]');
@@ -108,7 +108,7 @@ export function mountArena(host, room, entries, inspect) {
     );
   }
   mode.textContent = engine ? 'Live 3D' : 'WebGL unavailable · CPU 3D';
-  const items = [...entries].sort((a, b) => a.id - b.id);
+  const items = podium ? [entries[1],entries[0],entries[2]] : [...entries].sort((a, b) => a.id - b.id);
   cards.replaceChildren();
   const buttons = items.map(({ name, id }) => {
     const button = document.createElement('button');
@@ -151,7 +151,10 @@ export function mountArena(host, room, entries, inspect) {
     }
     sky.width = Math.round(host.clientWidth * ratio);
     sky.height = Math.round(host.clientHeight * 0.4 * ratio);
-    layout = place(items.length, w, h);
+    layout = podium ? [0.16,0.5,0.84].map((x,i)=>({
+      x:w*x, y:h*(i===1?.48:.67), size:Math.min(w*(i===1?.39:.31),h*(i===1?1.1:.92)),
+      dx:w/3, dy:h*(i===1?.8:.68)
+    })) : place(items.length, w, h);
     Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2, near: 0.1, far: 7000 });
     const center = new T.Vector3(w / 2, 0, h / 1.28);
     camera.position
@@ -215,6 +218,7 @@ export function mountArena(host, room, entries, inspect) {
         for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - uv.getY(k));
       }
       animals[i] = animal(mesh, item.id);
+      if (podium) mesh.rotation.y = [0.48, 0.94, Math.PI-0.48][i];
       scene.add(mesh);
       status.textContent = 'Gathering the league · ' + ++loaded + ' / ' + items.length;
     }

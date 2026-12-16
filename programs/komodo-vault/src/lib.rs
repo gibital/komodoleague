@@ -1,14 +1,17 @@
-//! Auction-funded, per-egg custody. Jupiter exact-input routes and classic SPL tokens only.
+//! Auction-funded, per-egg custody. Jupiter exact-input routes and classic SPL and metadata-only Token-2022 mints.
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::{
     instruction::{AccountMeta, Instruction},
     program::invoke_signed,
 };
-use anchor_spl::token::{
-    self, CloseAccount, Mint, SyncNative, Token, TokenAccount, TransferChecked,
-};
+use anchor_spl::token::{self, Mint, SyncNative, Token, TokenAccount};
+use anchor_spl::token_interface::{self as tokens, CloseAccount, TokenInterface, TransferChecked};
 use komodo_auction::{
     program::KomodoAuction, Bid, Season, NATIVE_MINT, SEASON_SECONDS, SELECTION_SECONDS,
+};
+use tokens::spl_token_2022::{
+    extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions},
+    state::Mint as ExtendedMint,
 };
 
 declare_id!("8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS");
@@ -19,6 +22,25 @@ const ORCA: Pubkey = pubkey!("9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP");
 const WHIRLPOOL: Pubkey = pubkey!("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
 const MEMO: Pubkey = pubkey!("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const MAX_MINTS: usize = 30;
+
+// The only extensions admitted here describe metadata. The same policy
+// is applied by discovery. Unknown TLVs and new transfer semantics fail closed.
+fn check_mint(info: &AccountInfo) -> Result<()> {
+    if info.owner == &token::ID {
+        return Ok(());
+    }
+    require_keys_eq!(*info.owner, tokens::ID, VaultError::Selection);
+    let data = info.try_borrow_data()?;
+    let mint = StateWithExtensions::<ExtendedMint>::unpack(&data)?;
+    require!(
+        mint.get_extension_types()?.iter().all(|t| matches!(
+            t,
+            ExtensionType::MetadataPointer | ExtensionType::TokenMetadata
+        )),
+        VaultError::Selection
+    );
+    Ok(())
+}
 
 #[program]
 pub mod komodo_vault {
@@ -83,6 +105,7 @@ pub mod komodo_vault {
     pub fn select_asset(ctx: Context<SelectAsset>) -> Result<()> {
         let seat = &mut ctx.accounts.seat;
         seat.check_selection()?;
+        check_mint(&ctx.accounts.mint.to_account_info())?;
         let mint = ctx.accounts.mint.key();
         require!(
             !seat.locked
@@ -107,7 +130,7 @@ pub mod komodo_vault {
         // never let another user prevent the owner from changing the list.
         if ctx.accounts.asset.amount == 0 {
             let bump = [seat.bump];
-            token::close_account(CpiContext::new_with_signer(
+            tokens::close_account(CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 CloseAccount {
                     account: ctx.accounts.asset.to_account_info(),
@@ -229,6 +252,38 @@ pub mod komodo_vault {
         let event = a.event.to_account_info();
         let from = a.input_mint.to_account_info();
         let to = a.output_mint.to_account_info();
+        check_mint(&from)?;
+        check_mint(&to)?;
+        require!(
+            from.owner == src.owner && to.owner == dst.owner,
+            VaultError::Selection
+        );
+        let mut extra = ctx.remaining_accounts;
+        // Keep the legacy account layout for classic-only swaps. A mixed
+        // Whirlpool V2 route appends the executable Token-2022 program.
+        let extended = from.owner == &tokens::ID || to.owner == &tokens::ID;
+        let token22 = if extended {
+            require!(route.kind == 47, VaultError::Selection);
+            let (program, remaining) = extra.split_last().ok_or(VaultError::Selection)?;
+            require!(
+                program.executable && program.key() == tokens::ID,
+                VaultError::Selection
+            );
+            extra = remaining;
+            program
+        } else {
+            &router
+        };
+        let input_program = if from.owner == &tokens::ID {
+            token22
+        } else {
+            &token
+        };
+        let output_program = if to.owner == &tokens::ID {
+            token22
+        } else {
+            &token
+        };
         let mut infos = if route.v2 {
             vec![
                 auth.clone(),
@@ -236,8 +291,8 @@ pub mod komodo_vault {
                 dst.clone(),
                 from.clone(),
                 to.clone(),
-                token.clone(),
-                token.clone(),
+                input_program.clone(),
+                output_program.clone(),
                 router.clone(),
                 event,
                 router.clone(),
@@ -250,7 +305,7 @@ pub mod komodo_vault {
                 dst.clone(),
                 router.clone(),
                 to.clone(),
-                router.clone(),
+                token22.clone(),
                 event,
                 router.clone(),
             ]
@@ -265,7 +320,6 @@ pub mod komodo_vault {
                 }
             })
             .collect();
-        let extra = ctx.remaining_accounts;
         let venue = a.venue.to_account_info();
         let pool = a.pool.to_account_info();
         let (left, right, mint_a, mint_b) = if route.a_to_b {
@@ -307,10 +361,15 @@ pub mod komodo_vault {
                     venue.key() == WHIRLPOOL && extra.len() == 6 + usize::from(modern),
                     VaultError::Selection
                 );
-                push(&token, false);
+                let (program_a, program_b) = if route.a_to_b {
+                    (input_program, output_program)
+                } else {
+                    (output_program, input_program)
+                };
+                push(program_a, false);
                 if modern {
                     require_keys_eq!(extra[6].key(), MEMO, VaultError::Selection);
-                    push(&token, false);
+                    push(program_b, false);
                     push(&extra[6], false);
                 }
                 push(&auth, false);
@@ -341,9 +400,11 @@ pub mod komodo_vault {
                     && info.key() != JUPITER,
                 VaultError::Selection
             );
-            if info.owner == &token::ID && info.data_len() == TokenAccount::LEN {
+            if (info.owner == &token::ID || info.owner == &tokens::ID)
+                && info.data_len() >= TokenAccount::LEN
+            {
                 let data = info.try_borrow_data()?;
-                let account = TokenAccount::try_deserialize(&mut &data[..])?;
+                let account = tokens::TokenAccount::try_deserialize(&mut &data[..])?;
                 require!(account.owner != auth.key(), VaultError::Selection);
             }
         }
@@ -408,9 +469,14 @@ pub mod komodo_vault {
         let signer: &[&[&[u8]]] = &[&[b"seat", seat.bid.as_ref(), &bump]];
         if a.mint.key() != NATIVE_MINT && a.asset.amount > 0 {
             let to = a.destination.as_ref().ok_or(VaultError::Authority)?;
+            require_keys_eq!(
+                *to.to_account_info().owner,
+                a.token_program.key(),
+                VaultError::Selection
+            );
             require_keys_eq!(to.owner, seat.owner, VaultError::Authority);
             require_keys_eq!(to.mint, a.mint.key(), VaultError::Selection);
-            token::transfer_checked(
+            tokens::transfer_checked(
                 CpiContext::new_with_signer(
                     a.token_program.key(),
                     TransferChecked {
@@ -425,7 +491,7 @@ pub mod komodo_vault {
                 a.mint.decimals,
             )?;
         }
-        token::close_account(CpiContext::new_with_signer(
+        tokens::close_account(CpiContext::new_with_signer(
             a.token_program.key(),
             CloseAccount {
                 account: a.asset.to_account_info(),
@@ -573,10 +639,11 @@ pub struct SelectAsset<'info> {
     pub owner: Signer<'info>,
     #[account(mut,has_one=owner,seeds=[b"seat",seat.bid.as_ref()],bump=seat.bump)]
     pub seat: Box<Account<'info, Seat>>,
-    pub mint: Account<'info, Mint>,
-    #[account(init_if_needed,payer=owner,seeds=[b"asset",seat.key().as_ref(),mint.key().as_ref()],bump,token::mint=mint,token::authority=seat)]
-    pub asset: Account<'info, TokenAccount>,
-    pub token_program: Program<'info, Token>,
+    #[account(mint::token_program=token_program)]
+    pub mint: InterfaceAccount<'info, tokens::Mint>,
+    #[account(init_if_needed,payer=owner,seeds=[b"asset",seat.key().as_ref(),mint.key().as_ref()],bump,token::mint=mint,token::authority=seat,token::token_program=token_program)]
+    pub asset: InterfaceAccount<'info, tokens::TokenAccount>,
+    pub token_program: Interface<'info, TokenInterface>,
     pub system_program: Program<'info, System>,
 }
 #[derive(Accounts)]
@@ -584,12 +651,12 @@ pub struct Swap<'info> {
     pub signer: Signer<'info>,
     #[account(mut,seeds=[b"seat",seat.bid.as_ref()],bump=seat.bump)]
     pub seat: Box<Account<'info, Seat>>,
-    pub input_mint: Account<'info, Mint>,
-    pub output_mint: Account<'info, Mint>,
+    pub input_mint: InterfaceAccount<'info, tokens::Mint>,
+    pub output_mint: InterfaceAccount<'info, tokens::Mint>,
     #[account(mut,seeds=[b"asset",seat.key().as_ref(),input_mint.key().as_ref()],bump,token::mint=input_mint,token::authority=seat)]
-    pub input_vault: Account<'info, TokenAccount>,
+    pub input_vault: InterfaceAccount<'info, tokens::TokenAccount>,
     #[account(mut,seeds=[b"asset",seat.key().as_ref(),output_mint.key().as_ref()],bump,token::mint=output_mint,token::authority=seat)]
-    pub output_vault: Account<'info, TokenAccount>,
+    pub output_vault: InterfaceAccount<'info, tokens::TokenAccount>,
     /// CHECK: fixed Jupiter v6 program.
     #[account(executable,address=JUPITER)]
     pub jupiter: UncheckedAccount<'info>,
@@ -610,12 +677,13 @@ pub struct Release<'info> {
     pub owner: Signer<'info>,
     #[account(has_one=owner,seeds=[b"seat",seat.bid.as_ref()],bump=seat.bump)]
     pub seat: Box<Account<'info, Seat>>,
-    pub mint: Account<'info, Mint>,
-    #[account(mut,seeds=[b"asset",seat.key().as_ref(),mint.key().as_ref()],bump,token::mint=mint,token::authority=seat)]
-    pub asset: Account<'info, TokenAccount>,
-    pub token_program: Program<'info, Token>,
+    #[account(mint::token_program=token_program)]
+    pub mint: InterfaceAccount<'info, tokens::Mint>,
+    #[account(mut,seeds=[b"asset",seat.key().as_ref(),mint.key().as_ref()],bump,token::mint=mint,token::authority=seat,token::token_program=token_program)]
+    pub asset: InterfaceAccount<'info, tokens::TokenAccount>,
+    pub token_program: Interface<'info, TokenInterface>,
     #[account(mut)]
-    pub destination: Option<Account<'info, TokenAccount>>,
+    pub destination: Option<InterfaceAccount<'info, tokens::TokenAccount>>,
 }
 #[error_code]
 pub enum VaultError {

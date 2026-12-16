@@ -1,5 +1,5 @@
-// This local-only example advances a separate rehearsal clock and supplies
-// invented standings. No HTTP request can submit a podium or move real funds.
+// This local-only example advances a separate rehearsal clock and uses
+// the final ranked returns. No HTTP request can submit a podium or move real funds.
 const { Room } = require('./server.cjs');
 const { seal } = require('./public/seal.mjs');
 const { readFileSync } = require('node:fs');
@@ -36,13 +36,8 @@ async function example() {
   await bid('other', 3, 32);
   now = room.close;
   room.sync();
-  const standings = ['friend', 'other', 'inviter'].map((u, i) => ({
-    rank: i + 1,
-    owner: room.players.get(u).publicKey.toBase58(),
-  }));
   now = room.end;
   room.sync();
-  room.award(standings, room.chainTime(now));
   room.exampleNote =
     'Three referral credits lifted the winning Pumice bid from 0.9 to 0.975 SOL. A losing credit added another 0.025 SOL to the pool.';
   return room;

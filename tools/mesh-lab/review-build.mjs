@@ -106,6 +106,14 @@ if (!process.argv.includes('--ui')) {
     if (!process.argv.includes('--missing') || changed(dest+'/'+name+'.js',inputs)) await pack(name);
   }
 }
+if (process.argv.includes('--game')) {
+  const { herdPack } = await import('./arena-build.mjs');
+  for (const name of surfaceRigs) {
+    const source = dest+'/'+name+'.js', output = dest+'/'+name+'.glb';
+    if (changed(output,[source,'tools/mesh-lab/arena-build.mjs','tools/mesh-lab/shared-surface.mjs',
+      'tools/mesh-lab/surface-repair.mjs','mobile/src/stageProgress.ts'])) await herdPack(source,output);
+  }
+}
 if (!process.argv.includes('--assets')) {
   await build({absWorkingDir:process.cwd(),entryPoints:['tools/mesh-lab/clearing-viewer.mjs'],
     outfile:'auction/public/build/clearing.mjs',bundle:true,format:'esm',minify:true,legalComments:'inline',target:'es2020'});

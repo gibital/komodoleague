@@ -3,7 +3,7 @@ const { createHash } = require('node:crypto');
 const { join } = require('node:path');
 const local = require('node:module').createRequire(join(__dirname, '../tests/vault/package.json'));
 const { LiteSVM, FailedTransactionMetadata } = local('litesvm');
-const { getTransactionDecoder } = require('@solana/kit');
+const { getTransactionDecoder, getSignatureFromTransaction } = require('@solana/kit');
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } =
   local('@solana/web3.js');
 const { prove, verifier, blank } = require('./proof.cjs');
@@ -100,6 +100,7 @@ class Pool {
       if (result instanceof FailedTransactionMetadata)
         throw Error(result.meta().logs().slice(-5).join(' '));
     }
+    return getSignatureFromTransaction(decoded);
   }
   instruction(name, keys, ...args) {
     const data = Buffer.concat([
@@ -112,7 +113,7 @@ class Pool {
     return new TransactionInstruction({ programId, keys, data });
   }
   call(name, payer, keys, ...args) {
-    this.send(payer, [this.instruction(name, keys, ...args)]);
+    return this.send(payer, [this.instruction(name, keys, ...args)]);
   }
   fund(p, ticks, referral) {
     const target = referral ? this.address(referral.player, referral.id) : null;
@@ -298,7 +299,7 @@ class Pool {
   }
   payout(winners, authority = this.host) {
     if (winners.length !== 3) throw Error('Three traders required');
-    this.call('payout', authority, [
+    return this.call('payout', authority, [
       account(authority.publicKey, true),
       account(this.season),
       ...winners.map((key) => account(new PublicKey(key))),
