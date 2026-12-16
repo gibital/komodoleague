@@ -97,7 +97,7 @@ test('blind rehearsal processes missed snapshots, a human bid and every schedule
   assert.equal(live.solo, true);
   assert.equal(live.results, undefined);
   assert.equal(live.rivalStats, undefined);
-  assert.equal(live.summary.collateral, null);
+  assert.deepEqual(live.summary, {});
   const next = room.handle('tester', 'day');
   assert.equal(next.time, 60);
   assert.equal(next.summary.prizeAsOf, 60);
@@ -105,7 +105,7 @@ test('blind rehearsal processes missed snapshots, a human bid and every schedule
   assert.equal(next.rivalStats, undefined);
   time = 181;
   const missed = room.handle('tester', 'state');
-  assert.equal(missed.summary.asOf, 240);
+  assert.equal(missed.summary.collateral, undefined);
   assert.equal(missed.summary.prizeAsOf, 240);
   assert.ok(missed.summary.prizeUnits > 2 * (1 + events.filter((e) => e.at < 240).length));
   assert.deepEqual(room.handle('tester', 'state').summary, missed.summary);
@@ -124,10 +124,7 @@ test('blind rehearsal processes missed snapshots, a human bid and every schedule
   assert.equal(end.rivalStats.positions, final.size);
   assert.equal(end.economics.referred, events.filter((e) => e.position.wallet.target).length);
   assert.equal(end.economics.submissions, events.length + 1);
-  assert.equal(
-    end.summary.totalBid,
-    350 + [...final.values()].reduce((sum, n) => sum + n, 0) + end.economics.referred / 4,
-  );
+  assert.equal(end.summary, undefined);
   assert.ok(wallets.every((w) => w.player.free === 0));
   for (const [i, result] of end.results.entries()) {
     const seats = [...final.keys()].filter((p) => p.id === i);

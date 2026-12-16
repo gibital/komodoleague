@@ -87,11 +87,20 @@ class Room {
     this.players = new Map();
     this.orders = new Map();
     this.invites = new Map();
-    this.snapshot = { asOf: null, collateral: null, daySeconds: this.snapshotSeconds };
+    this.snapshot = {};
     this.checked = this.start;
     if (bots) this.rivals = new Rivals(eggs.length, seconds, draw);
   }
   get interval() { return this.snapshotSeconds ?? this.daySeconds; }
+  get prizeSummary() {
+    // Older saved seasons can contain escrow amounts. Only expose prize fields.
+    const { prizeAsOf, prizeUnits, prizeUnavailable } = this.snapshot;
+    return {
+      ...(prizeAsOf != null && { prizeAsOf }),
+      ...(prizeUnits != null && { prizeUnits }),
+      ...(prizeUnavailable && { prizeUnavailable }),
+    };
+  }
   get funded() { return this.format ? 45 : 25000; }
   chainTime(t) {
     if (this.format) return Math.floor(t);
@@ -142,9 +151,8 @@ class Room {
       const boundary = this.checked + this.interval;
       this.rivals?.playThrough(this, boundary - this.start - 1);
       this.pool.time(this.chainTime(boundary));
-      // Prize snapshots never reset the contract's escrow contributor count.
-      const { submissions, referred } = this.pool.economics();
-      const snapshot = { ...this.snapshot };
+      const { submissions } = this.pool.economics();
+      const snapshot = this.prizeSummary;
       if (this.pool.parties) {
         try {
           if (this.prizeSerial !== submissions) {
@@ -154,7 +162,7 @@ class Room {
           snapshot.prizeAsOf = boundary;
           delete snapshot.prizeUnavailable;
         } catch {
-          // A worker outage must not block bidding, escrow updates or settlement.
+          // A worker outage must not block bidding or settlement.
           console.error('Daily prize MPC failed. Retaining the previous snapshot.');
           snapshot.prizeUnavailable = true;
         }
@@ -162,10 +170,6 @@ class Room {
         // Existing rooms have no encrypted shares. Never decrypt them to backfill.
         delete snapshot.prizeUnits;
         snapshot.prizeUnavailable = true;
-      }
-      const collateral = this.pool.snapshot();
-      if (collateral !== null) {
-        Object.assign(snapshot, { asOf: boundary, collateral, boostUnits: referred });
       }
       this.snapshot = snapshot;
       this.checked = boundary;
@@ -175,8 +179,7 @@ class Room {
     if (time >= this.close && !this.results) {
       const results = eggs.map(() => ({ awarded: false, bidders: 0 })),
         runnerUp = eggs.map(() => 0);
-      let totalBid = 0,
-        seatPrizeUnits = 0,
+      let seatPrizeUnits = 0,
         losingBoostUnits = 0;
       // Signed rehearsals follow the real reveal cutoff, even after downtime.
       let timedOut = false;
@@ -199,7 +202,6 @@ class Room {
           egg = results[bid.id];
         egg.bidders++;
         const { credits } = this.pool.charges(bid);
-        totalBid += r.max + credits / 4;
         if (r.outcome === 'won') {
           // Receipts use tenths of SOL. Each half of the fee is measured
           // in 0.025 SOL units here, including exact half units.
@@ -225,7 +227,6 @@ class Room {
         this.canceled = true;
         this.economics = { ...economics, developerUnits: 0, seatPrizeUnits: 0, losingBoostUnits: 0 };
         this.results = results;
-        this.totalBid = totalBid;
         const reason = timedOut ? 'The bid opening deadline passed.' : 'Fewer than three wallets won seats.';
         this.awardNotice = reason + (this.signed
           ? ' Season canceled. Connect your bidding wallet to claim your full deposit and fees.'
@@ -238,7 +239,6 @@ class Room {
       this.economics = { ...economics, seatPrizeUnits, losingBoostUnits };
       if (this.rivals) this.rivalStats = this.rivals.stats;
       this.results = results;
-      this.totalBid = totalBid;
       this.runnerUp = runnerUp;
       this.winners = new Map([...this.winners].sort(([a], [b]) => a - b));
       if (this.catalog) portfolio.prepare(this);
@@ -333,7 +333,6 @@ class Room {
       mine: [],
       feeTicks: 1,
       splitHostFee: true,
-      summary: { totalBid: this.totalBid },
       results: this.results,
       rivalStats: this.rivalStats,
       economics: this.economics,
@@ -661,7 +660,7 @@ class Room {
       bots: this.bots,
       mine,
       xHandle: player.xHandle ?? null,
-      summary: this.results ? { totalBid: this.totalBid } : this.snapshot,
+      summary: this.results ? undefined : this.prizeSummary,
       results: this.results,
       phase: this.results ? 'closed' : 'bidding',
     };

@@ -2,18 +2,18 @@
 
 ## What the program checks
 
-Each wallet prefunds an auction account once with an amount it chooses, independently of its bids. Native SOL funding is public. A public deposit can hint at the bid amount, especially when a wallet funds exactly one bid. The program keeps SOL in this account until settlement or timeout. The escrow statistic includes final maxima plus referral credits, excluding the rest of the submission fees. Unreserved funds remain available to bid on other eggs in this auction.
+Each wallet prefunds an auction account once with an amount it chooses, independently of its bids. Native SOL funding is public. A public deposit can hint at the bid amount, especially when a wallet funds exactly one bid. The program keeps SOL in this account until settlement or timeout. Unreserved funds remain available to bid on other eggs in this auction.
 
 The browser runs the Rust prover as WebAssembly. For a bid or raise of d ticks, it encrypts d under the season reader's ElGamal key. The Solana native proof verifier checks two statements.
 
 - A grouped ciphertext validity proof certifies an encrypted amount under the reader key.
 - A batched range proof certifies that d minus one and the remaining available balance after the additional fee each fit an unsigned 32-bit integer. The auction checks both commitments against the encrypted amount and the wallet's current balance commitment. A wallet cannot reuse the same balance across two seats.
 
-The auction adds each encrypted increase to both its egg reservation and the global ciphertext. The public daily figure requires a native zero-ciphertext proof that subtracting the proposed total from the aggregate yields encrypted zero. The program checks the proof against its actual state and enforces at least 24 hours and three contributing wallets between publications. The rehearsal advances the chain clock faster. The website retains the prior value and timestamp if the threshold is missed. Final volume counts each maximum once, including losing bids.
+The auction adds each encrypted increase to both its egg reservation and the global ciphertext. The web service does not request aggregate escrow snapshots or return combined bid amounts during bidding or after settlement. The underlying program still supports a separate aggregate proof for diagnostics. That proof checks that subtracting the proposed total from the aggregate yields encrypted zero.
 
 ## Daily prize calculation
 
-Every 24 hours the local rehearsal computes the prize if the auction closed at that instant. There is no wallet or egg minimum for this calculation. The escrow rule above is independent. The website displays separate timestamps, repeats the same prize when no submissions changed and flags failed updates. It replaces the provisional figure with the program’s final prize at settlement. Each minute represents a day in the 15-minute rehearsal.
+Every 24 hours the local rehearsal computes the prize if the auction closed at that instant. There is no wallet or egg minimum for this calculation. The website timestamps each prize update, repeats the same prize when no submissions changed and flags failed updates. It replaces the provisional figure with the program’s final prize at settlement. Each minute represents a day in the 15-minute rehearsal.
 
 The browser shares each bid increment and its Pedersen opening with degree-one polynomials over the Ristretto scalar field. It encrypts one evaluation to each worker using a sealed box. Before accepting a submission the local verifier checks each share commitment against the lock statement’s commitment plus the worker index times the slope commitment. This binds the shared increment to the funded amount. The program verifies its existing proofs and has no MPC instruction.
 
@@ -25,7 +25,7 @@ The [Arcis prototype](mpc/encrypted-ixs/src/lib.rs) separately compiles three en
 
 ## Who can learn what
 
-The browser retains the bidder's local amounts and opening in site storage. Bid requests contain proofs, three encrypted shares, a commitment to the sharing polynomial’s slope, the egg number, room and previous receipt identifier. Competitors get no rank, top price, runner-up or per-egg count from the website during bidding. On a public chain, observers can see account activity, identities, egg choices, funding and timing. Multiple wallets can belong to one person. Three contributors reduce simple subtraction leaks but cannot guarantee secrecy against collusion, side information or carefully chosen bids.
+The browser retains the bidder's local amounts and opening in site storage. Bid requests contain proofs, three encrypted shares, a commitment to the sharing polynomial’s slope, the egg number, room and previous receipt identifier. Competitors get no rank, top price, runner-up or per-egg count from the website during bidding. On a public chain, observers can see account activity, identities, egg choices, funding and timing. Multiple wallets can belong to one person. Observers may still draw inferences from prize changes and public settlement results.
 
 The operator controls the reader key and **can decrypt individual bids early**. The program rejects early reveals and false openings, but cannot prevent private decryption by the key holder. Snapshot proofs certify a total, not the operator's behavior. A stronger design needs independently controlled threshold decryption and a policy for aggregate-only releases. A domain-separated shift in the range commitment binds the proof to season, wallet, egg and prior order. Tests include a copy attempt by a wallet with an identical starting balance.
 
@@ -45,7 +45,7 @@ The local operator has the private key in memory and in the private rehearsal sn
 
 ## Referral visibility and payouts
 
-The native aggregate proof certifies the sum of the unboosted bids. The website adds the funded referral count from the season to compute effective total bids. The bidder’s private receipt includes the number of referral credits earned on that egg. A rise in the count reveals that someone they invited submitted a bid or raise. It gives no amount, target egg or rank. The browser combines the credits with its locally stored maximum. Other bidders cannot see those private receipts through the site. Public program accounts would disclose referral relationships, counts and credit timing. A referral link is a room invitation and can be forwarded. A different wallet or browser profile can belong to the same person. Same-account checks cannot prevent that abuse.
+The bidder’s private receipt includes the number of referral credits earned on that egg. A rise in the count reveals that someone they invited submitted a bid or raise. It gives no amount, target egg or rank. The browser combines the credits with its locally stored maximum. Other bidders cannot see those private receipts through the site. Public program accounts would disclose referral relationships, counts and credit timing. A referral link is a room invitation and can be forwarded. A different wallet or browser profile can belong to the same person. Same-account checks cannot prevent that abuse.
 
 The season host is trusted to provide authentic standings after 30 days. The program validates the recipients against the winning wallets and prevents repeat payment. It cannot verify real trading returns. No payout is exposed to web callers.
 

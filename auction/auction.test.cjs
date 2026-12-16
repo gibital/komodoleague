@@ -321,11 +321,11 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
     viewer = await C('join', { room: A.room });
   assert.deepEqual(viewer.mine, []);
   assert.equal(viewer.results, undefined);
-  assert.equal(viewer.summary.collateral, null);
+  assert.deepEqual(viewer.summary, {});
   await C('bid', await prepare(viewer, 1, 7, new Map()));
   t0 = 60;
   const snapshot = (await a('state')).summary;
-  assert.equal(snapshot.collateral, 52);
+  assert.deepEqual(snapshot, { prizeAsOf: 60, prizeUnits: 30 });
   assert.equal(snapshot.prizeUnits, 30); // Four submissions plus half the 1.1 SOL fee.
   t0 = 900;
   const finish = await a('state'),
@@ -379,7 +379,7 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
       assert.ok(image.equals(readFileSync(expected)), expected);
     }
   }
-  assert.deepEqual(finish.summary, { totalBid: 52 });
+  assert.equal(finish.summary, undefined);
   assert.equal(finish.economics.prizeUnits, snapshot.prizeUnits);
   const wallet = (key) => require('@solana/kit').getAddressDecoder().decode(Buffer.from(key, 'hex'));
   assert.deepEqual(finish.results[0], {
@@ -396,7 +396,9 @@ test('two browsers submit proofs and sealed shares, replay safely and receive pr
   });
   assert.deepEqual(finish.results[2], { awarded: false, bidders: 0 });
   assert.deepEqual(finish.results, lost.results);
-  assert.deepEqual(finish.results, (await client()('join', { room: A.room })).results);
+  const spectator = await client()('join', { room: A.room });
+  assert.deepEqual(finish.results, spectator.results);
+  assert.equal(spectator.summary, undefined);
   assert.equal(finish.mine[0].price, 11);
   assert.equal(finish.mine[0].trading, 24);
   assert.equal(finish.mine[0].runnerUp, 10);
@@ -413,7 +415,7 @@ test('a single bidder gets daily prize updates without opening the bid or publis
   room.pool.opening = () => { throw Error('No bid or escrow opening expected'); };
   t = 60;
   assert.deepEqual(room.handle('a', 'state').summary, {
-    asOf: null, collateral: null, daySeconds: 60, prizeAsOf: 60, prizeUnits: 0,
+    prizeAsOf: 60, prizeUnits: 0,
   });
   const bid = room.handle('a', 'bid', await prepare(state, 0, 9, store));
   assert.equal(bid.summary.prizeUnits, 0);
@@ -425,7 +427,7 @@ test('a single bidder gets daily prize updates without opening the bid or publis
   t = 180;
   const raised = room.handle('a', 'state').summary;
   assert.deepEqual(raised, {
-    asOf: null, collateral: null, daySeconds: 60, prizeAsOf: 180, prizeUnits: 6,
+    prizeAsOf: 180, prizeUnits: 6,
   });
   t = 240;
   assert.deepEqual(room.handle('a', 'state').summary, { ...raised, prizeAsOf: 240 });
@@ -433,7 +435,7 @@ test('a single bidder gets daily prize updates without opening the bid or publis
   assert.equal(room.handle('a', 'advance').economics.prizeUnits, 6);
 });
 
-test('daily prize includes raises while small escrow batches stay hidden', async () => {
+test('prize updates include raises without exposing escrow, even for legacy seasons', async () => {
   let t = 0;
   const room = new Room({ clock: () => t, bots: false, seconds: 86400 * 5 });
   const states = ['a', 'b', 'c'].map((x) => room.handle(x, 'join'));
@@ -441,18 +443,21 @@ test('daily prize includes raises while small escrow batches stay hidden', async
   for (const [i, x] of ['a', 'b', 'c'].entries())
     room.handle(x, 'bid', await prepare(states[i], 0, 12 + i, store));
   t = 86399;
-  assert.equal(room.handle('a', 'state').summary.collateral, null);
+  Object.assign(room.snapshot, { collateral: 39, asOf: 100, boostUnits: 4 });
+  room.pool.snapshot = () => assert.fail('The web auction must not publish an escrow snapshot');
+  assert.deepEqual(room.handle('a', 'state').summary, {});
   t = 86400;
   const a = room.handle('a', 'state');
-  assert.equal(a.summary.collateral, 39);
-  assert.equal(a.summary.prizeUnits, 14);
+  assert.deepEqual(a.summary, {prizeAsOf: t, prizeUnits: 14});
   room.handle('a', 'bid', await prepare(a, 0, 19, store));
   t = 172800;
   assert.deepEqual(room.handle('b', 'state').summary, {
     ...a.summary, prizeAsOf: t, prizeUnits: 26,
   });
   t = 86400 * 5;
-  assert.equal(room.handle('c', 'state').summary.totalBid, 46);
+  const settled = room.handle('c', 'state');
+  assert.equal(settled.summary, undefined);
+  assert.equal(settled.economics.prizeUnits, 26);
 });
 
 test('X consent is optional, session-bound, revocable and visible only on winning eggs after settlement', async (t) => {
@@ -614,7 +619,7 @@ test('one fee per accepted submission, wallet-bound attribution, boosted ranking
   now = 60;
   const snap = room.handle('friend', 'state').summary;
   assert.equal(snap.prizeUnits, 39.5);
-  assert.equal(snap.boostUnits, 4);
+  assert.equal(snap.boostUnits, undefined);
   now = 900;
   const end = room.handle('inviter', 'state');
   const who = (u) => room.players.get(u).publicKey.toString();

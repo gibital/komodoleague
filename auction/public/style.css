@@ -196,47 +196,6 @@ h2 {
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
 }
-.pool {
-  background: var(--pine);
-  color: var(--paper);
-  border-top: 1px solid #ffffff30;
-}
-.pool .wrap {
-  display: flex;
-  align-items: center;
-  padding: 22px 0;
-  gap: clamp(24px, 5vw, 72px);
-}
-.pool .wrap > div:first-child {
-  min-width: min(250px, 38vw);
-}
-#poolAmount {
-  display: block;
-  color: var(--lime);
-  font-size: clamp(28px, 3vw, 42px);
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  line-height: 1.2;
-  margin-top: 4px;
-  white-space: nowrap;
-}
-#poolPeriod {
-  font-weight: 550;
-}
-#poolNote {
-  color: #c7d4c8;
-  margin: 3px 0 0;
-  font-size: 0.93rem;
-}
-@media (max-width: 660px) {
-  .pool .wrap {
-    align-items: flex-start;
-    flex-direction: column;
-    padding: 16px 0;
-    gap: 10px;
-  }
-}
 .sandbox {
   background: #e4ebdb;
   font-size: 0.9rem;

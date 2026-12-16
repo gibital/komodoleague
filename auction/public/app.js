@@ -224,15 +224,8 @@ function bidderCount(result) {
     : ' · ' + result.bidders + (result.bidders === 1 ? ' bidder' : ' bidders');
 }
 function renderPool() {
-  const { summary, phase, eggs, bots } = state;
-  $('pool').hidden = !summary;
-  if (!summary) return;
+  const { summary, phase } = state;
   const settled = phase === 'closed';
-  const amount = settled
-    ? summary.totalBid
-    : summary.collateral === null
-      ? null
-      : summary.collateral + (summary.boostUnits ?? 0) / 4;
   $('prizes').hidden = !state.feeTicks;
   if (state.feeTicks) {
     const prize = settled
@@ -270,28 +263,6 @@ function renderPool() {
     }
   }
   $('nest-prize-note').textContent = $('prizeNote').textContent;
-  const formatted = (amount / 10).toLocaleString('en-US', { maximumFractionDigits: 3 });
-  $('poolLabel').textContent = settled ? 'Total bid across all eggs' : 'In escrow across all eggs';
-  $('poolAmount').textContent = amount === null ? 'Pending' : state.format ? amount/1000 + ' test SOL' : formatted + ' SOL';
-  if (settled) {
-    const awarded = state.results.filter((r) => r.awarded).length;
-    $('poolPeriod').textContent = awarded + ' of ' + eggs.length + ' seats awarded';
-    $('poolNote').textContent = state.feeTicks
-      ? 'Sum of final bids including boosts. Raises replace earlier bids.'
-      : 'Sum of final bids across the auction.';
-  } else {
-    const stamp = new Date(summary.asOf * 1000).toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: 'UTC',
-    });
-    $('poolPeriod').textContent =
-      amount === null ? 'Awaiting first snapshot' : 'Snapshot · ' + stamp + ' UTC';
-    $('poolNote').textContent =
-      'Only bids count. Updates need three distinct wallets since the last snapshot.' +
-      (summary.daySeconds === 60 ? ' One minute represents a day here.' : '');
-  }
-  if (bots) $('poolNote').textContent += ' Includes simulated rivals.';
 }
 function inviteLink(bid, egg) {
   if (!bid?.invite || state.guided) return;
@@ -1547,8 +1518,7 @@ $('rules').onclick = () =>
       '<p><strong>Prize pool.</strong> ' +
       (state?.format === 'sprint' ? 'Every five minutes' : state?.format === 'beta' ? 'Every six hours' : 'Once a day') +
       ', see what the top three would share if bidding closed then. The total includes half of seat fees and losing boosts across all eggs. With few bids, changes may give clues about other bids.</p>' +
-      '<p><strong>Escrow snapshots.</strong> The total includes all eggs. It updates only after at least three wallets have bid or raised since the last update. Standings stay hidden.</p>' +
-      '<p><strong>Settlement.</strong> Bids open automatically after closing. The earliest bid to reach its final boosted amount wins ties. Losing bidders recover their own maximum. Everyone sees the total, bidder counts, winning wallets and starting balances. Winners see the runner-up bid. Connecting X is optional and displays your handle only on eggs you win.</p>' +
+      '<p><strong>Settlement.</strong> Bids open automatically after closing. The earliest bid to reach its final boosted amount wins ties. Losing bidders recover their own maximum. Everyone sees bidder counts, winning wallets and starting balances for each egg. Winners see the runner-up bid. Connecting X is optional and displays your handle only on eggs you win.</p>' +
       '<p><strong>Local test.</strong> The operator controls the decryption key and could read bids early. Keep browser storage to make further bids.</p>' +
       '<p><strong>Win a seat.</strong> Pay the next highest bid plus 0.1 SOL, or 0.1 SOL if alone. We cap the fee so you keep at least 1 SOL to trade, or your entire bid if smaller.</p>' +
       (state?.splitHostFee
