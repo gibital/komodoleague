@@ -4,6 +4,7 @@ import { growthAt, maxPercent } from './review-growth.mjs';
 import { software } from './clearing-cpu.mjs';
 import { atmosphere } from './clearing-sky.mjs';
 import { territories, patrol, riverbank, frameBank } from './riverbank.mjs';
+import { ceremonyLights, embers, gildScales, podiumLayout } from './podium.mjs';
 
 // Interpolate the fitted landmarks on a single indexed surface. Updating
 // the actual vertices also gives the CPU renderer the current shape.
@@ -81,7 +82,7 @@ export function animal(mesh, id) {
       g.computeVertexNormals();
       const normal = g.attributes.normal;
       for (let i = 0; i < pos.count; i++) {
-        const k = (path ? 1.14 : 0.72) + 0.43 * Math.max(0, normal.getY(i) - normal.getX(i) * 0.36);
+        const k = (path ? 1.14 : 1.02) + 0.43 * Math.max(0, normal.getY(i) - normal.getX(i) * 0.36);
         color.setXYZ(i, k * 1.1, k, k * 0.91);
       }
       color.needsUpdate = true;
@@ -95,7 +96,8 @@ export function animal(mesh, id) {
     }
     const size = (slot.size * (0.6 + (0.4 * scale) / pullback / 1.16)) / 1.9;
     mesh.scale.setScalar(size);
-    mesh.position.set(slot.x, 0, slot.y / 0.64);
+    mesh.position.copy(slot.origin);
+    mesh.rotation.y = slot.yaw;
   };
 }
 
@@ -104,7 +106,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   const canvas = stage.querySelector('canvas');
   const status = host.querySelector('[role=status]');
   const sky = host.querySelector('.arena-sky');
-  const weather = atmosphere(sky);
+  const weather = podium ? embers(sky) : atmosphere(sky);
   const scene = new T.Scene(),
     camera = podium ? new T.OrthographicCamera() : new T.PerspectiveCamera(30, 1, 0.1, 180);
   const loader = new GLTFLoader();
@@ -130,11 +132,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       engine.shadowMap.enabled = true;
       engine.shadowMap.autoUpdate = false;
       engine.shadowMap.type = T.PCFSoftShadowMap;
-    } else {
-      const sun = new T.DirectionalLight(0xffe2af, 2.4);
-      sun.position.set(-3, 6, 4);
-      scene.add(sun, new T.HemisphereLight(0xfffbea, 0xf6dbbe, 2.1));
-    }
+    } else ceremonyLights(scene);
     canvas.addEventListener(
       'webglcontextlost',
       () => {
@@ -145,6 +143,7 @@ export function mountArena(host, room, entries, inspect, podium = false) {
     );
   }
   mode.textContent = engine ? 'Live 3D' : 'WebGL unavailable · CPU 3D';
+  mode.hidden = podium && !!engine;
   const items = podium
     ? [entries[1], entries[0], entries[2]]
     : entries.map((row) => ({ ...row })).sort((a, b) => a.id - b.id);
@@ -166,9 +165,13 @@ export function mountArena(host, room, entries, inspect, podium = false) {
   }
   cards.replaceChildren();
   cards.hidden = true;
-  const buttons = items.map(({ name, id }) => {
+  const buttons = items.map(({ name, id, rank }) => {
     const button = document.createElement('button');
-    if (podium) button.innerHTML = '<span aria-hidden="true"></span>';
+    if (podium) {
+      button.dataset.rank = rank;
+      button.setAttribute('aria-controls', 'medal-' + id);
+      button.innerHTML = '<span aria-hidden="true"></span>';
+    }
     button.append(document.createElement('b'));
     button.setAttribute('aria-label', name);
     button.dataset.id = id;
@@ -257,30 +260,16 @@ export function mountArena(host, room, entries, inspect, podium = false) {
       canvas.height = Math.round(h * ratio);
     }
     sky.width = Math.round(host.clientWidth * ratio);
-    sky.height = Math.round(host.clientHeight * 0.4 * ratio);
+    sky.height = Math.round(host.clientHeight * (podium ? 1 : 0.4) * ratio);
     if (podium) {
-      layout = [0.16, 0.5, 0.84].map((x, i) => ({
-        x: w * x,
-        y: h * (i === 1 ? 0.48 : 0.67),
-        size: Math.min(w * (i === 1 ? 0.39 : 0.31), h * (i === 1 ? 1.1 : 0.92)),
-        dx: w / 3,
-        dy: h * (i === 1 ? 0.8 : 0.68),
-      }));
-      Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2, near: 0.1, far: 7000 });
-      const center = new T.Vector3(w / 2, 0, h / 1.28);
-      camera.position
-        .set(0, 0.64, Math.sqrt(1 - 0.64 ** 2))
-        .multiplyScalar(3000)
-        .add(center);
-      camera.lookAt(center);
-      camera.updateProjectionMatrix();
-      camera.updateMatrixWorld();
+      layout = podiumLayout(camera, w, h);
       for (const [i, slot] of layout.entries()) {
         const style = buttons[i].style;
-        style.left = slot.x - slot.dx / 2 + 'px';
-        style.top = slot.y - slot.dy * 0.58 + 'px';
-        style.width = slot.dx + 'px';
-        style.height = slot.dy + 'px';
+        style.left = slot.x - slot.width / 2 + 'px';
+        style.top = slot.y - slot.rise + 'px';
+        style.width = slot.width + 'px';
+        style.height = slot.rise + slot.drop + 'px';
+        style.setProperty('--plinth', slot.height + 'px');
       }
     } else layout = slots;
     dirty = true;
@@ -334,10 +323,12 @@ export function mountArena(host, room, entries, inspect, podium = false) {
         const uv = mesh.geometry.attributes.uv;
         for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - uv.getY(k));
       }
-      if (podium) delete mesh.userData.stride;
+      if (podium) {
+        delete mesh.userData.stride;
+        if (engine) gildScales(mesh.material, item.rank);
+      }
       animals[i] = animal(mesh, item.id);
-      if (podium) mesh.rotation.y = [0.48, 0.94, Math.PI - 0.48][i];
-      else mesh.castShadow = mesh.receiveShadow = true;
+      if (!podium) mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
       status.textContent = 'Gathering the league · ' + ++loaded + ' / ' + items.length;
     }
@@ -388,17 +379,22 @@ export function mountArena(host, room, entries, inspect, podium = false) {
         if (item.growth !== row.growth) dirty = true;
         item.growth = row.growth;
         const button = buttons[i];
-        button.setAttribute('aria-pressed', String(chosen === item.id));
+        if (!podium) button.setAttribute('aria-pressed', String(chosen === item.id));
         button.setAttribute(
           'aria-label',
-          item.name + ' · rank ' + row.rank + ' · ' + (row.returnPpm / 10000).toFixed(2) + '%',
+          item.name + ' · rank ' + row.rank + ' · ' + (row.returnPpm / 10000).toFixed(2) + '%' +
+            (podium ? ' · Open award receipt' : ''),
         );
+        if (podium) {
+          button.querySelector('b').textContent = ['I', 'II', 'III'][row.rank - 1];
+          continue;
+        }
         button.querySelector('b').textContent =
           '#' +
           row.rank +
           ' ' +
           item.name +
-          (!podium && chosen === item.id
+          (chosen === item.id
             ? '  ' + (row.returnPpm > 0 ? '+' : '') + (row.returnPpm / 10000).toFixed(2) + '%'
             : '');
       }

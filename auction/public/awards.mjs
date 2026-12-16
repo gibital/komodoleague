@@ -14,22 +14,28 @@ export function awards(state, retry) {
   if (!key) return;
   if (!podium) { root.textContent = awardNotice; return; }
   root.innerHTML = `<div class="ceremony">
-    <div class="victory"><span class="label">Season ${room.slice(0,6).toUpperCase()} &nbsp; / &nbsp; Hour 720</span>
+    <div class="victory">
+    <div class="regalia" aria-hidden="true"><svg viewBox="0 0 70 40" fill="currentColor">
+      <path d="M7 10 23 22 35 3 47 22 63 10 55 31H15Z M16 34H54L53 37H17Z"/>
+      <path d="M35 15 39 22 35 28 31 22Z" fill="#553619"/>
+      <circle cx="5" cy="7" r="2.5"/><circle cx="65" cy="7" r="2.5"/>
+    </svg></div>
     <h2>League <em>champions</em></h2>
-    <p>${sol(podium.reduce((n,r)=>n+r.lamports,0))} paid in simulation · ${podium[0].nft?'3 Core NFTs minted':'Mint pending'}</p></div>
+    <span class="label">Season ${room.slice(0,6).toUpperCase()} &nbsp; ◆ &nbsp; Hour 720</span></div>
     <canvas class="arena-sky" aria-hidden="true"></canvas>
     <div class="arena-field"><canvas aria-hidden="true"></canvas><div class="arena-targets"></div></div>
     <span class="arena-mode"></span><div role="status"></div>
   </div><div class="medals"></div>
+  <div class="settled">${sol(podium.reduce((n,r)=>n+r.lamports,0))} paid in simulation <span>·</span> ${podium[0].nft?'3 Core NFTs minted':'Mint pending'}</div>
   <p class="award-policy">Each wallet qualifies once with its best return. Lower egg numbers break exact ties.
     Prizes and Metaplex Core NFTs live in this season’s Solana simulation (LiteSVM). They have no cash value.</p>`;
   const cards=root.querySelector('.medals');
   for (const row of podium) {
     const card = document.createElement('article');
     card.className='medal place-'+row.rank;
-    card.innerHTML=`<div class="label">${['Gold','Silver','Bronze'][row.rank-1]} · ${[70,25,5][row.rank-1]}% share</div>
-      <h3>${row.name}</h3><p class="winning-rate">${percent(row.returnPpm)} return</p>
-      <strong>${sol(row.lamports)}</strong>
+    card.innerHTML=`<div class="recipient"><div class="label">${['Gold','Silver','Bronze'][row.rank-1]} · ${[70,25,5][row.rank-1]}% share</div>
+      <h3>${row.name}</h3></div>
+      <div class="winnings"><strong>${sol(row.lamports)}</strong><p class="winning-rate">${percent(row.returnPpm)} return</p></div>
       <details><summary>${row.nft?'Inspect NFT & receipt':'Payout receipt'}</summary>
       <div class="certificate"><span>Winning wallet</span><code>${row.bidder}</code>
       ${row.owner!==row.bidder?'<span>Practice recipient</span><code>'+row.owner+'</code>':''}
@@ -59,13 +65,14 @@ export function awards(state, retry) {
   const stage=root.querySelector('.ceremony');
   const status=stage.querySelector('[role=status]');
   status.textContent='Calling the champions…';
-  import('/models/league.mjs?room='+room).then(({mountArena})=>{
+  import('/models/league.mjs?habitat=4&room='+room).then(({mountArena})=>{
     if (!stage.isConnected) return;
     scene=mountArena(stage,room,podium,(id,open)=>{
       if (!open) return;
       const details=$('medal-'+id);
       details.open=true;
-      details.scrollIntoView({block:'center',behavior:'smooth'});
+      details.querySelector('summary').focus({preventScroll:true});
+      details.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
     },true);
     scene.update(podium);
   }).catch(()=>{status.textContent='3D podium unavailable. All receipts are below.';});

@@ -13,52 +13,129 @@
 #performance strong {display:block;font:600 30px/1.12 var(--serif)}
 #performance svg {width:100%;height:60px}
 #performance small {grid-column:1/-1; color:var(--muted)}
-#podium { margin:26px auto; padding:0 0 20px; border-radius:24px; overflow:hidden; color:var(--paper); background:#0d2117 }
+#podium {
+  margin:26px auto; padding:0 0 22px; border-radius:22px; overflow:hidden;
+  color:var(--paper); background:#081918; border:1px solid #a08850;
+  box-shadow:0 12px 36px #19352730;
+}
 #podium:not(:has(.ceremony)) {padding:24px}
-.ceremony { position:relative; isolation:isolate; height:clamp(380px,42vw,540px);
-  background:linear-gradient(#071b14b0 3%,#101d1936 45%,transparent 65%,#0d2117),url('/clearing/horizon.webp') center 56% /cover }
-.victory { position:relative; text-align:center; padding:30px 10px 0; z-index:1; text-shadow:0 2px 14px #07140c }
-.victory h2 { font:600 clamp(44px,6vw,82px)/1 var(--serif); letter-spacing:-.045em; margin:6px 0 }
-.victory h2 em { color:#ffe5a4 }
-.victory p { font-size:clamp(.8rem,1.4vw,1.05rem) }
-.ceremony .arena-field { inset:34% 3% 5% }
-.ceremony .arena-targets span { inset:48% 1% 5%; background:radial-gradient(ellipse,#150d05cc, transparent 70%) }
-.ceremony .arena-mode { top:auto; bottom:12px; left:14px; font-size:11px }
-.ceremony [role=status]:not(:empty){ position:absolute;bottom:25%;left:50%;transform:translateX(-50%);background:var(--pine);border-radius:16px;padding:9px 14px }
-.medals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:0 2%; gap:12px; align-items:start }
-.medal { border:1px solid #ffffff2e; border-radius:18px; background:#173328; text-align:center; padding:20px 12px; color:var(--paper) }
-.medal .label { color:#e5b48e }
-.place-2 {grid-area:1/1; }
-.place-2 .label {color:#c1d8dd}
-.place-1 {grid-area:1/2;background:linear-gradient(#393822,#192d1e);border-color:#ebce84aa}
-.place-1 .label,.place-1 h3 {color:#f7d890}
-.medal h3 { font:600 clamp(34px,4vw,50px)/1 var(--serif);margin:7px 0 }
-.medal strong { display:block; margin:14px 0; color:var(--lime); font-size:1.15rem }
-.medal summary {cursor:pointer; border-top:1px solid #ffffff25;padding:14px 0 0;font-size:.91rem}
+.ceremony {
+  position:relative; isolation:isolate; height:clamp(390px,43vw,570px);
+  background:linear-gradient(#0111105e, transparent 48%, transparent 76%, #081918 100%),
+    url('/awards/caldera.webp') center / 100% 100% no-repeat;
+}
+.victory {
+  position:relative; text-align:center; padding:clamp(16px,2.15vw,30px) 8px 0;
+  z-index:2; pointer-events:none; text-shadow:0 2px 12px #041914,0 1px 3px #020c08;
+}
+.regalia { display:flex; gap:12px; align-items:center; justify-content:center; color:#ffe299 }
+.regalia svg {width:clamp(38px,4.6vw,60px); filter:drop-shadow(0 0 14px #ffcb5373)}
+.regalia::before,.regalia::after {
+  content:''; height:1px; width:clamp(55px,8vw,104px);
+  background:linear-gradient(to right,transparent,#e6bf70);
+}
+.regalia::after { transform:scaleX(-1) }
+.victory h2 { font:600 clamp(50px,6.6vw,90px)/.98 var(--serif); letter-spacing:-.045em; margin:4px 0 14px }
+.victory h2 em { color:#ffe39d }
+.ceremony .victory .label {color:#fff1cc; font-size:clamp(10px,1vw,12px); letter-spacing:.24em}
+.ceremony .arena-sky {height:100%}
+.ceremony .arena-field { inset:0 }
+.ceremony .arena-field canvas {filter:drop-shadow(0 2px 2px #130f07a1)}
+.ceremony .arena-targets button {
+  --metal:#ffdf91;
+  color:var(--metal); padding:0; border-radius:50% 50% 18% 18%; transition:filter .25s;
+}
+.ceremony .arena-targets [data-rank='2'] { --metal:#ddedf6; --finish:grayscale(.96) brightness(1.25) }
+.ceremony .arena-targets [data-rank='3'] { --metal:#efac7d; --finish:hue-rotate(-16deg) saturate(.72) }
+.ceremony .arena-targets button::before {
+  content:''; position:absolute; inset:auto 0 0; height:var(--plinth);
+  background:url('/awards/dais.webp') center / 100% 100% no-repeat;
+  filter:var(--finish,brightness(1)) drop-shadow(0 8px 9px #060907c9);
+}
+.ceremony .arena-targets button span {
+  inset:auto 8% calc(var(--plinth) * .69); height:calc(var(--plinth) * .26);
+  background:radial-gradient(ellipse,#0d0907fa 4%,#140c04cf 35%, transparent 72%);
+}
+.ceremony .arena-targets button b {
+  padding:0; color:var(--metal); text-shadow:0 1px 2px black,0 0 6px #000;
+  font:600 calc(var(--plinth) * .34)/1 var(--serif); bottom:calc(var(--plinth) * .22);
+}
+.ceremony .arena-targets button:is(:hover,:focus-visible) { filter:brightness(1.26) drop-shadow(0 0 10px #ffcf6254) }
+.ceremony .arena-targets button:is(:hover,:focus-visible) b, .ceremony .arena-targets button b { background:none; color:var(--metal) }
+.ceremony .arena-mode {top:auto;bottom:0;left:14px;font-size:11px}
+.ceremony [role=status]:not(:empty) {
+  position:absolute;bottom:20%;left:50%;transform:translateX(-50%);background:var(--pine);
+  border-radius:16px;padding:9px 14px; width:max-content;max-width:90%;text-align:center;
+}
+.medals {
+  display:grid;grid-template-columns:1fr 1.22fr 1fr;padding:0 3%;gap:1.3%;align-items:start;
+  position:relative; margin-top:-6px;
+}
+.medal {
+  --metal:#f1b38b; min-width:0; text-align:center; padding:18px 14px 15px; color:var(--paper);
+  border-top:1px solid color-mix(in srgb,var(--metal) 55%,transparent);
+  background:linear-gradient(#ffffff08,transparent);
+}
+.medal .label {color:var(--metal); font-size:clamp(10px,1vw,12px);letter-spacing:.18em}
+.place-2 { grid-area:1/1; --metal:#cce1ed }
+.place-1 {
+  grid-area:1/2; --metal:#ffe098; background:linear-gradient(#80591f42,transparent);
+  border-color:#f3c975;
+}
+.medal h3 { font:600 clamp(38px,4.25vw,56px)/1 var(--serif); margin:6px 0 12px; letter-spacing:-.025em }
+.place-1 h3 { color:var(--metal) }
+.medal strong {display:block; font-size:clamp(1rem,1.48vw,1.26rem);font-variant-numeric:tabular-nums}
+#podium .winning-rate {color:#c8dbc7;font-size:.9rem}
+.medal summary {
+  cursor:pointer; border:1px solid #fff2; border-radius:40px; padding:10px 16px;
+  font-size:.85rem; font-weight:550; margin:16px auto 0; color:var(--metal);
+  width:fit-content; list-style:none;
+}
+.medal summary::-webkit-details-marker {display:none}
+.medal summary::after {content:'＋';margin-left:8px}
+.medal details[open] summary::after {content:'−'}
+.medal summary:is(:hover,:focus-visible) {background:#fff1;border-color:var(--metal)}
 .certificate { text-align:left; overflow-wrap:anywhere;font-size:.82rem }
 .certificate img { width:100%;height:auto;display:block; margin:14px 0;border-radius:8px }
 .certificate .tools {color:var(--lime);font-size:.85rem;gap:4px}
 .certificate span {display:block;color:#b5c5b7; margin:14px 0 4px}
-.certificate code {display:block;color:var(--paper);font:12px/1.4 monospace; user-select:all}
-#podium .award-policy { max-width:90ch; margin:20px auto 0; padding:0 16px; text-align:center;color:#c0cfc2;font-size:.85rem }
+.certificate code {display:block;color:var(--paper);font:12px/1.4 monospace;user-select:all}
+.settled {text-align:center;margin:10px 4% 0;padding-top:16px;border-top:1px solid #ffffff24;color:#ffe6b0;font-size:.94rem}
+.settled span {padding:0 6px}
+#podium .award-policy {max-width:88ch;margin:9px auto 0;padding:0 16px;text-align:center;color:#afc3bb;font-size:.82rem}
 #podium>button {color:var(--lime)}
 @media(prefers-reduced-motion:no-preference){
   .hatching {animation:appear 1.35s ease both}
-  .medal {animation:appear .65s ease both}
+  .medal, .regalia {animation:appear .65s ease both}
+  .ceremony .arena-field:has(.arena-targets:not([hidden])) {animation:appear 1s ease both}
   .place-2 { animation-delay:.15s }
   .place-1 { animation-delay:.35s }
   @keyframes appear {from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 }
+@media(min-width:681px) and (max-width:900px) {
+  .medal {padding-inline:6px}
+  .medal summary {padding-inline:8px;font-size:12px}
+}
 @media(max-width:680px){
   #guide .flex {flex-wrap:wrap;gap:10px;font-size:.9rem}
   #guide-next {width:100%}
-  .medals {grid-template-columns:1fr; padding:10px 14px}
-  .medal { grid-area:auto }
-  .ceremony {height:320px}
-  .ceremony .arena-field{inset:43% 2% 10%}
-  .ceremony .arena-mode {bottom:0}
-  .ceremony .arena-targets b {font-size:10px;padding:4px}
   #performance {padding:12px;gap:6px 10px;grid-template-columns:1fr 1fr}
   #performance svg{grid-column:1/-1;grid-row:2}
   #performance div:last-of-type {text-align:right}
+  #podium { width:96%; margin:12px auto; border-radius:16px }
+  .ceremony {
+    height:clamp(375px,103vw,650px);
+    background-image:linear-gradient(#0111105e,transparent 48%,transparent 80%,#081918 100%),url('/awards/terrace.webp');
+  }
+  .victory h2 {font-size:clamp(36px,10vw,56px);margin:6px 0 11px}
+  .ceremony .victory .label {font-size:9px;letter-spacing:.18em}
+  .medals {grid-template-columns:1fr;gap:4px;padding:0 4%}
+  .medal {grid-area:auto;display:grid;grid-template-columns:1fr auto;align-items:center;padding:15px 12px 12px;text-align:left}
+  .medal h3 {font-size:clamp(30px,8.1vw,39px);margin:5px 0 0}
+  .medal .label {letter-spacing:.1em}
+  .winnings {text-align:right}
+  .medal strong {font-size:clamp(14px,3.8vw,18px)}
+  .medal details {grid-column:1/-1;min-width:0}
+  .medal summary {margin:10px 0 0;font-size:13px;padding:8px 14px}
+  .settled {font-size:.85rem}
 }
