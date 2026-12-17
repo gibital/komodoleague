@@ -84,6 +84,8 @@ test('replayed vault opens across denominations and yields identical results on 
     lookback:24,interval:24,runs:3,next:24}];
   room.offset = room.tradingStart - room.start;
   const initial = handle('state');
+  const opening = initial.mine[0];
+  assert.equal(opening.hatchedAt,clock());
   assert.equal(initial.league.rate, '80000000');
   assert.equal(initial.league.board[0].growthDelta, 0);
   assert.ok(BigInt(initial.mine[0].holdings.BONK) > 0n);
@@ -105,7 +107,36 @@ test('replayed vault opens across denominations and yields identical results on 
       room.offset += room.daySeconds;
       handle('state');
     }
-    assert.deepEqual(handle('state').league.board, final.board);
+    // A restart restores the season but requires the owner to reconnect.
+    assert.equal(handle('state').mine[0].allocations,undefined);
+    const saved = handle('practice');
+    assert.deepEqual(saved.league.board, final.board);
+    assert.equal(saved.mine[0].hatchedAt, opening.hatchedAt);
+    assert.equal(saved.mine[0].initial, opening.initial);
+    assert.deepEqual(saved.mine[0].allocations, opening.allocations);
+    assert.notDeepEqual(saved.mine[0].holdings, opening.holdings);
     assert.deepEqual(room.observations.get(0), path);
   } finally { store.remove(room.id); rmdirSync(path); }
+});
+
+test('replay equities require the exact issuer mint, full price history and matching archive', () => {
+  const { instrument,extend }=require('./equities.cjs');
+  const { catalog,archive }=fixture();
+  const mint='XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp';
+  const issuer={symbol:'AAPLx',name:'Apple xStock',deployments:[{network:'Solana',address:mint}],isTradingHalted:false};
+  const list=[{symbol:'aaplx',platforms:{solana:mint},id:'apple-xstock'}];
+  assert.throws(()=>instrument('AAPLx',issuer,[]));
+  assert.throws(()=>instrument('AAPLx',{...issuer,isTradingHalted:true},list));
+  const stock=instrument('AAPLx',issuer,list);
+  archive.series.solana=archive.series.SOL;
+  const data={start:archive.start,length:913,coins:[stock],series:{[stock.id]:{prices:Array(913).fill(85),caps:[],volumes:[]}}};
+  assert.equal(extend(catalog,archive,{...data,start:0}),undefined);
+  const args=extend(catalog,archive,data);
+  const result=pickHistory(...args,()=>0);
+  assert.equal(result.catalog.coins.at(-1).equity,true);
+  assert.equal(result.catalog.coins.at(-1).route.simulated,true);
+  assert.equal(mark(720,'AAPLx',result.replay),85000000n);
+  assert.equal(catalog.coins.some(c=>c.equity),false);
+  data.series[stock.id].prices[700]=null;
+  assert.equal(pickHistory(...args),null);
 });

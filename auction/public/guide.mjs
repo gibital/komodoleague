@@ -1,3 +1,6 @@
+import { capLabel } from './ballot.mjs';
+import { singleReview } from './referendum.mjs';
+
 const $ = id => document.getElementById(id);
 const click = id => () => $(id).click();
 
@@ -38,9 +41,11 @@ export function guide(state, pick, jump) {
   if (!state.guided) return;
   $('new').href='/demo';
   $('next-day').hidden=true;
+  const combined = singleReview(state) || !state.league;
   const stage=(n,label,text,action,fn)=>{
     bar.dataset.step = n;
-    $('guide-stage').textContent='Guided season   /   '+n+' of 6   ·   '+label+'   ·   Simulated SOL';
+    const step = combined && n > 3 ? n - 1 : n;
+    $('guide-stage').textContent = `Guided season   /   ${step} of ${combined ? 5 : 6}   ·   ${label}   ·   Simulated SOL`;
     $('guide-text').textContent=text;
     $('guide-action').textContent = action;
     next.onclick=fn;
@@ -64,27 +69,18 @@ export function guide(state, pick, jump) {
   const name=state.eggs[seat.id].name;
   if (league.preparing) {
     const builder = $('builder');
-    const preview = !seat.revision && builder?.dataset.custom === 'false' && $('mixes')?.firstElementChild.dataset.preview;
-    const context = [name, preview || (builder?.dataset.dirty === 'true' ? 'Unsaved' : seat.revision ? 'Saved' : 'Default mix'),
-      league.vote?.key ? 'Vote optional' : league.vote.cap + '× cap'].join(' · ');
-    if ($('guide-context').textContent !== context) $('guide-context').textContent = context;
     if (!builder) return stage(2,'Portfolio','Choose the coins you can trade this season.','Choose coins',()=>location.hash='vault-'+seat.id);
-    if ($('builder').dataset.dirty === 'true') return stage(2,'Portfolio','Review your changes and save them before continuing.',
-      'Review changes', click('review-allocation'));
-    if (!seat.revision && league.vote?.key) {
-      const custom = () => $('builder').dataset.custom === 'true' || !preview;
-      return stage(2, 'Portfolio', 'Choose a mix or build your own. Save it before hatching.',
-        custom() ? 'Review allocation' : 'Save starter mix', () => {
-          if (custom()) return $('review-allocation').click();
-          $('mixes').firstElementChild.click();
-          $('save-plan').click();
-        });
-    }
+    const context = [name, builder.dataset.summary, league.vote?.key ? '' : capLabel(league.vote.cap)].filter(Boolean).join(' · ');
+    if ($('guide-context').textContent !== context) $('guide-context').textContent = context;
+    if (singleReview(state)) return stage(2, 'Portfolio', 'Pick a mix or build your own. Review your coins and optional vote together.',
+      'Review & hatch', click('hatch'));
+    if (builder.dataset.dirty === 'true') return stage(2,'Portfolio','Save your mix for this egg before continuing.',
+      'Save ' + name, click('save-plan'));
     if (league.vote?.key) return stage(3,'Leverage vote','Vote below or abstain. Reveal the league cap when you’re ready.','Reveal vote',click('reveal'));
-    return stage(3,'Hatching','The league cap is '+league.vote.cap+'×. Hatching locks the saved coins for 30 days.','Hatch '+name,click('hatch'));
+    return stage(3,'Hatching','Season limit · '+capLabel(league.vote.cap)+'. Hatching locks the saved coins for 30 days.','Hatch '+name,click('hatch'));
   }
   if (!league.hour && !seat.desk?.revision) {
-    return stage(4,'Trading strategy',name+' has hatched. Try an automated rule or trade manually. Time advances only when you choose.', 'Choose strategy',()=>{
+    return stage(4,'Trading strategy',name+' has hatched. '+(league.vote?.cap === 0 ? 'Spot only this season.' : 'League cap · '+capLabel(league.vote.cap)+'.')+' Trade manually or set a rule.', 'Choose strategy',()=>{
       const openRules = () => {
         const button = document.querySelector('[data-tab="rules"]');
         if (!button) return;

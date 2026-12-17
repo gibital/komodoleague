@@ -88,6 +88,8 @@ function configure(room, bid, entries) {
   for (const symbol of weights.keys()) {
     if (symbols.includes(symbol)) continue;
     const coin = room.catalog.coins.find(c => c.symbol === symbol);
+    if (coin?.equity) check(room.catalog.historical && pool.replay?.prices[symbol] &&
+      coin.route?.simulated && !pool.catalogHash, 'Equities require historical simulation.');
     check(!coin?.token2022 || metadataOnly(coin.extensions), 'Unsupported Token-2022 extensions.');
     const mint = market.register(pool.vm, symbol, coin?.token2022);
     submit(seats.select(owner, seat, mint,market.tokenProgram(pool.vm,mint)));

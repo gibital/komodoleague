@@ -84,10 +84,10 @@ export function desk(seat, league, send, getQuote, guided = false) {
         </form>
       </div>
       <div class="desk-panel" data-pane="perps">
-        <span class="label">Isolated margin · Simulation</span>
-        <h3>${p ? (p.jupiter?.market ?? 'SOL') + ' perpetual' : guided ? 'SOL practice' : 'Jupiter Perps'}</h3>
-        <div class="desk-summary"><span ${!p ? 'hidden' : ''}>Simulation mark <strong id="perp-price"></strong></span><span>Free margin <strong id="perp-free"></strong></span></div>
-        <p id="realized"></p>
+        <span class="label">${cap === 0 ? 'League vote' : 'Isolated margin · Simulation'}</span>
+        <h3>${cap === 0 ? 'Spot only' : p ? (p.jupiter?.market ?? 'SOL') + ' perpetual' : guided ? 'SOL practice' : 'Jupiter Perps'}</h3>
+        <div class="desk-summary" ${cap === 0 ? 'hidden' : ''}><span ${!p ? 'hidden' : ''}>Simulation mark <strong id="perp-price"></strong></span><span>Free margin <strong id="perp-free"></strong></span></div>
+        <p id="realized" ${cap === 0 ? 'hidden' : ''}></p>
         ${
           p
             ? `<div class="position">
@@ -103,7 +103,7 @@ export function desk(seat, league, send, getQuote, guided = false) {
           <div class="directions"><button type="button" data-side="long" aria-pressed="true">↗ Long</button><button type="button" data-side="short" aria-pressed="false">↘ Short</button></div>
           <div class="desk-grid">
             ${field('Margin (USDC)', 'margin', 1, 999999999, Math.max(1, Math.floor(Number(d.free) / 5000000)), 0.000001)}
-            <label>Leverage <output id="multiplier"></output><input id="leverage" type="range" min="2" max="${cap}" value="${Math.min(3, cap)}"></label>
+            <label>Leverage <output id="multiplier"></output><input id="leverage" type="range" min="1" max="${cap}" value="${Math.min(3, cap)}"></label>
             ${field('Stop loss (%)', 'stop', 0, 89, 25)}
             ${field('Take profit (%)', 'take', 0, 1000, 50)}
           </div>
@@ -112,11 +112,12 @@ export function desk(seat, league, send, getQuote, guided = false) {
           <button class="submit" id="open-perp">Preview Jupiter quote</button>
           <button type="button" class="inline" id="requote" hidden>Refresh quote</button>
         </form>`
+              : cap === 0 ? '<p>Perpetuals are off this season. Use Spot or Strategies to trade your coins.</p>'
               : contracts.length
                 ? '<p>Trading is closed.</p>'
                 : '<p>No perpetual markets were selected before hatch.</p>'
         }
-        <small>One position per seat. The vote caps leverage at ${cap || '—'}×. Exits use net return on margin at each hourly mark. Zero disables a stop or target. A gap can cost the full margin. The season closes remaining positions.</small>
+        <small ${cap === 0 ? 'hidden' : ''}>One position per seat. The vote caps leverage at ${cap || '—'}×. Exits use net return on margin at each hourly mark. Zero disables a stop or target. A gap can cost the full margin. The season closes remaining positions.</small>
         <small id="perp-method"></small>
       </div>
       <div class="desk-panel" data-pane="log"><h3>Recent trades</h3><ol id="fills-log"></ol><h3>Strategy &amp; perpetual events</h3><ol id="trade-log"></ol></div>

@@ -1,9 +1,10 @@
+import { devnetRpc } from './devnet-rpc.mjs';
 // Read-only recovery check. Never access wallet credentials or print sealed bids.
-import { address, createSolanaRpc } from '@solana/kit';
+import { address } from '@solana/kit';
 import { operator, program } from './config.mjs';
 import { reconcile } from './settlement.cjs';
 
-const rpc = createSolanaRpc('https://api.devnet.solana.com');
+const rpc = devnetRpc();
 if (await rpc.getGenesisHash().send() !== 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG')
   throw Error('Devnet required');
 const config = {commitment:'confirmed', encoding:'base64', withContext:true};

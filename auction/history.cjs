@@ -90,8 +90,8 @@ function pickHistory(catalog, archive = load(), draw = randomInt) {
     // USDC is the accounting currency. Keep sub-micro prices (e.g. BONK).
     replay.prices[coin.symbol] = BigInt64Array.from(prices.slice(index, index + END + 1),
       (price, h) => BigInt(Math.round(price / usd[index + h] * 1e12)));
-    const { symbol, id, name, mint, route, groups, token2022, extensions } = coin;
-    return { symbol, id, name, mint, route, groups, token2022, extensions,
+    const { symbol, id, name, mint, route, groups, token2022, extensions, equity } = coin;
+    return { symbol, id, name, mint, route, groups, token2022, extensions, equity,
       cap: caps[index], volume: volumes[index], price: prices[index], day: change(24), week: change(168),
       risk: volatility(prior), trend: prior.filter((_, i) => i % 3 === 0) };
   });
@@ -99,5 +99,10 @@ function pickHistory(catalog, archive = load(), draw = randomInt) {
   return { replay, catalog: { ...catalog, coins, openingRate, screenedAt:catalog.asOf,
     asOf:new Date(start).toISOString(), historical:true } };
 }
-module.exports = { pickHistory, hourly };
+function replaySeason(catalog) {
+  const archive=load();
+  const extended=require('./equities.cjs').extend(catalog,archive);
+  return extended ? pickHistory(...extended) ?? pickHistory(catalog,archive) : pickHistory(catalog,archive);
+}
+module.exports = { pickHistory, hourly, replaySeason };
 if (require.main === module) download().catch(error => { console.error(error.message); process.exitCode=1; });

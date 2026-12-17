@@ -132,7 +132,7 @@ function paint(geometry, fn) {
   }
   geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
 }
-function shell(p, map, cpu) {
+export function shell(p, map, cpu) {
   const geometry = new T.SphereGeometry(1, 48, 32);
   const { position, uv } = geometry.attributes;
   const rotation = new T.Euler(0.04, p.twist, p.lean, 'ZXY');

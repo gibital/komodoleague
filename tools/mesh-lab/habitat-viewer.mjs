@@ -1,3 +1,4 @@
+import { firstBreath, duration } from './first-breath.mjs';
 import * as T from '../../mobile/node_modules/three/build/three.module.js';
 import { headland, sources as shoreMaps, coast } from './headland.mjs';
 import { rootForest, sources as forestMaps, forest } from './root-forest.mjs';
@@ -132,6 +133,13 @@ export function habitatEngine(canvas, software, location, habitat) {
     paint,
     image,
     disposed = false;
+  let intro, subject, elapsed = 0, attempt = 0;
+  function stopIntro() {
+    attempt++;
+    if (subject) subject.visible = true;
+    intro?.dispose();
+    intro = null;
+  }
   const maps = {};
   const loader = new T.TextureLoader();
   return {
@@ -160,12 +168,25 @@ export function habitatEngine(canvas, software, location, habitat) {
       rigs.shared.mesh.material.shadowSide = T.BackSide;
       actor = performer(rigs, rigs.shared, skin, habitat.track);
       world = habitat.build(maps, software);
-      world.scene.add(rigs.shared.scene);
+      subject = rigs.shared.scene;
+      world.scene.add(subject);
       if (software) {
         const textures = Object.fromEntries(Object.entries(maps).map(([k, v]) => [k, levels(v)]));
         paint = habitatPixels(world, rigs.shared, actor, skin, textures);
       }
     },
+    async startIntro(birth) {
+      if (software || disposed) return false;
+      stopIntro();
+      const ticket = attempt;
+      const map = await loader.loadAsync(birth.image);
+      if (disposed || ticket !== attempt) { map.dispose(); return false; }
+      map.colorSpace = T.SRGBColorSpace;
+      elapsed = 0;
+      intro = firstBreath(world.scene,habitat.track,map,birth);
+      return true;
+    },
+    stopIntro,
     draw(state) {
       const w = canvas.clientWidth,
         h = canvas.clientHeight;
@@ -181,9 +202,18 @@ export function habitatEngine(canvas, software, location, habitat) {
       }
       if (renderer && (canvas.width !== width || canvas.height !== height))
         renderer.setSize(width, height, false);
-      const pose = state.motion.tick(state.dt ?? 0, growthAt(state.percent).scale);
-      const head = actor.pose(state.percent, pose);
-      world.update(pose, state.percent, head, state, w / h, actor);
+      const dt = state.dt ?? 0;
+      if (intro && (elapsed += dt) >= duration) {
+        if (!state.percent && state.mode !== 'Still') state.motion = intro.motion;
+        stopIntro();
+        state.finishIntro();
+      }
+      const age = intro ? 0 : state.percent;
+      const scale = growthAt(age).scale;
+      const pose = intro ? intro.pose(elapsed,dt,scale) : state.motion.tick(dt,scale);
+      const head = actor.pose(age, pose);
+      world.update(pose, age, head, state, w / h, actor);
+      intro?.draw(elapsed,world.camera,subject);
       if (renderer) {
         world.reflection?.draw(renderer);
         // Only the main camera refreshes the depth map. Reuse it for the
@@ -201,6 +231,7 @@ export function habitatEngine(canvas, software, location, habitat) {
     lost: () => renderer?.getContext().isContextLost(),
     dispose() {
       disposed = true;
+      stopIntro();
       world?.sun.shadow.dispose();
       world?.water?.dispose();
       world?.reflection?.dispose();

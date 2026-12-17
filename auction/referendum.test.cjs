@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Room } = require('./server.cjs');
-const { sealVote } = require('./public/ballot.mjs');
+const { publicEncrypt } = require('node:crypto');
+const { sealVote, label } = require('./public/ballot.mjs');
 const { tally } = require('./referendum.cjs');
 
 function fixture(users = ['a', 'a', 'b']) {
@@ -30,7 +31,22 @@ test('lower median excludes abstentions, defaults only without ballots and respe
   assert.deepEqual(tally([50, 50, 25, null]), { cap: 50, turnout: 3 });
   assert.deepEqual(tally([3, 5, 6, 9, 7].flatMap((n, i) => Array(n).fill([2, 5, 10, 25, 50][i]))),
     { cap: 25, turnout: 30 });
-  assert.throws(() => tally([100]));
+  assert.deepEqual(tally([0, null, 100]), { cap: 0, turnout: 2 });
+  assert.deepEqual(tally([0, 37, 100]), { cap: 37, turnout: 3 });
+  for (const invalid of [-1, 1.5, 101, 255, 256, '1', NaN]) assert.throws(() => tally([invalid]));
+});
+
+test('spot only is a vote, withdrawal is not, and every integer through 100 is selectable', async () => {
+  const { room, poll, seal } = fixture(['a']);
+  room.handle('a', 'practice');
+  assert.deepEqual(poll.options, Array.from({length: 101}, (_, i) => i));
+  for (const invalid of [-1, 0.5, 101, 255, 256]) await assert.rejects(seal(0, invalid));
+  for (const [revision, choice] of [100, 0, null, 1, 0].entries()) {
+    const result = room.handle('a', 'vote', await seal(0, choice, revision));
+    assert.equal(result.mine[0].vote.choice, choice);
+  }
+  assert.deepEqual(room.handle('a', 'reveal').league.vote, { deadline: poll.deadline, cap: 0, turnout: 1 });
+  assert.equal(room.handle('a', 'hatch').league.vote.cap, 0);
 });
 
 test('only winners can vote, only the owner sees their receipt, and a ballot cannot move between seats', async () => {
@@ -47,7 +63,10 @@ test('only winners can vote, only the owner sees their receipt, and a ballot can
   assert.equal(poll.deadline, room.close + 2 * room.daySeconds);
   assert.equal(room.tradingStart - poll.deadline, room.daySeconds);
   assert.throws(() => cast('a', { ...first, id: 1 }), /Invalid sealed/);
-  const bad = await seal(0, 100);
+  const bad = { ...first, ballot: publicEncrypt({
+    key: Buffer.from(poll.key, 'base64'), type: 'spki', format: 'der',
+    oaepHash: 'sha256', oaepLabel: label(room.id, 0, 0),
+  }, Buffer.of(101)).toString('base64') };
   assert.throws(() => cast('a', bad), /Invalid sealed/);
   assert.throws(() => cast('a', { ...first, ballot: 5 }), /Invalid sealed/);
   const foreign = await sealVote('other-room', poll.key, 0, 0, 50);

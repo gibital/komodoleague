@@ -1,10 +1,11 @@
+import { devnetRpc } from './devnet-rpc.mjs';
 // Read-only devnet diagnostic. A valid HTTP quote alone cannot establish that a
 // program is deployed or that its accounts exist on this cluster.
-import { address, createSolanaRpc } from '@solana/kit';
+import { address } from '@solana/kit';
 import seats from './seats.cjs';
 import { buildSwap } from './jupiter.cjs';
 import { randomBytes } from 'node:crypto';
-const rpc = createSolanaRpc('https://api.devnet.solana.com');
+const rpc = devnetRpc();
 if ((await rpc.getGenesisHash().send()) !== 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG')
   throw Error('Devnet required');
 const programs = [

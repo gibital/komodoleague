@@ -1,7 +1,7 @@
+import { devnetRpc } from './devnet-rpc.mjs';
 // Read-only. Never signs or submits, even if an operator key exists locally.
 import {
   address,
-  createSolanaRpc,
   createTransactionMessage,
   pipe,
   setTransactionMessageFeePayer,
@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { proveLock } from './public/seal.mjs';
 import { payer } from './config.mjs';
 import { Pool } from './chain.cjs';
-const rpc = createSolanaRpc('https://api.devnet.solana.com');
+const rpc = devnetRpc();
 if ((await rpc.getGenesisHash().send()) !== 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG')
   throw Error('Devnet required');
 

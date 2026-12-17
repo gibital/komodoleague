@@ -315,7 +315,7 @@ export function mount(panel, live) {
       fail(error);
       return;
     }
-    if (playing || state.mode !== 'Still') request();
+    if (playing || opening || state.mode !== 'Still') request();
   }
   if (slider) slider.oninput = () => seek(slider.valueAsNumber);
   if (play) play.onclick = () => {
@@ -366,6 +366,7 @@ export function mount(panel, live) {
     details.querySelector('p').textContent = disabled ? message : '';
   }
   function fail(error) {
+    stopIntro();
     console.error(name, phase, error);
     render = null;
     playing = false;
@@ -384,8 +385,40 @@ export function mount(panel, live) {
       'CPU rendering uses the same rigs with simpler lighting and slower playback.';
     update();
   }
-  let generation = 0;
+  let generation = 0, opening = false;
+  const birth = live?.birth;
+  const finishIntro = state.finishIntro = () => {
+    opening = false;
+    birth?.finish();
+  };
+  function stopIntro() {
+    engine?.stopIntro?.();
+    finishIntro();
+  }
+  async function startIntro(current) {
+    if (!birth || software || !habitat || opening) return;
+    opening = true;
+    birth.begin();
+    try {
+      const ready = await engine.startIntro(birth);
+      if (current() && ready && opening) {
+        Object.assign(state,view);
+        last = 0;
+        request();
+      }
+    } catch (error) {
+      if (current()) { stopIntro(); birth.error(error); }
+    }
+  }
+  if (birth) {
+    birth.skip = () => { stopIntro(); request(); };
+    birth.replay = () => {
+      const current = generation;
+      if (render && !software) startIntro(() => current === generation);
+    };
+  }
   function release() {
+    stopIntro();
     generation++;
     started = false;
     render = null;
@@ -452,6 +485,12 @@ export function mount(panel, live) {
         phase=useCPU?'CPU rendering':'WebGL 2 rendering';
         state.dt=0;
       }
+      if (birth && !birth.played && !useCPU && state.mode !== 'Still') {
+        birth.played = true;
+        await startIntro(current);
+        if (!current()) return;
+      }
+      if (birth) birth.ready(!useCPU);
       render = habitat?engine.draw:studio(canvas,rigs,engine,useCPU);
       paintSky(performance.now());
       render(state);

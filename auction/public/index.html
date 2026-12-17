@@ -33,6 +33,7 @@
     <link rel="stylesheet" href="/season.css" />
     <link rel="stylesheet" href="/wallet.css" />
     <link rel="stylesheet" href="/experience.css" />
+    <link rel="stylesheet" href="/birth.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -366,6 +367,10 @@
             <div class="arena-identity"><span class="place"></span><h2></h2></div>
             <p class="live-performance"><span class="yield"></span> since hatch</p>
             <div class="vitals"><output></output> growth · <strong class="rig-length"></strong></div>
+            <div class="birth-tools" hidden>
+              <button class="birth-record">Birth record</button>
+              <button class="birth-replay" hidden>↻ Replay hatch</button>
+            </div>
             <button class="outline back-to-board">All Komodos ↓</button>
           </div>
           <section class="vault-summary">
@@ -379,6 +384,12 @@
         </div>
       </article>
     </template>
+    <dialog id="birth-card" aria-label="Birth record">
+      <form method="dialog"><button aria-label="Close birth record">×</button></form>
+      <canvas role="img"></canvas>
+      <div class="birth-options"><button class="primary">Save portrait ↓</button><button hidden>Share ↗</button></div>
+      <p role="status"></p>
+    </dialog>
     <dialog id="modal" aria-labelledby="dialogTitle">
       <button id="dismiss" aria-label="Close">×</button>
       <div id="panel"></div>

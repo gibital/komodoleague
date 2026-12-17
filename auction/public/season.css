@@ -106,7 +106,6 @@
 #podium .award-policy {max-width:88ch;margin:9px auto 0;padding:0 16px;text-align:center;color:#afc3bb;font-size:.82rem}
 #podium>button {color:var(--lime)}
 @media(prefers-reduced-motion:no-preference){
-  .hatching {animation:appear 1.35s ease both}
   .medal, .regalia {animation:appear .65s ease both}
   .ceremony .arena-field:has(.arena-targets:not([hidden])) {animation:appear 1s ease both}
   .place-2 { animation-delay:.15s }

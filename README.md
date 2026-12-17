@@ -18,9 +18,11 @@ Follow the guide at the top of the page. The clock pauses between moves.
 
 1. **Win an egg.** Pick any egg in the clearing or select **Surprise me** to preview a random one. You can shuffle again before bidding. Keep the suggested **50 SOL**. Select **Review bid** → **Seal 50.0 SOL bid**, then **Close bidding** → **Close and settle**. Settlement can take about a minute. If you bid less and lost, select **Play again**.
 
-2. **Choose your coins.** Check your starting balance. **Save starter mix** allocates 50% to SOL, 30% to USDC and 20% to SKR. Try **9 coins** or **Full set** for a 30-coin mix if your balance allows it. Select an empty slot to pick a market, or a coin name to see its CoinGecko data. Use **Detailed market table** to star coins for your watchlist. To open **Allocation**, select a filled slot or tap a coin in the list beneath the Halo on mobile. Use **Lock** to keep a percentage fixed across edits and presets. Keep two coins unlocked to rebalance, then select **Save portfolio**.
+2. **Choose your coins.** Check your starting balance. In the single-egg demo the **Starter** mix allocates 50% to SOL, 30% to USDC and 20% to SKR. Try **9 coins** or **Full set** for a 30-coin mix if your balance allows it. Select an empty slot to pick a market, or a coin name to see its CoinGecko data. Use **Detailed market table** to star coins for your watchlist. To open **Allocation**, select a filled slot or tap a coin in the list beneath the Halo on mobile. Use **Lock** to keep a percentage fixed across edits and presets. Keep two coins unlocked to rebalance.
 
-3. **Vote and hatch.** Vote on the league’s leverage limit or abstain. Select **Reveal vote** → **Close voting and reveal**. Check your saved allocation one last time, then select the **Hatch** button with your Komodo’s name and confirm **Lock portfolios and hatch**. Your coin list is now fixed for 30 trading days.
+3. **Vote and hatch.** Choose **Review & hatch**. Check your mix and move the slider to vote on the league’s leverage limit, or leave the vote unchecked to abstain. **Lock mix & hatch** saves your allocation, reveals the result and opens your habitat. With multiple winning eggs, save each edited portfolio separately before revealing the vote and hatching together. Your coin list is now fixed for 30 trading days.
+
+   On a WebGL device, **First Breath** shows your egg breaking open in its habitat. Skip or replay it at any time from the habitat. Save the **Birth record** PNG before the season expires to keep your hatchling, starting balance and original allocation.
 
 4. **Set a strategy.** Select **Choose strategy** → **Build SOL daily** → **Activate rule**. This buys SOL with 10% of your available USDC once a day for up to seven purchases. You can also trade manually under **Trade** → **Spot**.
 
@@ -53,7 +55,7 @@ The seat fee is capped so you keep at least 1 SOL to trade, or your whole bid if
 ### What can you change during the season?
 
 - **Coins.** All winners share a three-day selection window. Choose up to 30 coins, including SOL and USDC. Each needs at least 1% of the portfolio and at least one simulated dollar. After hatching you can trade within that list.
-- **Leverage.** Each winning egg gets one vote during the first two days. The choices are 2×, 5×, 10×, 25× and 50×. The middle vote sets the cap, using the lower middle for an even count. Abstentions are excluded. The default is 10× if everyone abstains. The cap applies to simulated SOL perpetuals under **Trade** → **Perpetuals**.
+- **Leverage.** Each winning egg gets one vote during the first two days. Choose **Spot only** (0) to disable perpetuals or any whole number from 1× to 100× to cap them. The middle vote sets the cap, using the lower middle for an even count. Abstentions are excluded. The default is 10× if everyone abstains. The cap applies to simulated SOL perpetuals under **Trade** → **Perpetuals**.
 - **Trading strategy.** Add or cancel automated spot rules during trading. Use **+1h**, **+1 day** or **+7 days** to see what happens. Fast-forward evaluates every intervening hour.
 
 ### How do growth and scoring differ?
@@ -76,7 +78,9 @@ Market research powered by [CoinGecko API](https://www.coingecko.com/en/api/).
 
 Two Anchor programs run inside LiteSVM, a local Solana simulator. The [auction program](programs/komodo-auction/src/lib.rs) checks encrypted bids with Solana’s native proof verifier, holds escrow and splits the prizes. The [vault program](programs/komodo-vault/src/lib.rs) restricts spot swaps to the coins picked for each seat. The [season coordinator](auction/standings.cjs) calculates returns and the [trophy service](auction/trophies.cjs) mints and verifies Metaplex Core assets in the same simulation.
 
-No real funds move and no public-chain NFT is issued. The [privacy notes](auction/PRIVACY.md) explain the operator’s role, the separate Arcium prototype and the proposed use of Helius Privacy Rings.
+The public game still runs in simulation. No real funds move and no public-chain NFT is issued. The [privacy notes](auction/PRIVACY.md) explain the operator’s role, the separate Arcium prototype and the proposed use of Helius Privacy Rings.
+
+Both programs are also deployed on **Solana devnet** for separate integration tests. View the [auction](https://explorer.solana.com/address/CfXbf8MSHd2NwUsfgEfvX3nvDdCVQZimF2yBP6kdfmZj?cluster=devnet) and [vault](https://explorer.solana.com/address/8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS?cluster=devnet) or follow the [read-only verification steps](auction/README.md#devnet-verification).
 
 ## What we built from 1 December 2026 onward
 
@@ -104,6 +108,6 @@ npm --prefix auction start
 
 Open [the local guided season](http://127.0.0.1:4207/demo) once the server starts. The first launch builds the 3D models from the included rigs. Run `npm --prefix auction test` to check the auction and season logic.
 
-**Optional market refresh.** The local game starts with a practice list if no snapshot exists. To populate the market charts, set `COINGECKO_API_KEY` and `COINGECKO_API_TIER` (`demo` or `pro`) in the ignored root `.env` using [the example](.env.example). From the repository root run `npm --prefix auction run coins`, then `npm --prefix auction run history`. To include an earlier 89 days, also run `npm --prefix auction run history -- --extend`. Restart the server and start a new season. This uses API credits and checks Jupiter routes. Keep credentials on the server.
+**Optional market refresh.** The local game starts with a practice list if no snapshot exists. To populate the market charts, set `COINGECKO_API_KEY` and `COINGECKO_API_TIER` (`demo` or `pro`) in the ignored root `.env` using [the example](.env.example). From the repository root run `npm --prefix auction run coins`, then `npm --prefix auction run history`. To include an earlier 89 days, also run `npm --prefix auction run history -- --extend`. Optionally run `npm --prefix auction run equities` last to include six Solana xStocks in simulated historical seasons. Restart the server and start a new season. This uses API credits and checks Jupiter routes. Keep credentials on the server.
 
 [Detailed setup and tests](auction/README.md) · [Earlier Expo prototype notes](https://github.com/gibital/komodoleague/blob/3d54eb0382c6292b47c8a37e17d7ed6f5bf1e534/README.md#earlier-mobile-prototype)

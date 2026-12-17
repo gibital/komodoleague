@@ -1,4 +1,4 @@
-// LiteSVM only. Wallet participants supply their own transaction signatures. All proof verification runs in the native program.
+// The Pool executor is LiteSVM only. SeasonInstructions also supports unsigned devnet simulation. Wallet participants supply their own transaction signatures. All proof verification runs in the native program.
 const { createHash, randomBytes } = require('node:crypto');
 const { join } = require('node:path');
 const local = require('node:module').createRequire(join(__dirname, '../tests/vault/package.json'));
@@ -22,11 +22,59 @@ const account = (pubkey, isSigner = false, isWritable = true) => ({ pubkey, isSi
 const read = (key) => account(key, false, false);
 const system = read(SystemProgram.programId);
 const TICK = 100000000n;
-class Pool {
+class SeasonInstructions {
+  createInstruction(host, developer, reader, {id,close,end,selection,trading,snapshot,tick,catalog}) {
+    if (!/^[0-9a-f]{32}$/.test(id)) throw Error('Expected a 128-bit season ID');
+    this.close = close;
+    this.tick = BigInt(tick);
+    this.selection = selection;
+    this.trading = trading;
+    this.id = id;
+    this.catalogHash = catalog && seats.catalogHash(catalog);
+    this.season = pda(Buffer.from('season'), host.toBuffer(), Buffer.from(id, 'hex'));
+    return this.instruction(
+      'create',
+      [account(host, true), read(developer), account(this.season), system],
+      Buffer.from(id, 'hex'), u64(close), u64(end), Buffer.from(reader, 'hex'),
+      u64(this.tick), u64(selection), u64(trading), u64(snapshot),
+      this.catalogHash ?? Buffer.alloc(32), Buffer.of(catalog?.coins.length ?? 0),
+    );
+  }
+  wallet(p) {
+    return pda(Buffer.from('wallet'), this.season.toBuffer(), p.publicKey.toBuffer());
+  }
+  address(p, id) {
+    return pda(Buffer.from('bid'), this.season.toBuffer(), p.publicKey.toBuffer(), Buffer.of(id));
+  }
+  instruction(name, keys, ...args) {
+    const data = Buffer.concat([
+      createHash('sha256')
+        .update('global:' + name)
+        .digest()
+        .subarray(0, 8),
+      ...args,
+    ]);
+    return new TransactionInstruction({ programId, keys, data });
+  }
+  funding(p, ticks, target) {
+    return this.instruction(
+      'fund',
+      [
+        account(p.publicKey, true),
+        account(this.season),
+        account(this.wallet(p)),
+        system,
+        read(target ?? programId),
+      ],
+      u64(ticks),
+    );
+  }
+}
+class Pool extends SeasonInstructions {
   constructor(close, end, start = 0, options = {}) {
+    super();
     const { operator, id = randomBytes(16).toString('hex'), catalog,
       selection = 3 * 86400, trading = 30 * 86400, snapshot = 86400, tick = TICK } = options;
-    if (!/^[0-9a-f]{32}$/.test(id)) throw Error('Expected a 128-bit season ID');
     if (operator) {
       // Share even atomic VM replacements, never an independent copy of the ledger.
       Object.defineProperty(this, 'vm', { get: () => operator.vm, set: value => { operator.vm = value; } });
@@ -40,23 +88,11 @@ class Pool {
       this.host = this.player();
       this.developer = this.player();
     }
-    this.close = close;
-    this.tick = BigInt(tick);
-    this.selection = selection;
-    this.trading = trading;
-    this.id = id;
-    this.catalogHash = catalog && seats.catalogHash(catalog);
-    this.season = pda(Buffer.from('season'), this.host.publicKey.toBuffer(), Buffer.from(id, 'hex'));
     this.reader = prove({ op: 'key' });
     this.parties = mpc.parties();
-    this.call(
-      'create',
-      this.host,
-      [account(this.host.publicKey, true), read(this.developer.publicKey), account(this.season), system],
-      Buffer.from(id, 'hex'), u64(close), u64(end), Buffer.from(this.reader.reader, 'hex'),
-      u64(this.tick), u64(selection), u64(trading), u64(snapshot),
-      this.catalogHash ?? Buffer.alloc(32), Buffer.of(catalog?.coins.length ?? 0),
-    );
+    const create = this.createInstruction(this.host.publicKey, this.developer.publicKey,
+      this.reader.reader, {id,close,end,selection,trading,snapshot,tick,catalog});
+    this.send(this.host, [create]);
   }
   player(existing) {
     // One signing identity can have different free balances and masks per season.
@@ -85,12 +121,6 @@ class Pool {
     clock.unixTimestamp = BigInt(t);
     this.vm.setClock(clock);
   }
-  wallet(p) {
-    return pda(Buffer.from('wallet'), this.season.toBuffer(), p.publicKey.toBuffer());
-  }
-  address(p, id) {
-    return pda(Buffer.from('bid'), this.season.toBuffer(), p.publicKey.toBuffer(), Buffer.of(id));
-  }
   data(addr) {
     return Buffer.from(this.vm.getAccount(addr.toString()).data);
   }
@@ -118,31 +148,8 @@ class Pool {
     }
     return getSignatureFromTransaction(decoded);
   }
-  instruction(name, keys, ...args) {
-    const data = Buffer.concat([
-      createHash('sha256')
-        .update('global:' + name)
-        .digest()
-        .subarray(0, 8),
-      ...args,
-    ]);
-    return new TransactionInstruction({ programId, keys, data });
-  }
   call(name, payer, keys, ...args) {
     return this.send(payer, [this.instruction(name, keys, ...args)]);
-  }
-  funding(p, ticks, target) {
-    return this.instruction(
-      'fund',
-      [
-        account(p.publicKey, true),
-        account(this.season),
-        account(this.wallet(p)),
-        system,
-        read(target ?? programId),
-      ],
-      u64(ticks),
-    );
   }
   fund(p, ticks, referral) {
     const target = referral ? this.address(referral.player, referral.id) : null;
@@ -376,4 +383,4 @@ class Pool {
     };
   }
 }
-module.exports = { Pool, TICK };
+module.exports = { Pool, SeasonInstructions, TICK };

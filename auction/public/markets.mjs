@@ -113,7 +113,8 @@ function research(c, asOf, historical) {
     link.rel = 'noopener noreferrer';
     panel.append(link);
   }
-  panel.append(item('p', c.route ?
+  panel.append(item('p', c.equity ?
+    'xStock · Historical simulation only. Each unit tracks the CoinGecko token price. No separate dividend credit, live custody or share ownership.' : c.route ?
     'Jupiter · Buy and sell builds against ' + c.route.base + ' passed the vault decoder on ' +
       new Date(c.route.checkedAt).toLocaleString() + '. Live execution is unverified.' :
     'Discovery data only. Trading uses simulated prices. No live route has been verified.'));
@@ -133,6 +134,8 @@ export function markets(catalog, draft, toggle, blocked, colors) {
   const filters = {
     All: () => true, '★ Watchlist': c => watch.has(key(c)), Selected: c => draft.inputs.has(c.symbol),
   };
+  const equities = coins.filter(c=>c.equity).length;
+  if (equities) filters.Equities = c => c.equity;
   if (asOf) {
     filters.Gainers = c => c.day > 0;
     filters.Losers = c => c.day < 0;
@@ -186,8 +189,9 @@ export function markets(catalog, draft, toggle, blocked, colors) {
       'This older season uses global volume and has no Solana liquidity screen.'));
     more.append(item('p','Volatility is the standard deviation of hourly log returns over seven days. High volatility is the top quarter of this list. Select a coin name for more data.'));
     if (catalog.routes) more.append(item('p', catalog.liquid + ' passed the liquidity and history checks. ' +
-      coins.length + ' also passed the vault’s token and two-way Jupiter route checks through SOL or USDC at about $1,000. ' +
+      (coins.length - equities) + ' also passed the vault’s token and two-way Jupiter route checks through SOL or USDC at about $1,000. ' +
       'We require at most 1% impact each way and at most 2% round-trip loss. Saved portfolios are tested in a local vault. Live execution is unverified.'));
+    if (equities) more.append(item('p',equities + ' xStocks are separate replay markets. We match Solana mints to issuer records and use complete hourly token prices. The vault route and liquidity screen applies to crypto only.'));
     $('market-filters').append(more);
   } else info.textContent = 'Offline practice list · Simulated trading prices.';
   $('watchlist').onclick = () => {

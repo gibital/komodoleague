@@ -2,7 +2,7 @@
 
 ## Play a guided season
 
-[Open the demo](https://komodo-league-production.up.railway.app/demo) or visit [the local demo](http://127.0.0.1:4207/demo) after setup. The guide pauses the clock and keeps the auction bids repeatable while varying rival trading strategies. Pick an egg or use **Surprise me** for a random preview. Bid 50 simulated SOL, close bidding, save the starter mix, vote on leverage and hatch. Activate a trading rule, advance twice by seven days, visit the habitat or clearing and finish the season. Guided rooms expire after two hours and the hosted service can lose them on restart. Save portraits before leaving.
+[Open the demo](https://komodo-league-production.up.railway.app/demo) or visit [the local demo](http://127.0.0.1:4207/demo) after setup. The guide pauses the clock and keeps the auction bids repeatable while varying rival trading strategies. Pick an egg or use **Surprise me** for a random preview. Bid 50 simulated SOL, close bidding, select **Review & hatch**, optionally vote on leverage and select **Lock mix & hatch**. Activate a trading rule, advance twice by seven days, visit the habitat or clearing and finish the season. Guided rooms expire after two hours and the hosted service can lose them on restart. Save portraits before leaving.
 
 ## Run the rehearsal
 
@@ -92,9 +92,9 @@ Every seat has the same three-day selection window, measured from the scheduled 
 
 ### Leverage referendum
 
-Each winning egg can cast, change or withdraw a private ballot during the first 48 hours after bidding closes. Choose 2×, 5×, 10×, 25× or 50×. The server orders the latest non-abstaining votes and takes the lower median. If none are cast the cap is 10×. Simulated winners independently draw uniformly among the five choices and abstention. The public result includes turnout and the cap. Individual receipts disappear at reveal. Portfolio selection remains open for the final 24 hours.
+Each winning egg can cast, change or withdraw a private ballot during the first 48 hours after bidding closes. Choose 0 for spot only or a whole-number perpetual cap from 1× to 100×. A spot-only vote counts toward the result. Withdrawing removes a vote. The server orders the latest non-abstaining votes and takes the lower median. If none are cast the cap is 10×. Simulated winners independently draw uniformly among 2×, 5×, 10×, 25×, 50× and abstention. The public result includes turnout and the cap. Individual receipts disappear at reveal. Portfolio selection remains open for the final 24 hours.
 
-In the local rehearsal these phases take two minutes and one minute. In solo mode use **Reveal vote now** to advance to the final day, then **Start trading now** to hatch. Shared rooms follow the clock. A room already settled before this feature keeps its original schedule. The cap limits simulated SOL, BTC and ETH perpetuals in the rehearsal coordinator. The on-chain vault handles spot swaps. See [ballot privacy](PRIVACY.md#leverage-ballots).
+In the local rehearsal these phases take two minutes and one minute. In a non-guided solo rehearsal use **Reveal vote now** to advance to the final day, then **Hatch all eggs** to hatch. Shared rooms follow the clock. A room already settled before this feature keeps its original schedule. The cap limits simulated SOL, BTC and ETH perpetuals in the rehearsal coordinator. The on-chain vault handles spot swaps. See [ballot privacy](PRIVACY.md#leverage-ballots).
 
 ### Coin discovery and hatching
 
@@ -112,6 +112,8 @@ When the common deadline arrives, all eggs hatch together. Visitors and wallets 
 
 Run `npm --prefix auction run history` after screening coins. This requests 89 days of hourly USD prices, market caps and global volume per coin. Each optional `npm --prefix auction run history -- --extend` adds the preceding 89 days. Both commands use one CoinGecko range request per eligible coin and store the result in the ignored server archive at `artifacts/auction-history.json`. Restart the local server after refreshing. The demo packager checks for a usable window and includes the archive without any keys.
 
+For the optional **Equities** filter, run `npm --prefix auction run equities` after your last history refresh. This matches the issuer’s Solana mints to CoinGecko, then fetches hourly prices for AAPLx, NVDAx, TSLAx, MSFTx, SPYx and QQQx. The generated archive must span the same period as the crypto archive. Restart the server and create a new season. Trades use simulated units of the listed token at its historical price. They never buy shares, custody tokens or route equity swaps through Jupiter.
+
 New guided and standard rival seasons sample a UTC midnight uniformly from complete windows. They require seven days of prior history, an opening mark and 720 hours of trading. All core assets and enough markets for the full preset must have prices. The game drops incomplete optional assets for that window. Coin eligibility uses today's screened universe, so this replay has survivorship bias. The picker uses historical USD observations. Accounting uses each coin's hourly USD price divided by USDC's USD price. Fees and price impact come from simulated pools. Historical perpetuals use SOL only. Saved seasons retain their original data. Players-only, timed wallet rehearsals and offline games without usable history retain synthetic prices starting at 150 USDC per SOL.
 
 Each rival picks one to three additional coins without replacement when affordable. The game normalizes random weights while respecting opening minimums. Five strategies have equal draw probabilities. Rivals hold, accumulate on a schedule, buy a rise, buy a dip or trim above a moving average. Active strategies check every 24, 48 or 72 hours, spend 5–25% of the available input and stop after 4–12 fills. Conditional triggers use a 24-hour lookback and thresholds of 1.5–6%. A condition may never fire. The price series, starting weights and rule progress persist across reloads. Rankings compare the marked value of every position with the seat’s opening value. Equal percentage returns share a rank.
@@ -122,7 +124,7 @@ Both programs build with the command above. The auction program records the net 
 
 Each seat starts with its full bankroll in wrapped SOL and an empty devnet USDC token account. The local test server saves its disposable signing keys in the private room snapshot. The fixtures command downloads [Jupiter’s public test programs](https://github.com/jup-ag/jupiter-amm-implementation/tree/cc068c9d1df0060c62f9a8a4fc37ea13ea7b9b39/jupiter-core/tests/fixtures) and the devnet Orca Whirlpool program. All three SHA-256 hashes are pinned. Without Whirlpool, new seasons exclude Token-2022. A missing pair disables swap previews and skips execution tests. A partial or modified pair fails to load. The binaries stay outside Git.
 
-Choose **Players only**, bid 3.5 SOL on two eggs, close bidding and choose **Use practice wallet**. Add a fourth coin on one egg and save. Switch seats to check the other list. Wait three minutes or use **Reveal vote now** and then **Start trading now** in a solo rehearsal. After hatching, each seat can swap only within its final list. Trading lasts 30 minutes, a full 720 simulated hours. Quotes expire after 30 real seconds.
+Choose **Players only**, bid 3.5 SOL on two eggs, close bidding and choose **Use practice wallet**. Add a fourth coin on one egg and save. Switch seats to check the other list. Wait three minutes or use **Reveal vote now** and then **Hatch all eggs** in a solo rehearsal. After hatching, each seat can swap only within its final list. Trading lasts 30 minutes, a full 720 simulated hours. Quotes expire after 30 real seconds.
 
 On the first request at or after hatch, the local coordinator runs opening buys with disposable signers at hour zero. Each seat gets the same starting reserves and zero opening fees. Targets can differ slightly from actual holdings due to price impact and rounding. Trading uses a synthetic Orca pool per pair through Jupiter v6, with 0.20% fees. The pools reprice hourly. The client rejects impact above 2% including fees. The vault enforces a minimum output with 1% slippage allowance.
 
@@ -134,7 +136,7 @@ The vault program enforces the common selection deadline, membership, at most 30
 
 In **Strategies**, add up to six rules per seat. Choose a screened pair, a percentage of spendable input, a check interval and a maximum number of fills. Choose a schedule, a price change or a deviation from a trailing simple moving average. Each condition checks the input token against USDC, or the output token when spending USDC. A lookback of 24 needs 24 elapsed hours. Rules evaluate at the chosen interval while the condition holds. Each successful fill uses the remaining free balance in creation order. Skips cost no fills. **Activity** shows the last 20 rule and position events.
 
-Choose perpetual markets separately from spot allocations during coin selection. SOL is selected by default. BTC and ETH are optional in the non-guided synthetic rehearsal. Historical replay uses SOL only. Save before hatch to lock the list for this seat. Under **Perpetuals**, pick a market and direction, set at least 1 USDC of margin and 2× to the voted cap, then preview and confirm. One isolated position may be open per seat.
+Choose perpetual markets separately from spot allocations during coin selection. SOL is selected by default. BTC and ETH are optional in the non-guided synthetic rehearsal. Historical replay uses SOL only. Save from Markets or Allocation. A single-seat guided review saves the mix at hatch. Under **Perpetuals**, pick a market and direction, set at least 1 USDC of margin and 1× to the voted cap, then preview and confirm. One isolated position may be open per seat.
 
 A Jupiter preview sends order terms with a fresh disposable address to the [Jupiter Perps API](https://perps-api.jup.ag/v1/docs). The server discards transaction data. A preview lasts up to 30 seconds and is bound to the seat, session and exact terms. Confirmation is local. Entry, exposure, opening costs, hourly borrowing rate and liquidation reference come from the preview. Hourly returns follow the simulated market path relative to entry. The rate and liquidation reference stay fixed and the closing fee is estimated using the opening rate. A failed quote never switches automatically to offline pricing.
 
@@ -196,11 +198,27 @@ To enable live sign-in, configure an [X OAuth 2.0 Web App](https://docs.x.com/fu
 
 ## Devnet verification
 
+Both Anchor programs were deployed to devnet on 17 December 2026 with the operator as upgrade authority. The build uses [sBPF v3](https://solana.com/upgrades) and locked Rust dependencies. The program loader and the sBPF build target are separate version choices.
+
+| Program | Devnet address |
+| --- | --- |
+| Auction | [CfXbf8MSHd2NwUsfgEfvX3nvDdCVQZimF2yBP6kdfmZj](https://explorer.solana.com/address/CfXbf8MSHd2NwUsfgEfvX3nvDdCVQZimF2yBP6kdfmZj?cluster=devnet) |
+| Vault | [8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS](https://explorer.solana.com/address/8KGy694nPSYTrA3Pw2iH29KkzHGBBC4S3x7JEeVTEUBS?cluster=devnet) |
+
+After building locally, run the checks below. They require no signing keys and never broadcast transactions. The server-side scripts read the root `.env`. An explicit private HTTPS `SOLANA_RPC_URL` takes priority. With the public default, setting `HELIUS_API_KEY` selects Helius devnet. These settings do not configure the Solana CLI.
+
 ```sh
-npm --prefix auction run devnet
 npm --prefix auction run preflight
+npm --prefix auction run devnet
+npm --prefix auction run devnet:season
+npm --prefix auction run operator:check
+npm --prefix auction run oracle:check
 ```
 
-The first command builds fresh synthetic proofs and runs unsigned simulations against the native proof verifier on Solana devnet. It includes the aggregate from a local three-wallet auction and a tampered negative control. The configured payer is a placeholder for signature-disabled simulation. The second checks both proposed program addresses, the operator and simulation wallet balances, and the combined deployment reserve before fees. Override the public fee payer with the KOMODO_AUCTION_PAYER environment variable. The reserve estimate assumes [loader v3 buffer reuse](https://github.com/anza-xyz/agave/blob/master/programs/bpf_loader/src/lib.rs#L318-L324) and no program growth allowance. Neither command signs or broadcasts.
+- **preflight** checks program ownership, executable status, program data addresses, deployed bytes and upgrade authority. A different local toolchain can produce a different binary. For missing programs it estimates rent before fees, assuming no growth allowance or existing buffer.
+- **devnet** simulates the native proof verifier with fresh synthetic inputs, an aggregate and a corrupted proof.
+- **devnet:season** simulates creating a season and funding 45 ticks at 0.001 devnet SOL each. It verifies the simulated season, catalog commitment, bidder and escrow lamports including rent. The disposable reader is discarded. Override the public simulation payer with `KOMODO_AUCTION_PAYER`.
+- **operator:check** reports outstanding work on existing devnet seasons without reading secrets.
+- **oracle:check** inspects Pyth SOL, USDC and SKR push accounts on devnet. It exits nonzero for missing, unverified, stale or low-confidence prices. It never supplies prices to historical replay or authorizes settlement.
 
-Both Anchor programs have been built and tested locally. Before deployment verify each signing key's public address against the declared program ID. The default generated vault key can differ. The web service still uses LiteSVM. Live use still requires program deployment, real blockhashes, transaction submission and confirmation, a protected operator signer and reader, and an online settlement worker. Keep test funds on devnet. See [privacy and custody](PRIVACY.md) before any network testing.
+The website still runs LiteSVM. Network play needs wallet submission and confirmation, protected signing and reader services, a settlement worker and reliable oracle updates. The host currently attests standings. See [privacy and custody](PRIVACY.md) before any network testing.

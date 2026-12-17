@@ -48,12 +48,13 @@ function terms(room, bid, body) {
   check(perps.allowed(bid).includes(body.market ?? 'SOL'), 'Choose a perpetual market locked at hatch.');
   const { side, leverage, collateral, stop, take } = body;
   const cap = room.poll?.result?.cap;
+  check(cap !== 0, 'Spot only. Perpetuals are disabled for this season.');
   check(
     cap && symbols.includes('SOL') && symbols.includes('USDC') && !bid.position,
     'Perpetual unavailable or already open.',
   );
   check(
-    ['long', 'short'].includes(side) && integer(leverage, 2, cap),
+    ['long', 'short'].includes(side) && integer(leverage, 1, cap),
     'Choose a direction and stay within the season cap.',
   );
   check(typeof collateral === 'string' && /^[1-9]\d{0,14}$/.test(collateral), 'Enter USDC margin.');

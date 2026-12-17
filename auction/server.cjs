@@ -28,7 +28,7 @@ const { Identity, Invalid, check } = require('./identity.cjs');
 const trading = require('./trading.cjs');
 const perps = require('./perps.cjs');
 const { advanceTrades, standings, beforeSwap, seasonHour } = require('./standings.cjs');
-const { pickHistory } = require('./history.cjs');
+const { replaySeason } = require('./history.cjs');
 const { catalog: coinCatalog } = require('./coins.cjs');
 const portfolio = require('./portfolio.cjs');
 const referendum = require('./referendum.cjs');
@@ -83,7 +83,7 @@ class Room {
     if (!plan && this.market && !this.pool.vm.getAccount(String(seats.WHIRLPOOL)).executable)
       this.catalog.coins = this.catalog.coins.filter(coin => !coin.token2022);
     if ((guided || bots) && this.market && !plan) {
-      const season = pickHistory(this.catalog);
+      const season = replaySeason(this.catalog);
       if (season) {
         this.catalog = season.catalog;
         this.pool.replay = season.replay;
@@ -120,6 +120,7 @@ class Room {
     if (!this.started && time >= this.tradingStart) {
       this.pool.time(this.chainTime(this.tradingStart));
       portfolio.openPositions(this);
+      this.hatchedAt = this.guided ? this.clock() : this.tradingStart - this.offset;
       this.started = true;
       this.tradeHour = 0;
     }
@@ -610,6 +611,7 @@ class Room {
           receipt.perpMarkets = perps.allowed(bid);
           if (this.poll && !this.poll.result) receipt.vote = referendum.receipt(this, id);
           if (this.started) {
+            receipt.hatchedAt = this.hatchedAt;
             const path = this.observations.get(id);
             receipt.performance = path?.filter((value,i) => i % 24 === 0 || i === path.length - 1);
           }

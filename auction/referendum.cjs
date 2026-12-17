@@ -2,12 +2,12 @@
 // retrieve its choice. Discard individual ballots once the result is final.
 const { generateKeyPairSync, privateDecrypt, publicEncrypt, randomInt } = require('node:crypto');
 const { check } = require('./identity.cjs');
-const { label } = require('./public/ballot.mjs');
+const { label, maxLeverage, encodeChoice, decodeChoice } = require('./public/ballot.mjs');
 
-const options = [2, 5, 10, 25, 50];
+const rivalChoices = [2, 5, 10, 25, 50];
 function tally(votes) {
   const cast = votes.filter(v => v !== null).sort((a, b) => a - b);
-  if (!cast.every(v => options.includes(v))) throw Error('Invalid leverage choice');
+  cast.forEach(encodeChoice);
   return { cap: cast.length ? cast[Math.floor((cast.length - 1) / 2)] : 10, turnout: cast.length };
 }
 
@@ -25,11 +25,11 @@ function open(room) {
   for (const [id, bid] of room.winners) {
     if (!bid.rival) continue;
     // Each simulated winning egg draws independently and sits out 1 in 6 times.
-    const choice = options[randomInt(options.length + 1)];
+    const choice = rivalChoices[randomInt(rivalChoices.length + 1)];
     if (choice === undefined) continue;
     const box = publicEncrypt({
       key: publicKey, type: 'spki', format: 'der', oaepHash: 'sha256', oaepLabel: label(room.id, id, 0),
-    }, Buffer.of(choice));
+    }, Buffer.of(encodeChoice(choice)));
     poll.ballots.set(id, { box, revision: 1 });
   }
   room.poll = poll;
@@ -39,8 +39,8 @@ function read(room, id, { box, revision }) {
   const bytes = privateDecrypt({
     key: room.poll.privateKey, oaepHash: 'sha256', oaepLabel: label(room.id, id, revision - 1),
   }, box);
-  if (bytes.length !== 1 || (bytes[0] !== 0 && !options.includes(bytes[0]))) throw Error('Invalid vote');
-  return bytes[0] || null;
+  if (bytes.length !== 1) throw Error('Invalid vote');
+  return decodeChoice(bytes[0]);
 }
 
 function cast(room, time, { id, revision, ballot }) {
@@ -72,7 +72,7 @@ function view(room) {
   const poll = room.poll;
   if (!poll) return;
   const { deadline, result } = poll;
-  return result ? { deadline, ...result } : { deadline, options: [...options], key: poll.key };
+  return result ? { deadline, ...result } : { deadline, options: [...Array(maxLeverage + 1).keys()], key: poll.key };
 }
 
 module.exports = { open, cast, receipt, finalize, view, tally };

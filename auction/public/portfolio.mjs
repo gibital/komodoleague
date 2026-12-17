@@ -1,3 +1,4 @@
+import { singleReview } from './referendum.mjs';
 import { basisPoints, marketOrder, preset, seatLimit, limits, opening, rebalance, distribute, unit } from './weights.mjs';
 import { dataCredit, item, markets, isStable } from './markets.mjs';
 
@@ -8,11 +9,25 @@ const drafts = new Map();
 const percent = n => (n / 100).toFixed(2);
 export function clearDrafts() { drafts.clear(); }
 
+export function portfolioIntent(seat) {
+  const draft = drafts.get(seat.vault);
+  if (!draft || draft.revision !== seat.revision) return;
+  return { id: seat.id, revision: seat.revision, allocations: [...draft.inputs], perpMarkets: [...draft.perpMarkets] };
+}
+
+export function hasEdits(seat) {
+  const intent = portfolioIntent(seat);
+  return !!intent && (JSON.stringify(intent.allocations) !== JSON.stringify(seat.allocations) ||
+    intent.perpMarkets.join() !== (seat.perpMarkets ?? ['SOL']).join());
+}
+
 const palette = {
   SOL: '#b69cff', USDC: '#83cbff', SKR: '#b4f593', JUP: '#78e9ce',
   BONK: '#ffb873', PYTH: '#f7aee8', RAY: '#96aefc', JITOSOL: '#f8d678',
   RENDER: '#fa988b', ORCA: '#93e7ec', PENGU: '#ffdcc0', USDT: '#97e8be',
 };
+
+export const coinColor = (symbol,i) => Object.hasOwn(palette, symbol) ? palette[symbol] : 'hsl(' + (i * 137 % 360) + ',76%,76%)';
 
 function lockIcon(locked) {
   return `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -123,13 +138,16 @@ export function showPortfolio(state, seat, save, refreshGuide) {
   const capacity = Math.min(maximum, coins.length);
   const symbols = [...bySymbol.keys()];
   const colors = new Map(coins.map(({symbol}, i) =>
-    [symbol, Object.hasOwn(palette, symbol) ? palette[symbol] : 'hsl(' + (i * 137 % 360) + ' 76% 76%)']));
+    [symbol, coinColor(symbol,i)]));
   const budget = Number(BigInt(seat.initial) * BigInt(state.catalog.openingRate ?? opening) / unit) / 1e6;
+  const combined = singleReview(state);
   const saved = seat.allocations;
   const savedMarkets = seat.perpMarkets ?? ['SOL'];
+  const initial = combined && !seat.revision
+    ? preset(3, symbols, { minimum, maximum }, new Map(), new Set()) ?? saved : saved;
   const prior = drafts.get(seat.vault);
   const draft = prior?.revision === seat.revision ? prior : {
-    revision: seat.revision, perpMarkets: savedMarkets, inputs: new Map(saved),
+    revision: seat.revision, perpMarkets: savedMarkets, inputs: new Map(initial),
     // Keep local locks through a save, but never carry a stale lock onto a changed weight.
     locks: new Set(saved.filter(([s, w]) => prior?.locks.has(s) && prior.inputs.get(s) === w).map(([s]) => s)),
     slots: prior?.slots ?? Array(seatLimit).fill(null), active: -1, allocating: prior?.allocating ?? false,
@@ -227,10 +245,11 @@ export function showPortfolio(state, seat, save, refreshGuide) {
       </div>
       <div class="plan-footer">
         <p id="plan-status" role="status"></p>
-        <button id="review-allocation" class="submit">Review allocation →</button>
         <button id="save-plan" class="submit" hidden>Save portfolio</button>
       </div>
     </section>`;
+  $('save-plan').hidden = combined;
+  host.querySelector('.perp-picks').hidden = state.league.vote?.cap === 0;
   $('budget').textContent = cash.format(budget);
   $('portfolio-title').textContent = 'Egg ' + String(seat.id + 1).padStart(2, '0') + '   /   ' + state.eggs[seat.id].name;
   host.querySelector('.halo-egg').src = state.eggs[seat.id].image;
@@ -239,16 +258,11 @@ export function showPortfolio(state, seat, save, refreshGuide) {
     draft.allocating = allocating;
     $('open-markets').setAttribute('aria-pressed', String(!allocating));
     $('open-allocation').setAttribute('aria-pressed', String(allocating));
-    $('market-browser').hidden = $('review-allocation').hidden = allocating;
-    $('editor').hidden = $('save-plan').hidden = !allocating;
+    $('market-browser').hidden = allocating;
+    $('editor').hidden = !allocating;
   }
   $('open-markets').onclick = () => showTab(false);
   $('open-allocation').onclick = () => showTab(true);
-  $('review-allocation').onclick = () => {
-    showTab(true);
-    $('open-allocation').focus();
-    $('builder').scrollIntoView({block:'nearest'});
-  };
   $('more-columns').onclick = e => {
     const expanded = $('candidates').classList.toggle('expanded');
     e.currentTarget.setAttribute('aria-pressed', String(expanded));
@@ -330,7 +344,7 @@ export function showPortfolio(state, seat, save, refreshGuide) {
       $('weights').scrollTop = 0;
     };
   }
-  $('revert').onclick = () => apply(saved,true,savedMarkets);
+  $('revert').onclick = () => apply(initial,true,savedMarkets);
   $('equal').onclick = () => apply(distribute(entries().map(([s,w]) => [s,draft.locks.has(s) ? w : 1]),minimum,draft.locks));
   $('cap-weight').onclick = () => apply(distribute(entries().map(([s,w]) =>
     [s,draft.locks.has(s) ? w : bySymbol.get(s).cap]),minimum,draft.locks));
@@ -355,14 +369,13 @@ export function showPortfolio(state, seat, save, refreshGuide) {
     const total = targets.reduce((n,[,w]) => n + w,0);
     $('perp-summary').textContent = (state.guided || state.catalog.historical ? 'Simulated perpetual' : 'Jupiter Perps') + ' · ' + (draft.perpMarkets.join(', ') || 'Off');
     for (const button of $('perp-markets').children)button.setAttribute('aria-pressed',String(draft.perpMarkets.includes(button.textContent)));
-    const dirty = JSON.stringify(targets) !== JSON.stringify(saved) || draft.perpMarkets.join()!==savedMarkets.join();
+    const dirty = hasEdits(seat);
     const invalid = targets.some(([,w]) => !Number.isInteger(w) || w < minimum);
     renderHalo();
     $('mix-note').textContent = '';
     for (const button of mixes) {
       const count = Number(button.dataset.size);
       const mix = makeMix(count);
-      if (count === 3) button.dataset.preview = mix?.map(([symbol,weight]) => symbol + ' ' + weight/100 + '%').join(' · ') ?? '';
       button.setAttribute('aria-disabled', String(!mix));
       button.setAttribute('aria-pressed', String(!!mix && mix.length === targets.length &&
         mix.every(([s, w]) => draft.inputs.get(s) === w)));
@@ -407,22 +420,26 @@ export function showPortfolio(state, seat, save, refreshGuide) {
     $('allocated').textContent = percent(total) + '% allocated';
     $('selection-count').textContent = targets.length + ' / ' + capacity + ' coins';
     $('plan-status').textContent = invalid || total !== 10000 ? 'Check allocations.' :
+      combined ? 'Review your mix and optional vote before hatching.' :
       dirty ? 'Unsaved changes. Save before hatching.' :
       seat.revision ? 'Saved. You can edit until hatching.' : 'Default split. Edit to customize this egg.';
     const builder = $('builder');
-    const custom = dirty || draft.locks.size > 0;
-    const changed = builder.dataset.dirty !== String(dirty) || builder.dataset.custom !== String(custom);
+    const summary = targets.length <= 3 ? targets.map(([s,w]) => s + ' ' + w/100 + '%').join(' · ') : targets.length + ' coins';
+    const changed = builder.dataset.dirty !== String(dirty) || builder.dataset.summary !== summary;
     builder.dataset.dirty = String(dirty);
-    builder.dataset.custom = String(custom);
+    builder.dataset.summary = summary;
+    builder.dataset.valid = String(!invalid && total === 10000);
     if (state.guided && changed) refreshGuide();
     $('save-plan').disabled = !dirty || invalid || total !== 10000;
-    $('revert').hidden = !dirty && !draft.locks.size;
+    const atStart = initial === saved ? !dirty :
+      JSON.stringify(targets) === JSON.stringify(initial) && draft.perpMarkets.join() === savedMarkets.join();
+    $('revert').hidden = atStart && !draft.locks.size;
     $('undo').disabled = !draft.undo.length;
     $('redo').disabled = !draft.redo.length;
     $('currency').textContent = draft.dollars ? 'Use %' : 'Use $';
     $('cap-weight').disabled = targets.some(([s])=>!(bySymbol.get(s).cap > 0));
   }
-  $('save-plan').onclick = () => save({ id: seat.id, revision: seat.revision, allocations: entries(), perpMarkets:draft.perpMarkets });
+  $('save-plan').onclick = () => save(portfolioIntent(seat));
   function blocked(s) {
     if (required.includes(s)) return s + ' is required';
     if (draft.locks.has(s)) return 'Unlock ' + s + ' first';

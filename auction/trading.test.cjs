@@ -156,3 +156,19 @@ test('spectators see five recent fills, never the active rules or pending instru
   assert.deepEqual(view, state.league.vaults[0]);
   assert.equal(view.perpAdjustment, state.mine[0].desk.realized);
 });
+
+test('spot-only seasons reject quotes and positions but allow spot strategies', enabled, async () => {
+  const { trade, handle } = await demo(false, 0);
+  assert.throws(() => trade(long), /Spot only/);
+  await assert.rejects(handle('perp-quote', { ...long, id: 0, revision: 0 }), /Spot only/);
+  assert.equal(trade(rule).mine[0].desk.rules.length, 1);
+});
+
+test('the voted cap permits 1×, intermediate values and 100× exactly', enabled, async () => {
+  for (const leverage of [1, 37, 100]) {
+    const { trade } = await demo(false, leverage);
+    assert.throws(() => trade({ ...long, leverage: leverage + 1 }), /season cap/);
+    assert.throws(() => trade({ ...long, leverage: 0 }), /season cap/);
+    assert.equal(trade({ ...long, leverage }).mine[0].desk.position.leverage, leverage);
+  }
+});

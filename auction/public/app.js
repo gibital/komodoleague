@@ -1,10 +1,11 @@
+import { recordFor, attachBirth, enableSound } from './birth.mjs';
 import { awards, trace, percent as returnLabel } from './awards.mjs';
 import { dataCredit } from './markets.mjs';
 import { guide, surpriseEgg } from './guide.mjs';
 import { available, bindPair, displayUnits, pairButtons, units } from './trade-pair.mjs';
 import { desk } from './desk.mjs';
-import { showPortfolio, clearDrafts } from './portfolio.mjs';
-import { renderVote } from './referendum.mjs';
+import { showPortfolio, clearDrafts, portfolioIntent, hasEdits } from './portfolio.mjs';
+import { renderVote, reviewVote, singleReview } from './referendum.mjs';
 import { walletPicker, providerFor } from './wallet-picker.mjs';
 import { watchProviders } from './wallet.mjs';
 import { profiles } from './egg-profiles.mjs';
@@ -64,6 +65,7 @@ function endSession() {
   picker.close();
   modal.close();
   $('season-details').close();
+  $('birth-card').close();
   unsubscribe?.();
   document.querySelector('body > header').hidden = $('top').hidden = true;
   document.body.classList.remove('in-nest');
@@ -78,7 +80,14 @@ function accept(data) {
     throw Error('This tab is connected to an older rehearsal. Open the updated auction server.');
   const changed = state && state.phase !== data.phase;
   const signedOut = state?.identity && state.identity.address !== data.identity?.address;
-  if (state?.league?.preparing && !data.league?.preparing) clearDrafts();
+  if (state?.league?.preparing && !data.league?.preparing) {
+    clearDrafts();
+    if (state.room === data.room && !signedOut && data.models && data.league?.hour === 0) {
+      const owned = data.mine.filter(s => s.vault && s.holdings);
+      const focus = owned.find(s => location.hash === '#vault-' + s.id) ?? owned[0];
+      if (focus && location.hash !== '#standings') history.replaceState(null,'','#habitat-'+focus.id);
+    }
+  }
   if (signedOut || state?.room !== data.room) {
     clearDrafts();
     unsubscribe?.();
@@ -98,6 +107,7 @@ function accept(data) {
   }
   if (state?.room !== data.room) $('season-details').close();
   if (changed || signedOut || state?.room !== data.room) {
+    $('birth-card').close();
     picker.close();
     modal.close();
     $('panel').replaceChildren();
@@ -693,6 +703,17 @@ function showModel(entry, vault) {
     preview.src = '/portraits/' + name.toLowerCase() + '-' + age + '.webp?room=' + state.room;
     selected = target;
     const panel = $('live-model').content.firstElementChild.cloneNode(true);
+    const owner = vault && seats().find(s=>s.id === id);
+    if (owner && owner.allocations?.length) {
+      const key = 'komodo:hatch:'+state.room+':'+id;
+      let auto = state.league.hour === 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      try {
+        auto = auto && !sessionStorage.getItem(key);
+        if (auto) sessionStorage.setItem(key,'1');
+      } catch { /* Replay remains available. */ }
+      target.birth = attachBirth(panel,recordFor(state,owner),auto);
+      if (auto) preview.src = state.eggs[id].image;
+    }
     panel.querySelector('.rig-stage').prepend(preview);
     panel.dataset.rig = name;
     panel.querySelector('h2').textContent = name;
@@ -707,7 +728,7 @@ function showModel(entry, vault) {
     };
     host.hidden = false;
     host.replaceChildren(panel);
-    import('/models/league.mjs?habitat=9&room=' + state.room).then(({ mount }) => {
+    import('/models/league.mjs?habitat=10&room=' + state.room).then(({ mount }) => {
       if (selected === target) model = mount(panel, target);
     }).catch(() => {
       panel.querySelector('.rig-status').textContent = '3D viewer unavailable. Reload to retry.';
@@ -759,7 +780,7 @@ function watchLeague(enabled) {
     host.querySelector('[role=status]').textContent='Preparing the clearing…';
     const canvas=host.querySelector('.arena-field canvas');
     canvas.replaceWith(canvas.cloneNode(false));
-    import('/models/league.mjs?habitat=9&room='+state.room).then(({mountArena})=>{
+    import('/models/league.mjs?habitat=10&room='+state.room).then(({mountArena})=>{
       if(arenaRoom!==session)return;
       const entries=state.league.board.map(row=>({...row,name:state.eggs[row.id].name}));
       arena=mountArena(host,state.room,entries,inspect);
@@ -886,9 +907,9 @@ function renderLeague() {
     if (personal) $('creature').after($('performance'));
     else $('league-tools').after($('performance'));
   }
-  $('vote-link').hidden = !preparing || !seat || !state.league.vote?.key;
+  $('vote-link').hidden = !preparing || !seat || singleReview(state) || !state.league.vote?.key;
   $('vote-link').onclick = () => $('referendum').scrollIntoView({ block: 'center' });
-  if (state.league.vote?.cap && $('confirm-reveal') && modal.open) modal.close();
+  if (state.league.vote?.cap != null && $('confirm-reveal') && modal.open) modal.close();
   renderVote(state, seat, (seal, status) => run(async () => {
     try {
       accept(await request('vote', await seal()));
@@ -902,7 +923,7 @@ function renderLeague() {
       'This rehearsal lacks market fixtures. Selection and swaps are unavailable. All seats stay in SOL.');
   if(state.format)$('hatch-note').textContent = (state.format === 'sprint' ? 'Five minutes' : 'Six hours') +
     ' to save your coins. The default is an equal split of SOL, USDC and SKR. Trades use simulated prices.';
-  if(state.guided)$('hatch-note').textContent='The demo clock waits for you. Only saved allocations carry over at hatch.';
+  if(state.guided)$('hatch-note').textContent=singleReview(state) ? 'Review your portfolio and vote together at hatch.' : 'The demo clock waits for you. Only saved allocations carry over at hatch.';
   if (!preparing && changed) modal.close();
   if (activeRoom !== state.room) {
     $('board').replaceChildren();
@@ -947,7 +968,7 @@ function renderLeague() {
   }
   if (preparing) [...$('seats').children].forEach((button, i) => {
     const egg = owned[i];
-    button.textContent = state.eggs[egg.id].name + (egg.vote?.choice ? ' · Voted' : '') +
+    button.textContent = state.eggs[egg.id].name + (egg.vote?.choice != null ? ' · Voted' : '') +
       (egg.revision ? ' · Saved' : '');
   });
   $('access').textContent = owned.length
@@ -992,7 +1013,7 @@ function renderLeague() {
       board.find((row) => row.id === seat.id),
       false,
     );
-    const key = JSON.stringify([state.room, seat.id, seat.holdings, seat.desk?.spot, seat.desk?.revision, seat.canTrade, preparing, seat.revision]);
+    const key = JSON.stringify([state.room, seat.id, seat.holdings, seat.desk?.spot, seat.desk?.revision, seat.canTrade, preparing, seat.revision, state.league.vote?.cap]);
     if (key !== tradeKey) {
       tradeKey = key;
       if (preparing) showPortfolio(state, seat, body => run(async () => {
@@ -1723,7 +1744,7 @@ $('rules').onclick = () =>
       '<p><strong>Choose your coins.</strong> Save a portfolio per egg within ' +
       (state.format === 'sprint' ? 'five minutes' : state.format === 'beta' ? 'six hours' : 'three simulated days') +
       ' after bidding closes. Select up to 30 coins per egg, including SOL and USDC. At hatch, each list locks for the full 720 trading hours.</p>' +
-      '<p><strong>Vote on leverage.</strong> Each winning egg can vote for 2×, 5×, 10×, 25× or 50× during the first two thirds of selection. The lower median sets the cap. No votes means 10×. Votes can change until the reveal. This cap applies to simulated perpetuals. Automated rules use spot trades.</p>' +
+      '<p><strong>Vote on leverage.</strong> Each winning egg can vote for spot only or a whole-number limit from 1× to 100× during the first two thirds of selection. The lower median sets the cap. No votes means 10×. Votes can change until the reveal. This cap applies to simulated perpetuals. Automated rules use spot trades.</p>' +
       '<p>To try a shared auction on this Mac, open this page’s full URL in another browser profile. Shared auctions follow the timer.</p>',
   );
 $('reveal').onclick = () => {
@@ -1738,21 +1759,62 @@ $('reveal').onclick = () => {
   });
 };
 $('hatch').onclick = () => {
-  if (state.guided && $('builder')?.dataset.dirty === 'true') {
-    $('plan-status').textContent='Save or reset your changes before hatching.';
-    $('plan-status').scrollIntoView({block:'center'});
-    return;
+  const owned = seats();
+  const seat = singleReview(state) && owned[0];
+  let plan, ballot;
+  if (seat) {
+    plan = portfolioIntent(seat);
+    if (!plan || $('builder')?.dataset.valid !== 'true') {
+      $('open-allocation')?.click();
+      $('plan-status')?.scrollIntoView({block:'center'});
+      return;
+    }
+    display('Hatch ' + state.eggs[seat.id].name + '?',
+      '<p id="hatch-balance"></p><div id="hatch-mix"></div><div id="hatch-vote"></div>' +
+      '<p>Hatching saves this mix and locks the coin list for 30 trading days. You can trade within it.</p>' +
+      '<button id="confirm-hatch" class="submit">Lock mix & hatch</button>');
+    $('hatch-balance').textContent = $('budget').textContent + ' · ' + plan.allocations.length + ' coins';
+    if (plan.allocations.length > 9) $('hatch-balance').append(' · Scroll for all weights');
+    for (const [symbol, weight] of plan.allocations) {
+      const cell = document.createElement('span');
+      const value = document.createElement('strong');
+      value.textContent = weight / 100 + '%';
+      cell.append(symbol, value);
+      $('hatch-mix').append(cell);
+    }
+    ballot = reviewVote($('hatch-vote'), state, seat);
+  } else {
+    const pending = owned.find(hasEdits);
+    if (pending) {
+      navigate(pending.id);
+      $('plan-status').textContent='Save or reset changes for this egg before hatching.';
+      $('plan-status').scrollIntoView({block:'center'});
+      return;
+    }
+    display('Hatch all eggs?', '<p>Skip the remaining preparation time for this solo rehearsal. Only saved allocations will be used. Coin selection cannot change once trading begins.</p>' +
+      '<button id="confirm-hatch" class="submit">Lock portfolios and hatch</button>');
   }
-  display('Hatch all eggs?', '<p>Skip the remaining preparation time for this solo rehearsal. Only saved allocations will be used. Coin selection cannot change once trading begins.</p>' +
-    '<button id="confirm-hatch" class="submit">Lock portfolios and hatch</button>');
   $('confirm-hatch').onclick = () => run(async () => {
+    enableSound();
     $('confirm-hatch').disabled = true;
-    accept(await request('hatch'));
+    $('confirm-hatch').textContent = 'Hatching…';
+    try {
+      if (seat) {
+        const vote = await ballot?.();
+        if (hasEdits(seat)) accept(await ownerRequest('portfolio', plan));
+        if (vote) accept(await request('vote', vote));
+        if (state.league.vote?.key) accept(await request('reveal'));
+      }
+      accept(await request('hatch'));
+    } catch (error) {
+      // A save may have succeeded before a later step failed. Resume from its receipt.
+      render();
+      throw error;
+    }
     if (state.guided && seats().length) {
       requestAnimationFrame(() => $('league-title').focus({preventScroll:true}));
       history.replaceState(null,'','#habitat-'+(seats().find(s => location.hash === '#vault-' + s.id) ?? seats()[0]).id);
-      $('creature').classList.add('hatching');
-      setTimeout(()=>$('creature').classList.remove('hatching'),2000);
+
     }
     modal.close();
     window.scrollTo(0, 0);
