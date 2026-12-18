@@ -1,5 +1,6 @@
 const { createHash, randomBytes } = require('node:crypto');
 const { confirmation, mailer, settings } = require('./waitlist-mail.cjs');
+const { normalizeEmail, createDomainCheck } = require('./waitlist-domain.cjs');
 const { mkdirSync, readFileSync, openSync, closeSync } = require('node:fs');
 const { join } = require('node:path');
 const { isIP } = require('node:net');
@@ -45,12 +46,8 @@ function parseSignup(body) {
   const field = key => typeof body?.[key] === 'string' ? body[key].trim() : '';
   const handle = field('handle').match(/^(?:@|(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/)?([a-z0-9_]{1,15})\/?$/i)?.[1];
   if (!handle) return { field: 'handle', error: 'Enter your X handle or a link to your X profile.' };
-  const email = field('email').toLowerCase();
-  const [local, domain] = email.split('@');
-  if (email.length > 254 || local.length > 64 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[^@]+$/i.test(email) ||
-      local.startsWith('.') || local.endsWith('.') || local.includes('..') || !domain.includes('.') ||
-      domain.split('.').some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)))
-    return { field: 'email', error: 'Enter a valid email address.' };
+  const email = normalizeEmail(field('email'));
+  if (!email) return { field: 'email', error: 'Enter a valid email address.' };
   const wallet = field('wallet');
   if ((body.wallet != null && typeof body.wallet !== 'string') || (wallet && !isAddress(wallet)))
     return { field: 'wallet', error: 'Enter a public Solana address or leave this blank.' };
@@ -59,7 +56,8 @@ function parseSignup(body) {
 
 const hash = token => createHash('sha256').update(token).digest('hex');
 const day = 86400;
-function createWaitlist(directory, clock, hosted, transport = mailer(settings(hosted))) {
+function createWaitlist(directory, clock, hosted, transport = mailer(settings(hosted)), resolveMx) {
+  const checkDomain = createDomainCheck(clock, resolveMx);
   let db, timer;
   function expire() {
     db.prepare('DELETE FROM pending WHERE requested <= ?').run(clock() - day);
@@ -108,6 +106,15 @@ function createWaitlist(directory, clock, hosted, transport = mailer(settings(ho
       if (signup.error) return send(400, signup);
       const unavailable = () => send(503, { error: 'Email verification is temporarily unavailable. Please try again later.' });
       if (!directory || (!transport && !verify)) return unavailable();
+      if (!verify) {
+        const answer = await checkDomain(signup.email.split('@')[1]);
+        if (answer === 'disposable')
+          return send(400, { field: 'email', error: 'Please use a permanent email address so we can reach you at launch.' });
+        if (answer === 'refuses')
+          return send(400, { field: 'email', error: 'This domain doesn’t accept email. Check the spelling or use another address.' });
+        if (answer !== 'accepts')
+          return send(503, { field: 'email', error: 'We couldn’t check your email domain just now. Please try again in a moment.' });
+      }
       try {
         if (!db) start();
         const now = clock();
@@ -159,7 +166,8 @@ if (require.main === module) {
       for (const row of db.prepare('SELECT * FROM confirmed ORDER BY confirmed').iterate()) console.log(JSON.stringify(row));
     }
     if (command === 'remove') {
-      const email = readFileSync(0, 'utf8').trim().toLowerCase();
+      const email = normalizeEmail(readFileSync(0, 'utf8'));
+      if (!email) throw Error('Enter a valid email address.');
       db.prepare('DELETE FROM pending WHERE email = ?').run(email);
       console.log(db.prepare('DELETE FROM confirmed WHERE email = ?').run(email).changes, 'removed');
     }

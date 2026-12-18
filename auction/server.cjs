@@ -695,7 +695,8 @@ const leagueHosts = new Set(['komodoleague.com', 'komodo-league-production.up.ra
 function createServer(options = {}) {
   const clock = options.clock ?? now;
   const domain = options.domain;
-  const waitlist = createWaitlist(options.waitlistDirectory ?? storageDirectory(domain), clock, !!domain, options.waitlistTransport);
+  const waitlist = createWaitlist(options.waitlistDirectory ?? storageDirectory(domain), clock, !!domain,
+    options.waitlistTransport, options.waitlistResolveMx);
   const allowedHosts = leagueHosts.has(domain) ? leagueHosts : new Set([domain]);
   const artCache = new Map();
   let renderQueue = Promise.resolve();

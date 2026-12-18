@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtempSync, rmSync, readFileSync } = require('node:fs');
+const { mkdtempSync, rmSync, readFileSync, existsSync } = require('node:fs');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
@@ -44,6 +44,7 @@ async function fixture(t, options = {}) {
     await close();
     server = createServer({
       x: {}, clock: () => now, waitlistDirectory: directory,
+      waitlistResolveMx: async () => [{ exchange: 'mx.example.com', priority: 10 }],
       waitlistTransport: { send: async message => inbox.push(message) }, ...options,
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -144,4 +145,78 @@ test('missing SMTP or storage and rejected delivery cannot create a signup', asy
   assert.equal((await f.post(signup)).status, 503);
   assert.deepEqual(f.rows('pending'), []);
   assert.deepEqual(f.rows('confirmed'), []);
+});
+
+test('rejects disposable domains, invalid names and absent or null MX before storing or sending', async t => {
+  const lookups = [];
+  const f = await fixture(t, { waitlistResolveMx: async domain => {
+    lookups.push(domain);
+    if (domain === 'empty.test') return [];
+    if (domain === 'null.test') return [{ priority: 0, exchange: '.' }];
+    if (domain === 'root.test') return [{ priority: 0, exchange: '' }];
+    throw Object.assign(Error(), { code: 'ENOTFOUND' });
+  }});
+  for (const name of ['MAILINATOR.com','inbox.mailinator.com','ｍailinator.com']) {
+    const res = await f.post({ ...signup, email:'user@' + name });
+    assert.equal(res.status,400);
+    assert.equal(res.body.field,'email');
+    assert.match(res.body.error,/permanent/);
+  }
+  for (const name of ['domain.x','bad.test/path','foo%2etest','1.2.3.4']) {
+    const res = await f.post({ ...signup, email:'user@' + name });
+    assert.equal(res.status,400);
+    assert.match(res.body.error,/valid email/);
+  }
+  for (const name of ['empty.test','null.test','root.test','unknown.test','UNKNOWN.test']) {
+    const res = await f.post({ ...signup, email:'user@' + name });
+    assert.equal(res.status,400);
+    assert.equal(res.body.field,'email');
+    assert.match(res.body.error,/doesn’t accept email/);
+  }
+  assert.deepEqual(lookups,['empty.test','null.test','root.test','unknown.test']);
+  assert.equal(f.inbox.length,0);
+  assert.equal(existsSync(f.file),false);
+});
+
+test('temporary DNS failures are retryable and confirmation is independent of DNS', async t => {
+  let n = 0;
+  const f = await fixture(t, { waitlistResolveMx: async domain => {
+    assert.equal(domain,'xn--bcher-kva.de');
+    n++;
+    if (n === 1) throw Object.assign(Error(), { code:'ETIMEOUT' });
+    return [{ priority:10, exchange:'mx.example.com' }];
+  }});
+  const data = { ...signup, email:'User+1@BÜCHER.de' };
+  const response = await f.post(data);
+  assert.equal(response.status,503);
+  assert.match(response.body.error,/try again/);
+  assert.equal(existsSync(f.file),false);
+  assert.equal(f.inbox.length,0);
+  assert.equal((await f.post(data)).status,200);
+  assert.equal(f.inbox[0].to,'user+1@xn--bcher-kva.de');
+  await f.post({ ...signup, email:'user+1@xn--bcher-kva.de' });
+  assert.equal(f.inbox.length,1);
+  assert.equal(n,2);
+  f.advance(601);
+  assert.equal((await f.verify(f.token())).status,200);
+  assert.equal(n,2);
+  await f.post({ ...signup, email:'other@bücher.de' });
+  assert.equal(n,3);
+});
+
+test('concurrent requests share a lookup, and only definite answers are cached for ten minutes', async () => {
+  const { createDomainCheck } = require('./waitlist-domain.cjs');
+  let now = 0, attempts = 0;
+  const check = createDomainCheck(()=>now,async()=>{
+    attempts++;
+    if (attempts === 1) throw Object.assign(Error(), { code:'ENODATA' });
+    return [{ exchange:'mail.example.org', priority:1 }];
+  });
+  assert.deepEqual(await Promise.all([check('sample.test'),check('sample.test')]),['refuses','refuses']);
+  now=599;
+  assert.equal(await check('sample.test'),'refuses');
+  assert.equal(attempts,1);
+  now=600;
+  assert.equal(await check('sample.test'),'accepts');
+  assert.equal(attempts,2);
 });

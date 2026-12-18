@@ -14,6 +14,10 @@ Local storage is in ignored `artifacts/beta-waitlist`. The public deployment nee
 
 ## Confirmation and operations
 
+Before storing a request or sending mail, the server converts international domain names to ASCII and screens them against the pinned `disposable-email-domains` list and its wildcard entries. Refresh that dependency periodically. The list can miss new providers. An MX check requires at least one mail exchanger. Domains without an MX record and domains declaring a null MX are rejected.
+
+The server sends only the domain to DNS. Concurrent requests share the lookup, with up to three tries per nameserver within a three-second total deadline. It caches up to 1,000 definite answers for ten minutes. Temporary failures prompt a retry and are never cached. The confirmation link still verifies access to the individual inbox.
+
 The initial request sends a single-use link. Opening the link requires a second, explicit confirmation. The server keeps only the token hash. Links expire after 24 hours. Pending rows are cleaned on use and hourly while the database is open. A matching confirmation inserts one record per normalized email and deletes all pending links for that email. Confirmed details cannot be changed via the public form.
 
 Requests are limited to 12 per client per five minutes and three messages to one address per 24 hours, spaced at least a minute apart. Mail delivery failures can be retried. The server does not expose the list, send beta invitations automatically, or use the entries in the game.
