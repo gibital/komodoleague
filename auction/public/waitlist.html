@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0a1c16" />
+    <title>Beta waitlist · Komodo League</title>
+    <meta name="description" content="Win an egg, trade a portfolio and watch your Komodo evolve. Join the Komodo League beta waitlist." />
+    <meta property="og:title" content="Join the Komodo League beta waitlist" />
+    <meta property="og:description" content="Thirty eggs. Thirty traders. One league. Get an email when the beta opens." />
+    <meta property="og:image" content="https://komodoleague.com/art/komodo-league.jpg" />
+    <meta property="og:image:alt" content="A golden Komodo overlooks the jungle at sunrise. Finally, a portfolio that scales." />
+    <meta property="og:url" content="https://komodoleague.com/waitlist" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/art/mark.png" />
+    <link rel="stylesheet" href="/waitlist.css" />
+    <script defer src="/waitlist.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/demo"><img src="/art/mark.png" alt="" width="42" height="33" />Komodo League</a>
+      <a class="play" href="/demo">Play demo <span aria-hidden="true">↗</span></a>
+    </header>
+    <main>
+      <div class="scene"><img src="/art/arena.webp" alt="A bronze Komodo dragon surveying the jungle below a smoking volcano" /></div>
+      <div class="panel">
+        <div class="content">
+          <div class="eyebrow">Komodo League &nbsp; / &nbsp; Beta</div>
+          <section id="soon">
+            <h1>Coming <em>soon</em></h1>
+            <p>Beta signups haven’t opened yet. Try a practice season and see how your Komodo grows as you trade.</p>
+            <a class="action" href="/demo">Play the demo <span aria-hidden="true">→</span></a>
+          </section>
+          <section id="join">
+            <h1>Join the <em>waitlist</em></h1>
+            <p>Win an egg. Trade your portfolio. Watch your Komodo evolve with every move.</p>
+            <form method="post" action="/api/waitlist">
+              <label for="handle">X handle</label>
+              <input id="handle" name="handle" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" required />
+              <label for="email">Email address</label>
+              <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" maxlength="254" required />
+              <label for="wallet">Solana wallet <span>Optional</span></label>
+              <input id="wallet" name="wallet" placeholder="Public address only" autocomplete="off" autocapitalize="none" spellcheck="false" />
+              <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off" /></label></div>
+              <p id="error" role="alert"></p>
+              <button class="action" type="submit" disabled>Join the waitlist <span aria-hidden="true">→</span></button>
+              <noscript>Enable JavaScript to join the waitlist.</noscript>
+              <p class="note">We’ll email you a confirmation link. Once you confirm, we’ll notify you when the beta opens. Your details are for beta access only.</p>
+            </form>
+          </section>
+          <section id="pending" hidden>
+            <h1 tabindex="-1">Check your <em>inbox</em></h1>
+            <p>If you’re new to the list, follow the link sent to <strong id="destination"></strong> and confirm within 24 hours.</p>
+            <p class="note">Check your spam folder too. Already confirmed? You’re all set. We limit requests to three emails per day.</p>
+            <button class="action" id="resend">Send another link</button>
+            <button class="secondary" id="edit">Change my details</button>
+          </section>
+          <section id="confirm" hidden>
+            <h1 tabindex="-1">One <em>last step</em></h1>
+            <p>Confirm your email to join the Komodo League waitlist and get a launch email when the beta opens.</p>
+            <button class="action" id="verify">Confirm my email →</button>
+            <p role="alert" id="verify-error"></p>
+            <a class="secondary" href="/waitlist">Request a new link</a>
+          </section>
+          <section id="joined" hidden>
+            <h1 tabindex="-1">You’re <em>on the list.</em></h1>
+            <p>We’ll email you when the beta opens. In the meantime, try a practice season with simulated funds.</p>
+            <a class="action" href="/demo">Play the demo <span aria-hidden="true">→</span></a>
+          </section>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

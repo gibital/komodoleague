@@ -33,12 +33,14 @@ function u64(n) {
   return b;
 }
 
-export async function walletMessage(state, owner, action, body, ticket) {
+// Instructions are shared with the devnet client. The local wallet entry
+// point below always uses a synthetic lifetime and operator-funded proofs.
+export async function walletInstructions(state, owner, action, body, contexts, rentRecipient) {
   const {id} = body;
   if (action !== 'withdraw' && (!Number.isInteger(id) || id < 0 || id >= 30))
     throw Error('Invalid egg.');
   if (!state.signed || !state.format || state.funded !== 45 || state.feeTicks !== 1)
-    throw Error('Expected a local wallet season.');
+    throw Error('Expected a timed wallet season.');
   const host = address(state.host);
   const season = await pda(auction,'season',key(host),hex(state.room));
   const player = key(owner);
@@ -47,27 +49,28 @@ export async function walletMessage(state, owner, action, body, ticket) {
     throw Error('The wallet or season changed.');
   const wallet = await pda(auction,'wallet',key(season),player);
   const instructions = [];
-  let recipient = wallet;
+  let recipient = wallet, bid;
   if (action === 'withdraw') {
     recipient = owner;
     instructions.push(await ix(auction,'withdraw',[[owner,3],[season],[wallet,1]]));
   } else {
-    const bid = await pda(auction,'bid',key(season),player,Uint8Array.of(id));
+    bid = await pda(auction,'bid',key(season),player,Uint8Array.of(id));
     const seat = await pda(vault,'seat',key(bid));
     if (action === 'bid') {
       const prior = state.mine.find(b=>b.id===id);
       const target = state.target ? address(state.target) : auction;
       if (!state.latest) instructions.push(await ix(auction,'fund',
         [[owner,3],[season,1],[wallet,1],[system],[target]],u64(45)));
-      const [range,validity] = ticket.contexts.map(a=>address(a));
+      const [range,validity] = contexts.map(a=>address(a));
       const accounts = [[owner,3],[season,1],[wallet,1],[bid,1],[range],[validity]];
       if (!prior) accounts.push([system]);
       accounts.push([target,state.target ? 1 : 0]);
       instructions.push(await ix(auction,prior?'raise':'commit',accounts,prior?u64(prior.order):[id]));
-      // The operator paid the rent on both temporary verification accounts.
+      // Return temporary rent to the party that supplied the accounts.
+      if (rentRecipient !== host && rentRecipient !== owner) throw Error('Invalid proof rent recipient.');
       for (const proof of [range,validity]) instructions.push({
         programAddress:verifier, data:Uint8Array.of(0),
-        accounts:[{address:proof,role:1},{address:host,role:1},{address:owner,role:2}],
+        accounts:[{address:proof,role:1},{address:rentRecipient,role:1},{address:owner,role:2}],
       });
     } else if (action === 'portfolio') {
       recipient = seat;
@@ -84,6 +87,12 @@ export async function walletMessage(state, owner, action, body, ticket) {
       instructions.push(await ix(vault,'release_paper',[[owner,3],[seat,1],[native,1],[token]]));
     } else throw Error('Unsupported wallet action.');
   }
+  return {instructions, recipient, season, bid};
+}
+
+export async function walletMessage(state, owner, action, body, ticket) {
+  if (state.cluster) throw Error('Network season cannot use local approval.');
+  const {instructions, recipient} = await walletInstructions(state,owner,action,body,ticket.contexts,state.host);
   const binding = ['komodo-local-only-v1',ticket.id,state.room,owner,action,body.id,
     body.revision,body.perpMarkets,body.range,body.validity];
   hex(ticket.id);

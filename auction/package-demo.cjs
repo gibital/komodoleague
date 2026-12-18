@@ -17,7 +17,7 @@ for(const folder of ['auction','tests/vault','tools/winner-render'])
   for (const file of ['package.json','package-lock.json']) copy(folder+'/'+file);
 for (const component of ['chain','coins','equities','history','identity','jupiter-fixtures','jupiter','market','perps','portfolio',
   'prices','proof','referendum','operator','rehearsal-store','rivals','seats','server','standings','token-policy','trading',
-  'trophies','whirlpool','x','mpc/index']) copy('auction/'+component+'.cjs');
+  'trophies','waitlist','waitlist-mail','whirlpool','x','mpc/index']) copy('auction/'+component+'.cjs');
 for (const file of ['auction/practice-coins.json','auction/review/catalog.js','auction/review/package.json',
   'auction/review/build/league.mjs','auction/prover/Cargo.lock','auction/prover/Cargo.toml','auction/prover/src/main.rs',
   'auction/prover/target/wasm32-wasip1/release/komodo-proof.wasm','artifacts/mpl-core.so',

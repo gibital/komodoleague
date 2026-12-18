@@ -1,5 +1,5 @@
 const seats = require('./seats.cjs');
-const { mark, scale } = require('./prices.cjs');
+const { raw, scale } = require('./prices.cjs');
 const { TICK } = require('./chain.cjs');
 const market = require('./market.cjs');
 const { metadataOnly } = require('./token-policy.cjs');
@@ -54,6 +54,9 @@ function paperBook(room, bid, entries) {
     pool.send(bid.player, [seats.allocatePaper(bid.player.publicKey,seat,catalog,paperAllocation(catalog, initial, entries))]);
   }
   const { allocation } = seats.verifyPaper(pool,address,bid.player,bid.id,collateral);
+  return paperPositions(catalog, initial, collateral, allocation);
+}
+function paperPositions(catalog, initial, collateral, allocation) {
   return {
     initial, collateral, weights: allocation.map(([,weight])=>weight),
     positions: allocation.map(([index]) => {
@@ -68,8 +71,9 @@ function quote(room,bid,from,amount,to,hour,opening=false) {
   const input = bid.paper.positions.find(p => p.symbol === from);
   const output = bid.paper.positions.find(p => p.symbol === to);
   check(input && output && input !== output && amount > 0n && input.units >= amount, 'Invalid paper trade.');
-  const received = amount * mark(hour,from) * scale(to) * (opening ? 10000n : 9980n) /
-    (scale(from) * mark(hour,to) * 10000n);
+  const { replay } = room.pool;
+  const received = amount * raw(hour,from,replay) * scale(to) * (opening ? 10000n : 9980n) /
+    (scale(from) * raw(hour,to,replay) * 10000n);
   check(received > 0n, 'Trade too small.');
   const minimum = received - received / 100n;
   return { label:'Simulated market', received, minimum, instruction:{from,to,amount,minimum,opening} };
@@ -258,4 +262,4 @@ function openPositions(room) {
   // Publish only after the entire opening batch has committed.
   for (const [bid, trades] of opened) for (const trade of trades) fill(bid, trade);
 }
-module.exports = { rivalPlan, paperAllocation, paperBook, vault, quote, execute, fill, validate, configure, prepare, openPositions, pairs, save };
+module.exports = { rivalPlan, paperAllocation, paperBook, paperPositions, vault, quote, execute, fill, validate, configure, prepare, openPositions, pairs, save };

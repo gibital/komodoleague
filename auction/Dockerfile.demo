@@ -22,7 +22,9 @@ RUN test -s auction/public/build/clearing.mjs && test -s auction/review/build/le
     test -s programs/komodo-auction/target/deploy/komodo_auction.so && \
     test -s programs/komodo-vault/target/deploy/komodo_vault.so && \
     node -e "for (const {name} of require('./auction/review/catalog.js')) for (const ext of ['glb','js']) if (!require('node:fs').statSync('auction/review/build/'+name.toLowerCase()+'.'+ext).size) throw Error(name)"
-RUN mkdir -p artifacts/auction-rooms && chown node:node artifacts/auction-rooms
+RUN mkdir -p artifacts/auction-rooms && chown node:node artifacts/auction-rooms && command -v setpriv
 USER node
 EXPOSE 8080
-CMD ["node","auction/server.cjs"]
+# A new Railway volume may require RAILWAY_RUN_UID=0. Give only the
+# waitlist directory to node and drop privileges before starting the server.
+CMD ["sh","-ec","if [ \"$(id -u)\" = 0 ]; then if [ \"$RAILWAY_VOLUME_MOUNT_PATH\" = /data ]; then install -d -m 700 -o node -g node /data/beta-waitlist; fi; exec setpriv --reuid=node --regid=node --init-groups node auction/server.cjs; fi; exec node auction/server.cjs"]

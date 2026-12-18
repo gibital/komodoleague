@@ -10,6 +10,7 @@ const market = require('./market.cjs');
 const seats = require('./seats.cjs');
 const { Rivals } = require('./rivals.cjs');
 const { rehearsalStore } = require('./rehearsal-store.cjs');
+const { createWaitlist, storageDirectory } = require('./waitlist.cjs');
 const token = () => randomBytes(16).toString('hex');
 const hex = (b) => b.toString('hex');
 const now = () => Math.floor(Date.now() / 1000);
@@ -694,6 +695,7 @@ const leagueHosts = new Set(['komodoleague.com', 'komodo-league-production.up.ra
 function createServer(options = {}) {
   const clock = options.clock ?? now;
   const domain = options.domain;
+  const waitlist = createWaitlist(options.waitlistDirectory ?? storageDirectory(domain), clock, !!domain, options.waitlistTransport);
   const allowedHosts = leagueHosts.has(domain) ? leagueHosts : new Set([domain]);
   const artCache = new Map();
   let renderQueue = Promise.resolve();
@@ -747,10 +749,16 @@ function createServer(options = {}) {
       const origin = (domain ? 'https://' : 'http://') + host;
       const session = req.headers.cookie?.match(/(?:^|; )kl=([a-f0-9]{32})(?:;|$)/)?.[1];
       const pathname = req.url.split('?', 1)[0];
-      const file = ['/', '/demo', '/clearing'].includes(pathname) ? '/index.html' : pathname;
+      const file = ['/', '/demo', '/clearing'].includes(pathname) ? '/index.html' :
+        ['/waitlist', '/waitlist/'].includes(pathname) ? '/waitlist.html' : pathname;
       // Crawlers can probe public pages and images without invoking a session or OAuth callback.
       if ((req.method === 'GET' || req.method === 'HEAD') && files.has(file)) {
-        const data = readFileSync(join(dir, file));
+        let data = readFileSync(join(dir, file));
+        // Keep the form available for local preview while the hosted service
+        // waits for its mail and volume settings. Existing links can still confirm.
+        if (domain && !waitlist.configured && (file === '/index.html' || file === '/waitlist.html')) {
+          data = Buffer.from(data.toString().replace('<html lang="en">', '<html lang="en" data-waitlist="closed">'));
+        }
         res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': data.length });
         return res.end(req.method === 'HEAD' ? undefined : data);
       }
@@ -814,6 +822,8 @@ function createServer(options = {}) {
           req.headers['content-type'] === 'application/json',
         'Local requests only.',
       );
+      if (pathname === '/api/waitlist' || pathname === '/api/waitlist/confirm')
+        return await waitlist.submit(req, send, origin, pathname.endsWith('/confirm'));
       let raw = '';
       for await (const chunk of req) {
         raw += chunk;
@@ -929,6 +939,7 @@ function createServer(options = {}) {
       send(500, { error: 'Local escrow unavailable. Refresh to check your bid.' });
     }
   });
+  server.on('close', () => waitlist.close());
   if (store && !domain) {
     const {startOperator} = require('./operator.cjs');
     let stop;

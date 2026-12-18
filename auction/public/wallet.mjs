@@ -21,6 +21,9 @@ window.dispatchEvent(new window.CustomEvent('wallet-standard:app-ready', { detai
 
 export function standard(wallet) {
   const features = wallet.features;
+  const supports = version => !!features['solana:signTransaction']?.signTransaction &&
+    !!features['solana:signTransaction'].supportedTransactionVersions?.includes(version) &&
+    (!wallet.chains || wallet.chains.includes('solana:devnet'));
   return {
     name: wallet.name.trim(),
     disconnect: () => features['standard:disconnect']?.disconnect(),
@@ -28,16 +31,16 @@ export function standard(wallet) {
     watch: (address,onChange) => features['standard:events']?.on('change', ({ accounts }) => {
       if (accounts && !accounts.some(a => a.address === address)) onChange();
     }),
-    canSign: !!features['solana:signTransaction']?.signTransaction &&
-      features['solana:signTransaction'].supportedTransactionVersions?.includes(0) &&
-      (!wallet.chains || wallet.chains.includes('solana:devnet')),
-    async connect(signed = false) {
+    canSign: supports(0),
+    canSignV1: supports(1),
+    async connect(signed = false, version = 0) {
+      if (version !== 0 && version !== 1) throw Error('Unsupported transaction version.');
       const { accounts } = await features['standard:connect'].connect();
       if (!accounts.length) throw Error('Connection canceled.');
       const account = accounts.find((a) => a.features.includes('solana:signMessage') && (!signed ||
         (a.features.includes('solana:signTransaction') && a.chains.includes('solana:devnet'))));
-      if (signed && (!account || !this.canSign)) {
-        const userMessage = 'Select a Solana devnet account with version 0 transaction signing, then try again.';
+      if (signed && (!account || !supports(version))) {
+        const userMessage = 'Select a Solana devnet account with version '+version+' transaction signing, then try again.';
         throw Object.assign(Error(userMessage),{userMessage});
       }
       if (!account) throw Error('Select a Solana account that supports message signing.');
@@ -46,12 +49,19 @@ export function standard(wallet) {
         async signTransaction(wire) {
           if (!signed || !wallet.accounts.some(a=>a.address===account.address))
             throw Error('Reconnect your bidding wallet.');
+          const v1 = version === 1;
+          // v1 puts signatures after the message. v0 has a length prefix
+          // followed by the signatures. Only single-signer requests are allowed.
+          if (!supports(version) || !(wire instanceof Uint8Array) || wire.length < 67 ||
+              (v1 ? wire[0]!==0x81 || wire[1]!==1 : wire[0]!==1 || wire[65]!==0x80))
+            throw Error('Wallet does not support this transaction format.');
           const [result] = await features['solana:signTransaction'].signTransaction({
             account, chain:'solana:devnet', transaction:wire.slice(),
           });
           const bytes = result?.signedTransaction;
-          if (!(bytes instanceof Uint8Array) || bytes.length !== wire.length || bytes[0] !== 1 ||
-              !wire.subarray(65).every((v,i)=>bytes[i+65]===v))
+          const offset = v1 ? wire.length-64 : 1;
+          if (!(bytes instanceof Uint8Array) || bytes.length !== wire.length ||
+              !wire.every((v,i)=>(i>=offset && i<offset+64) || bytes[i]===v))
             throw Error('Wallet returned a different transaction. Nothing was submitted.');
           if (!wallet.accounts.some(a=>a.address===account.address))
             throw Error('Wallet changed during approval. Nothing was submitted.');

@@ -303,7 +303,10 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
     const segment = tailBones.indexOf(bones[skinIndex.getX(i)]);
     if (segment >= 0) tailSamples[segment].push(i);
     if (x < -0.125 && position.getY(i) < 0.21) tail.push(i);
-    if (Math.abs(z) < 0.065 && x > -0.075 && x < 0.55 && position.getY(i) < 0.24) belly.push(i);
+    // Folded hind toes can cross the centreline. Only the torso can
+    // determine how far the chest and abdomen still need to descend.
+    if (Math.abs(z) < 0.065 && x > -0.075 && x < 0.55 && bones[skinIndex.getX(i)].name.startsWith('spine'))
+      belly.push(i);
   }
   function change(b, x, y, z, angle = 0, cx = 0, cy = 0) {
     const m = matrix.makeRotationZ(angle);
@@ -609,10 +612,15 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       scale
     );
   }
-  function minClearance(indices) {
+  function minClearance(indices, pitch = 0) {
     let y = Infinity;
+    const c = cos(pitch), s = sin(pitch);
     for (const index of indices) {
       mesh.getVertexPosition(index, temp);
+      if (pitch) {
+        const x = temp.x - 0.23, h = temp.y - 0.26;
+        temp.set(0.23 + c * x - s * h, 0.26 + s * x + c * h, temp.z);
+      }
       y = Math.min(y, temp.y - ground(temp.x, temp.z - alignment.center));
     }
     return y;
@@ -730,8 +738,9 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
     // through its own time scale. This keeps idle breathing independent.
     shared.pose(percent, f.move > 0.001 ? 'Walk' : 'Idle', 1);
     const sink = Math.min(1, 0.55 * f.low + f.rest + 0.6 * f.compress + (0.13 + 0.21 * load) * run);
-    const drop = Math.max(0, minClearance(belly) - 0.006) * sink - 0.013 * run * (1 - load);
     const pitch = -0.088 * settle;
+    const clearance = belly.length ? minClearance(belly, pitch) : 0;
+    const drop = Math.max(0, clearance - 0.004) * sink - 0.013 * run * (1 - load);
     if (moving) bodyPose(f, run, drop);
     tailPose(curl, run, leaping, moving, fullCurl);
     for (const b of bones) {
@@ -870,6 +879,14 @@ export function performer(rigs, shared, texture, { bed, radius, route }) {
       }
     }
     scene.updateMatrixWorld(true);
+    // Blended weights at the shoulders and hips can move the underside
+    // again when the legs fold. Correct the measured residual on the
+    // torso only, leaving the planted toes, jaw and curled tail in place.
+    if (settle && belly.length) {
+      const dy = T.MathUtils.clamp(0.004 - minClearance(belly), -0.035, 0.035) * settle;
+      for (const b of bones) if (b.name.startsWith('spine')) change(b, 0, dy, 0);
+      scene.updateMatrixWorld(true);
+    }
     const head = face.update(f);
     // One parent transform for the skeleton, skin and facial geometry.
     scene.rotation.set(-Math.atan(bank), -f.angle, Math.atan(slope), 'YZX');

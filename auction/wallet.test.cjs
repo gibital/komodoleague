@@ -176,6 +176,8 @@ test('Wallet Standard signing stays opt-in, devnet-scoped and sign-only for both
     }};
     const w=standard(mock);
     const wire=Uint8Array.of(1,...new Array(80).fill(0));
+    wire[65]=0x80;
+    await assert.rejects(w.connect(true,1),/version 1/);
     await assert.rejects((await w.connect()).signTransaction(wire),/Reconnect/);
     const signer=await w.connect(true);
     assert.equal((await signer.signTransaction(wire))[2],55);
@@ -184,6 +186,18 @@ test('Wallet Standard signing stays opt-in, devnet-scoped and sign-only for both
       return [{signedTransaction:transaction}];
     };
     await assert.rejects(signer.signTransaction(wire),/different transaction/);
+    const feature=mock.features['solana:signTransaction'];
+    feature.supportedTransactionVersions=[0,1];
+    const v1=await w.connect(true,1);
+    const bid=Uint8Array.of(0x81,1,...new Array(170).fill(0));
+    await assert.rejects(v1.signTransaction(wire),/format/);
+    await assert.rejects(signer.signTransaction(bid),/format/);
+    await assert.rejects(v1.signTransaction(bid),/different transaction/);
+    feature.signTransaction=async({transaction})=>{
+      transaction[transaction.length-1]=55;
+      return [{signedTransaction:transaction}];
+    };
+    assert.equal((await v1.signTransaction(bid)).at(-1),55);
     mock.accounts=[];
     await assert.rejects(signer.signTransaction(wire),/Reconnect/);
     account.chains=['solana:mainnet'];

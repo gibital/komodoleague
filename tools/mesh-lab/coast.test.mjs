@@ -398,9 +398,18 @@ for (const [name, { track }] of habitats) {
         checkJoints();
         const skin = shared.mesh.geometry.attributes.position;
         let tip = 0,
+          belly = Infinity,
           chin = Infinity;
         for (let i = 0; i < skin.count; i++) {
           if (skin.getX(i) < skin.getX(tip)) tip = i;
+          if (skin.getX(i) > -0.075 && skin.getX(i) < 0.55 &&
+              Math.abs(skin.getZ(i) - shared.alignment.center) < 0.065) {
+            const joint = shared.mesh.geometry.attributes.skinIndex.getX(i);
+            if (shared.mesh.skeleton.bones[joint].name.startsWith('spine')) {
+              shared.mesh.getVertexPosition(i, p).applyMatrix4(shared.mesh.matrixWorld);
+              belly = Math.min(belly, (p.y - bed(p.x, p.z)) / growthAt(age).scale);
+            }
+          }
           if (skin.getX(i) < 0.78) continue;
           shared.mesh.getVertexPosition(i, p).applyMatrix4(shared.mesh.matrixWorld);
           chin = Math.min(chin, (p.y - bed(p.x, p.z)) / growthAt(age).scale);
@@ -411,6 +420,7 @@ for (const [name, { track }] of habitats) {
           'tail did not curl back at ' + age + '%',
         );
         assert.ok(chin > -0.01 && chin < 0.035, 'jaw did not settle on the ground');
+        assert.ok(belly > -0.012 && belly < 0.025, 'belly clearance ' + belly + ' at ' + age + '%');
         brain.choose('Run');
         const running = advance(brain, age, 180);
         const contacts = [];

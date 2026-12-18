@@ -276,3 +276,17 @@
 @media (max-width: 600px) {
   .token-sheet { margin: auto auto 0; max-height: 88dvh; width: 100%; border-radius: 22px 22px 0 0; padding: 18px 14px calc(12px + env(safe-area-inset-bottom)); }
 }
+
+html[data-waitlist="closed"] .beta-link { display: none !important; }
+.beta-link { color: var(--lime); white-space: nowrap; text-decoration: none; padding-block: 10px; }
+.beta-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.bar .beta-link { margin-right: 10px; }
+#season-details .beta-link { display: block; width: fit-content; }
+@media (max-width: 960px) {
+  .bar .beta-link { display: none; }
+  .in-nest .bar:has(#seasons[hidden]) .beta-link { display: block; margin-right: 0; }
+}
+@media (max-width: 480px) {
+  html:not([data-waitlist="closed"]) .in-nest .bar:has(#seasons[hidden]) .brand { font-size: 0; gap: 0; }
+  html:not([data-waitlist="closed"]) .in-nest .bar:has(#seasons[hidden]) .brand img { display: block; }
+}
